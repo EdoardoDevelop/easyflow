@@ -1,0 +1,215 @@
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import { CalendarRange, Diamond, Pencil, Plus, Trash2 } from "lucide-react";
+import { useDialogs } from "../components/dialogs";
+import { Avatar, Button, Card, Empty, ErrorBox, Loading, Person, Progress, ProjectStatusBadge, StatusBadge, cx } from "../components/ui";
+import { DueDate } from "../components/WorkRefs";
+import { dueKey } from "../lib/workload";
+import { ActivityText } from "./Dashboard";
+import { MilestoneModal } from "./Gantt";
+import { ProjectForm, projectProgress } from "./Projects";
+import { api } from "../lib/api";
+import { fmtAgo, fmtDate, fmtHours, todayISO } from "../lib/dates";
+import { useAction, useActivity, useItems, useLookups, useMe, useProject, useResolvedId } from "../lib/hooks";
+import { tfId } from "../lib/labels";
+
+export function ProjectPage() {
+  const id = Number(useParams().id);
+  useResolvedId(id, "/progetti");
+  const L = useLookups();
+  const me = useMe().data!;
+  const navigate = useNavigate();
+  const q = useProject(id);
+  const items = useItems("all", id);
+  const unlinked = (useItems("active").data ?? []).filter((i) => !i.project_id);
+  const activity = useActivity({ project_id: id, limit: 15 });
+  const { openWorkItem } = useDialogs();
+  const [edit, setEdit] = useState(false);
+  const [ms, setMs] = useState(false);
+  const link = useAction((itemId: number) => api.patch(`/work-items/${itemId}`, { project_id: id }));
+  const toggleMs = useAction(({ mid, done }: { mid: number; done: boolean }) => api.patch(`/milestones/${mid}`, { done }));
+  const delMs = useAction((mid: number) => api.del(`/milestones/${mid}`));
+  const del = useAction(() => api.del(`/projects/${id}`));
+
+  if (q.isLoading) return <Loading />;
+  if (q.error) return <ErrorBox error={q.error} />;
+  const p = q.data!;
+  const pct = projectProgress(p);
+  const list = [...(items.data ?? [])].sort((a, b) => Number(a.status === "done" || a.status === "cancelled") - Number(b.status === "done" || b.status === "cancelled") || dueKey(a).localeCompare(dueKey(b)));
+
+  return (
+    <>
+      <div className="mb-6">
+        <div className="mb-2 flex items-center gap-2">
+          <ProjectStatusBadge s={p.status} />
+          <span className="text-body-sm text-muted">Cliente: {L.customer(p.customer_id)?.name ?? "Interno"}</span>
+        </div>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-3xl">
+            <h1 className="text-headline-lg font-semibold">{p.name}</h1>
+            {p.description && <p className="mt-1 text-body-md text-muted">{p.description}</p>}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" onClick={() => setEdit(true)}>
+              <Pencil size={15} /> Modifica
+            </Button>
+            <Link to={`/gantt?progetto=${p.id}`}>
+              <Button>
+                <CalendarRange size={16} /> Apri Gantt
+              </Button>
+            </Link>
+            <Button variant="primary" onClick={() => openWorkItem({ project_id: p.id, customer_id: p.customer_id, status: "planned" })}>
+              <Plus size={16} /> Nuovo lavoro nel progetto
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="card px-4 py-3">
+          <div className="text-label-sm text-muted">Responsabile</div>
+          <div className="mt-1.5">
+            <Person user={L.user(p.owner_id)} empty="—" />
+          </div>
+        </div>
+        <div className="card px-4 py-3">
+          <div className="text-label-sm text-muted">Periodo</div>
+          <div className="mt-1.5 font-medium">{p.start_date || p.end_date ? `${fmtDate(p.start_date)} – ${fmtDate(p.end_date)}` : "Da definire"}</div>
+        </div>
+        <div className="card px-4 py-3">
+          <div className="text-label-sm text-muted">Ore (effettive / stimate)</div>
+          <div className={cx("mt-1.5 font-medium tabular-nums", p.actual_hours > p.estimate_hours && p.estimate_hours > 0 && "text-danger")}>
+            {fmtHours(p.actual_hours)} / {fmtHours(p.estimate_hours)}
+          </div>
+        </div>
+        <div className="card px-4 py-3">
+          <div className="text-label-sm text-muted">Avanzamento</div>
+          <div className="mt-1.5 font-medium">
+            {pct}% <span className="text-body-sm font-normal text-muted">({p.open_items} aperti, {p.done_items} completati)</span>
+          </div>
+          <Progress value={pct} className="mt-2" />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_340px]">
+        <Card
+          title={`Lavori collegati (${list.length})`}
+          actions={
+            unlinked.length > 0 && (
+              <select className="input-sm max-w-64" value="" onChange={(e) => e.target.value && link.mutate(Number(e.target.value))}>
+                <option value="">+ Collega un lavoro esistente</option>
+                {unlinked.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {tfId(i.id)} · {i.title}
+                  </option>
+                ))}
+              </select>
+            )
+          }
+        >
+          {list.length === 0 ? (
+            <Empty>Nessun lavoro in questo progetto.</Empty>
+          ) : (
+            <table className="w-full text-body-md">
+              <thead className="border-b border-line bg-bg">
+                <tr>
+                  <th className="th">Titolo</th>
+                  <th className="th">Responsabile</th>
+                  <th className="th">Stato</th>
+                  <th className="th text-right">Scadenza</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {list.map((i) => (
+                  <tr key={i.id} className={cx("hover:bg-bg", (i.status === "done" || i.status === "cancelled") && "opacity-60")}>
+                    <td className="td max-w-0 w-full">
+                      <div className="flex items-baseline gap-2">
+                        <span className="mono">{tfId(i.id)}</span>
+                        <Link to={`/lavori/${i.id}`} className="truncate font-medium hover:text-primary">
+                          {i.title}
+                        </Link>
+                      </div>
+                    </td>
+                    <td className="td">
+                      <Person user={L.user(i.owner_id)} />
+                    </td>
+                    <td className="td">
+                      <StatusBadge s={i.status} />
+                    </td>
+                    <td className="td text-right text-body-sm">
+                      <DueDate item={i} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+
+        <div className="space-y-6">
+          <Card
+            title="Milestone"
+            actions={
+              <Button size="sm" variant="ghost" onClick={() => setMs(true)}>
+                <Plus size={14} /> Aggiungi
+              </Button>
+            }
+          >
+            {p.milestones.length === 0 ? (
+              <Empty>Nessuna milestone.</Empty>
+            ) : (
+              <ul className="divide-y divide-line">
+                {p.milestones.map((m) => (
+                  <li key={m.id} className="group flex items-center gap-3 px-4 py-2.5">
+                    <input type="checkbox" checked={m.done} onChange={(e) => toggleMs.mutate({ mid: m.id, done: e.target.checked })} className="accent-success" />
+                    <Diamond size={13} className={m.done ? "text-success" : m.date < todayISO() ? "text-danger" : "text-warning"} />
+                    <span className={cx("flex-1 text-body-md", m.done && "text-muted line-through")}>{m.title}</span>
+                    <span className="text-body-sm text-muted">{fmtDate(m.date)}</span>
+                    <button onClick={() => delMs.mutate(m.id)} className="text-muted opacity-0 group-hover:opacity-100 hover:text-danger" aria-label="Elimina">
+                      <Trash2 size={14} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card title="Cronologia">
+            {(activity.data ?? []).length === 0 ? (
+              <Empty>Nessuna attività.</Empty>
+            ) : (
+              <ul className="divide-y divide-line">
+                {activity.data!.map((a) => (
+                  <li key={a.id} className="flex gap-3 px-4 py-2.5 text-body-sm">
+                    <Avatar user={L.user(a.actor_id)} name={a.actor_name} size={24} />
+                    <div className="min-w-0">
+                      <ActivityText a={a} />
+                      <div className="text-label-sm text-muted">{fmtAgo(a.created_at)}</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          {me.role !== "member" && (
+            <div className="flex justify-end">
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() =>
+                  confirm(`Eliminare il progetto «${p.name}»? I lavori resteranno, senza progetto.`) &&
+                  del.mutate(undefined, { onSuccess: () => navigate("/progetti") })
+                }
+              >
+                <Trash2 size={14} /> Elimina progetto
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+      {edit && <ProjectForm project={p} onClose={() => setEdit(false)} />}
+      {ms && <MilestoneModal projectId={p.id} onClose={() => setMs(false)} />}
+    </>
+  );
+}

@@ -1,0 +1,30 @@
+# Avvio su VPS:  TEAMFLOW_DOMAIN=teamflow.miodominio.it docker compose up -d --build
+# Caddy ottiene e rinnova da solo il certificato HTTPS (servono le porte 80 e 443 aperte
+# e il record DNS del dominio che punta alla VPS).
+
+services:
+  teamflow:
+    build: .
+    restart: unless-stopped
+    environment:
+      TEAMFLOW_SECURE_COOKIES: "1"
+      RUST_LOG: info
+    volumes:
+      - teamflow-data:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [teamflow]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      TEAMFLOW_DOMAIN: ${TEAMFLOW_DOMAIN:?Imposta TEAMFLOW_DOMAIN, es. teamflow.miodominio.it}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  teamflow-data:
+  caddy-data:

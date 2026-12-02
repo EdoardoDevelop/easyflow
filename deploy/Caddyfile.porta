@@ -1,0 +1,16 @@
+# Usato da docker-compose.porta.yml: HTTPS su una porta dedicata con il certificato già presente.
+{
+	auto_https off
+	admin localhost:2019
+}
+
+https://{$TEAMFLOW_DOMAIN}:{$TEAMFLOW_PORT} {
+	tls /certs/live/{$TEAMFLOW_DOMAIN}/fullchain.pem /certs/live/{$TEAMFLOW_DOMAIN}/privkey.pem
+	encode gzip zstd
+	reverse_proxy teamflow:8080
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+	}
+}

@@ -1,0 +1,1310 @@
+//! API REST JSON sotto `/api`.
+
+use std::collections::BTreeMap;
+
+use axum::{
+    extract::{Path, Query, State},
+    http::{header, HeaderMap},
+    response::IntoResponse,
+    routing::{get, patch, post, put},
+    Json, Router,
+};
+use chrono::{NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sqlx::{FromRow, QueryBuilder, Sqlite, SqlitePool};
+
+use crate::{
+    auth::{self, CurrentUser},
+    demo,
+    error::{bad, AppError, AppResult},
+    AppState,
+};
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/setup", get(setup_status).post(setup))
+        .route("/auth/login", post(login))
+        .route("/auth/logout", post(logout))
+        .route("/auth/me", get(me))
+        .route("/users", get(list_users).post(create_user))
+        .route("/users/{id}", patch(update_user))
+        .route("/customers", get(crate::customers::list).post(crate::customers::create))
+        .route("/customers/{id}", patch(crate::customers::update).delete(crate::customers::delete))
+        .route("/categories", get(crate::categories::list).post(crate::categories::create))
+        .route("/categories/{id}", patch(crate::categories::update).delete(crate::categories::delete))
+        .route("/projects", get(list_projects).post(create_project))
+        .route("/projects/{id}", get(get_project).patch(update_project).delete(delete_project))
+        .route("/projects/{id}/milestones", post(create_milestone))
+        .route("/milestones/{id}", patch(update_milestone).delete(delete_milestone))
+        .route("/work-items", get(list_work_items).post(create_work_item))
+        .route("/work-items/{id}", get(get_work_item).patch(update_work_item).delete(delete_work_item))
+        .route("/work-items/{id}/tasks", post(create_task))
+        .route("/work-items/{id}/comments", post(create_comment))
+        .route("/work-items/{id}/collaborators", put(set_collaborators))
+        .route("/tasks", get(list_tasks))
+        .route("/tasks/{id}", patch(update_task).delete(delete_task))
+        .route("/time-entries", get(list_time).post(create_time))
+        .route("/time-entries/{id}", patch(update_time).delete(delete_time))
+        .route("/activity", get(list_activity))
+        .route("/settings", get(get_settings).put(put_settings))
+        .route("/sync", get(crate::sync::pull))
+        .route("/tokens", get(crate::tokens::list).post(crate::tokens::create))
+        .route("/tokens/{id}", axum::routing::delete(crate::tokens::delete))
+}
+
+// ---------------------------------------------------------------- helper
+
+pub fn now() -> String {
+    Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// Sovrappone i campi di una richiesta PATCH al record corrente.
+pub(crate) fn merge_json(base: &mut Value, patch: Value) -> AppResult<()> {
+    merge(base, patch)
+}
+
+fn merge(base: &mut Value, patch: Value) -> AppResult<()> {
+    match (base, patch) {
+        (Value::Object(b), Value::Object(p)) => {
+            for (k, v) in p {
+                b.insert(k, v);
+            }
+            Ok(())
+        }
+        _ => Err(bad("Il corpo della richiesta deve essere un oggetto JSON")),
+    }
+}
+
+fn check_date(d: &Option<String>, field: &str) -> AppResult<()> {
+    if let Some(s) = d {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| bad(format!("Data non valida: {field}")))?;
+    }
+    Ok(())
+}
+
+/// Ora facoltativa "HH:MM" (accetta anche "9:30" e "09:30:00"); vuota = nessuna ora.
+fn norm_time(t: Option<String>, field: &str) -> AppResult<Option<String>> {
+    let Some(t) = t.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    let fmt = if t.matches(':').count() == 2 { "%H:%M:%S" } else { "%H:%M" };
+    let parsed = chrono::NaiveTime::parse_from_str(&t, fmt).map_err(|_| bad(format!("Ora non valida: {field}")))?;
+    Ok(Some(parsed.format("%H:%M").to_string()))
+}
+
+fn check_range(start: &Option<String>, end: &Option<String>) -> AppResult<()> {
+    if let (Some(s), Some(e)) = (start, end) {
+        if e < s {
+            return Err(bad("La data di fine non può precedere quella di inizio"));
+        }
+    }
+    Ok(())
+}
+
+fn one_of(v: &str, allowed: &[&str], field: &str) -> AppResult<()> {
+    if allowed.contains(&v) {
+        Ok(())
+    } else {
+        Err(bad(format!("Valore non valido per {field}: {v}")))
+    }
+}
+
+fn not_empty(v: &str, field: &str) -> AppResult<()> {
+    if v.trim().is_empty() {
+        Err(bad(format!("Il campo {field} è obbligatorio")))
+    } else {
+        Ok(())
+    }
+}
+
+pub async fn log_activity(
+    db: &SqlitePool,
+    actor: Option<i64>,
+    work_item: Option<i64>,
+    project: Option<i64>,
+    action: &str,
+    detail: &str,
+) -> AppResult<()> {
+    sqlx::query("INSERT INTO activity (actor_id, work_item_id, project_id, action, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(actor)
+        .bind(work_item)
+        .bind(project)
+        .bind(action)
+        .bind(detail)
+        .bind(now())
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub const STATUSES: &[&str] = &["inbox", "planned", "in_progress", "waiting", "blocked", "done", "cancelled"];
+pub const PRIORITIES: &[&str] = &["urgent", "high", "normal", "low"];
+pub const ROLES: &[&str] = &["admin", "planner", "member"];
+pub const PROJECT_STATUSES: &[&str] = &["planned", "active", "on_hold", "done"];
+
+// ---------------------------------------------------------------- setup & auth
+
+#[derive(Serialize, FromRow)]
+pub struct User {
+    pub id: i64,
+    pub name: String,
+    pub email: String,
+    pub role: String,
+    pub title: String,
+    pub capacity_hours: f64,
+    pub active: bool,
+}
+
+pub(crate) const USER_COLS: &str = "id, name, email, role, title, capacity_hours, active";
+
+pub(crate) async fn load_user(db: &SqlitePool, id: i64) -> AppResult<User> {
+    sqlx::query_as(&format!("SELECT {USER_COLS} FROM users WHERE id = ?"))
+        .bind(id)
+        .fetch_optional(db)
+        .await?
+        .ok_or(AppError::NotFound)
+}
+
+async fn user_count(db: &SqlitePool) -> AppResult<i64> {
+    Ok(sqlx::query_scalar("SELECT COUNT(*) FROM users").fetch_one(db).await?)
+}
+
+async fn setup_status(State(s): State<AppState>) -> AppResult<Json<Value>> {
+    Ok(Json(json!({ "needs_setup": user_count(&s.db).await? == 0 })))
+}
+
+#[derive(Deserialize)]
+struct SetupBody {
+    name: String,
+    email: String,
+    password: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    team_name: Option<String>,
+    #[serde(default)]
+    demo: bool,
+}
+
+async fn setup(State(s): State<AppState>, Json(b): Json<SetupBody>) -> AppResult<impl IntoResponse> {
+    if user_count(&s.db).await? > 0 {
+        return Err(AppError::Conflict("Il workspace è già configurato".into()));
+    }
+    not_empty(&b.name, "nome")?;
+    if !b.email.contains('@') {
+        return Err(bad("Email non valida"));
+    }
+    auth::validate_password(&b.password)?;
+    let hash = auth::hash_password(&b.password)?;
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO users (name, email, role, title, password_hash) VALUES (?, ?, 'admin', ?, ?) RETURNING id",
+    )
+    .bind(b.name.trim())
+    .bind(b.email.trim())
+    .bind(b.title.trim())
+    .bind(hash)
+    .fetch_one(&s.db)
+    .await?;
+    if let Some(team) = b.team_name.filter(|t| !t.trim().is_empty()) {
+        sqlx::query("UPDATE settings SET value = ? WHERE key = 'team_name'")
+            .bind(team.trim())
+            .execute(&s.db)
+            .await?;
+    }
+    if b.demo {
+        demo::seed(&s.db, id).await?;
+    }
+    let token = auth::create_session(&s, id).await?;
+    let cookie = auth::session_cookie(&s, &token, auth::SESSION_DAYS * 86400);
+    let user = load_user(&s.db, id).await?;
+    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "user": user, "token": token }))))
+}
+
+#[derive(Deserialize)]
+struct LoginBody {
+    email: String,
+    password: String,
+}
+
+async fn login(State(s): State<AppState>, Json(b): Json<LoginBody>) -> AppResult<impl IntoResponse> {
+    let row: Option<(i64, String, bool)> =
+        sqlx::query_as("SELECT id, password_hash, active FROM users WHERE email = ?")
+            .bind(b.email.trim())
+            .fetch_optional(&s.db)
+            .await?;
+    let (id, hash, active) = row.ok_or(AppError::Unauthorized)?;
+    if !active || !auth::verify_password(&b.password, &hash) {
+        return Err(AppError::Unauthorized);
+    }
+    sqlx::query("DELETE FROM mutations WHERE created_at < datetime('now', '-30 days')")
+        .execute(&s.db)
+        .await?;
+    sqlx::query("DELETE FROM sessions WHERE expires_at < ?")
+        .bind(Utc::now().to_rfc3339())
+        .execute(&s.db)
+        .await?;
+    let token = auth::create_session(&s, id).await?;
+    let cookie = auth::session_cookie(&s, &token, auth::SESSION_DAYS * 86400);
+    let user = load_user(&s.db, id).await?;
+    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "user": user, "token": token }))))
+}
+
+async fn logout(State(s): State<AppState>, headers: HeaderMap) -> AppResult<impl IntoResponse> {
+    let token = auth::token_from_headers(&headers);
+    if let Some(t) = token {
+        sqlx::query("DELETE FROM sessions WHERE token = ?").bind(t).execute(&s.db).await?;
+    }
+    Ok(([(header::SET_COOKIE, auth::session_cookie(&s, "", 0))], Json(json!({ "ok": true }))))
+}
+
+async fn me(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<User>> {
+    Ok(Json(load_user(&s.db, u.id).await?))
+}
+
+// ---------------------------------------------------------------- users
+
+async fn list_users(State(s): State<AppState>, _u: CurrentUser) -> AppResult<Json<Vec<User>>> {
+    Ok(Json(
+        sqlx::query_as(&format!("SELECT {USER_COLS} FROM users ORDER BY active DESC, id"))
+            .fetch_all(&s.db)
+            .await?,
+    ))
+}
+
+#[derive(Deserialize, Serialize)]
+struct UserFields {
+    name: String,
+    email: String,
+    #[serde(default = "default_member")]
+    role: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default = "default_capacity")]
+    capacity_hours: f64,
+    #[serde(default = "default_true")]
+    active: bool,
+    #[serde(default, skip_serializing)]
+    password: Option<String>,
+}
+fn default_member() -> String {
+    "member".into()
+}
+fn default_capacity() -> f64 {
+    40.0
+}
+fn default_true() -> bool {
+    true
+}
+
+fn validate_user(f: &UserFields) -> AppResult<()> {
+    not_empty(&f.name, "nome")?;
+    if !f.email.contains('@') {
+        return Err(bad("Email non valida"));
+    }
+    one_of(&f.role, ROLES, "ruolo")?;
+    if !(0.0..=80.0).contains(&f.capacity_hours) {
+        return Err(bad("Capacità settimanale non valida"));
+    }
+    if let Some(p) = &f.password {
+        auth::validate_password(p)?;
+    }
+    Ok(())
+}
+
+async fn create_user(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Json(f): Json<UserFields>,
+) -> AppResult<Json<User>> {
+    u.require_admin()?;
+    validate_user(&f)?;
+    let hash = match &f.password {
+        Some(p) => auth::hash_password(p)?,
+        None => auth::unusable_hash(),
+    };
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO users (name, email, role, title, capacity_hours, active, password_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(f.name.trim())
+    .bind(f.email.trim())
+    .bind(&f.role)
+    .bind(f.title.trim())
+    .bind(f.capacity_hours)
+    .bind(f.active)
+    .bind(hash)
+    .fetch_one(&s.db)
+    .await?;
+    Ok(Json(load_user(&s.db, id).await?))
+}
+
+async fn update_user(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<i64>,
+    Json(patch): Json<Value>,
+) -> AppResult<Json<User>> {
+    let is_admin = u.role == "admin";
+    if !is_admin && u.id != id {
+        return Err(AppError::Forbidden);
+    }
+    let current = load_user(&s.db, id).await?;
+    let mut v = serde_json::to_value(&current)?;
+    merge(&mut v, patch)?;
+    let f: UserFields = serde_json::from_value(v)?;
+    validate_user(&f)?;
+    if !is_admin && (f.role != current.role || f.active != current.active || f.capacity_hours != current.capacity_hours) {
+        return Err(AppError::Forbidden);
+    }
+    if u.id == id && (f.role != "admin" && current.role == "admin" || !f.active) {
+        return Err(bad("Non puoi togliere a te stesso il ruolo di amministratore o disattivarti"));
+    }
+    sqlx::query("UPDATE users SET name = ?, email = ?, role = ?, title = ?, capacity_hours = ?, active = ? WHERE id = ?")
+        .bind(f.name.trim())
+        .bind(f.email.trim())
+        .bind(&f.role)
+        .bind(f.title.trim())
+        .bind(f.capacity_hours)
+        .bind(f.active)
+        .bind(id)
+        .execute(&s.db)
+        .await?;
+    if let Some(p) = &f.password {
+        sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+            .bind(auth::hash_password(p)?)
+            .bind(id)
+            .execute(&s.db)
+            .await?;
+    }
+    if !f.active {
+        sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(id).execute(&s.db).await?;
+    }
+    Ok(Json(load_user(&s.db, id).await?))
+}
+
+// ---------------------------------------------------------------- projects
+
+#[derive(Serialize, FromRow)]
+pub(crate) struct Project {
+    id: i64,
+    name: String,
+    description: String,
+    customer_id: Option<i64>,
+    owner_id: Option<i64>,
+    status: String,
+    start_date: Option<String>,
+    end_date: Option<String>,
+    created_at: String,
+    open_items: i64,
+    done_items: i64,
+    total_items: i64,
+    estimate_hours: f64,
+    actual_hours: f64,
+}
+
+pub(crate) const PROJECT_SELECT: &str = "SELECT p.*,
+    (SELECT COUNT(*) FROM work_items w WHERE w.project_id = p.id AND w.status NOT IN ('done','cancelled')) AS open_items,
+    (SELECT COUNT(*) FROM work_items w WHERE w.project_id = p.id AND w.status = 'done') AS done_items,
+    (SELECT COUNT(*) FROM work_items w WHERE w.project_id = p.id AND w.status != 'cancelled') AS total_items,
+    (SELECT CAST(COALESCE(SUM(w.estimate_hours), 0) AS REAL) FROM work_items w WHERE w.project_id = p.id AND w.status != 'cancelled') AS estimate_hours,
+    (SELECT CAST(COALESCE(SUM(t.hours), 0) AS REAL) FROM time_entries t JOIN work_items w ON w.id = t.work_item_id WHERE w.project_id = p.id) AS actual_hours
+    FROM projects p";
+
+async fn load_project(db: &SqlitePool, id: i64) -> AppResult<Project> {
+    sqlx::query_as(&format!("{PROJECT_SELECT} WHERE p.id = ?"))
+        .bind(id)
+        .fetch_optional(db)
+        .await?
+        .ok_or(AppError::NotFound)
+}
+
+async fn list_projects(State(s): State<AppState>, _u: CurrentUser) -> AppResult<Json<Vec<Project>>> {
+    Ok(Json(
+        sqlx::query_as(&format!(
+            "{PROJECT_SELECT} ORDER BY CASE p.status WHEN 'active' THEN 0 WHEN 'planned' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END, p.name"
+        ))
+        .fetch_all(&s.db)
+        .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct ProjectFields {
+    name: String,
+    #[serde(default)]
+    description: String,
+    customer_id: Option<i64>,
+    owner_id: Option<i64>,
+    #[serde(default = "default_planned")]
+    status: String,
+    start_date: Option<String>,
+    end_date: Option<String>,
+}
+fn default_planned() -> String {
+    "planned".into()
+}
+
+fn validate_project(f: &ProjectFields) -> AppResult<()> {
+    not_empty(&f.name, "nome progetto")?;
+    one_of(&f.status, PROJECT_STATUSES, "stato progetto")?;
+    check_date(&f.start_date, "inizio")?;
+    check_date(&f.end_date, "fine")?;
+    check_range(&f.start_date, &f.end_date)
+}
+
+async fn create_project(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Json(f): Json<ProjectFields>,
+) -> AppResult<Json<Project>> {
+    validate_project(&f)?;
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO projects (name, description, customer_id, owner_id, status, start_date, end_date, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(f.name.trim())
+    .bind(f.description.trim())
+    .bind(f.customer_id)
+    .bind(f.owner_id)
+    .bind(&f.status)
+    .bind(&f.start_date)
+    .bind(&f.end_date)
+    .bind(now())
+    .fetch_one(&s.db)
+    .await?;
+    log_activity(&s.db, Some(u.id), None, Some(id), "project_created", "").await?;
+    Ok(Json(load_project(&s.db, id).await?))
+}
+
+#[derive(Serialize, FromRow)]
+pub(crate) struct Milestone {
+    id: i64,
+    project_id: i64,
+    title: String,
+    date: String,
+    done: bool,
+}
+
+async fn get_project(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
+    let p = load_project(&s.db, id).await?;
+    let ms: Vec<Milestone> = sqlx::query_as("SELECT * FROM milestones WHERE project_id = ? ORDER BY date")
+        .bind(id)
+        .fetch_all(&s.db)
+        .await?;
+    let mut v = serde_json::to_value(p)?;
+    v["milestones"] = serde_json::to_value(ms)?;
+    Ok(Json(v))
+}
+
+async fn update_project(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<i64>,
+    Json(patch): Json<Value>,
+) -> AppResult<Json<Project>> {
+    let current = load_project(&s.db, id).await?;
+    let old_status = current.status.clone();
+    let mut v = serde_json::to_value(current)?;
+    merge(&mut v, patch)?;
+    let f: ProjectFields = serde_json::from_value(v)?;
+    validate_project(&f)?;
+    sqlx::query(
+        "UPDATE projects SET name = ?, description = ?, customer_id = ?, owner_id = ?, status = ?, start_date = ?, end_date = ? WHERE id = ?",
+    )
+    .bind(f.name.trim())
+    .bind(f.description.trim())
+    .bind(f.customer_id)
+    .bind(f.owner_id)
+    .bind(&f.status)
+    .bind(&f.start_date)
+    .bind(&f.end_date)
+    .bind(id)
+    .execute(&s.db)
+    .await?;
+    if old_status != f.status {
+        log_activity(&s.db, Some(u.id), None, Some(id), "project_status", &f.status).await?;
+    }
+    Ok(Json(load_project(&s.db, id).await?))
+}
+
+async fn delete_project(State(s): State<AppState>, u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
+    if u.role == "member" {
+        return Err(AppError::Forbidden);
+    }
+    let r = sqlx::query("DELETE FROM projects WHERE id = ?").bind(id).execute(&s.db).await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize, Serialize)]
+struct MilestoneFields {
+    title: String,
+    date: String,
+    #[serde(default)]
+    done: bool,
+}
+
+async fn create_milestone(
+    State(s): State<AppState>,
+    _u: CurrentUser,
+    Path(project_id): Path<i64>,
+    Json(f): Json<MilestoneFields>,
+) -> AppResult<Json<Milestone>> {
+    not_empty(&f.title, "titolo")?;
+    check_date(&Some(f.date.clone()), "data")?;
+    let m = sqlx::query_as("INSERT INTO milestones (project_id, title, date, done) VALUES (?, ?, ?, ?) RETURNING *")
+        .bind(project_id)
+        .bind(f.title.trim())
+        .bind(&f.date)
+        .bind(f.done)
+        .fetch_one(&s.db)
+        .await?;
+    Ok(Json(m))
+}
+
+async fn update_milestone(
+    State(s): State<AppState>,
+    _u: CurrentUser,
+    Path(id): Path<i64>,
+    Json(patch): Json<Value>,
+) -> AppResult<Json<Milestone>> {
+    let cur: Milestone = sqlx::query_as("SELECT * FROM milestones WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&s.db)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let mut v = serde_json::to_value(cur)?;
+    merge(&mut v, patch)?;
+    let f: MilestoneFields = serde_json::from_value(v)?;
+    not_empty(&f.title, "titolo")?;
+    check_date(&Some(f.date.clone()), "data")?;
+    let m = sqlx::query_as("UPDATE milestones SET title = ?, date = ?, done = ? WHERE id = ? RETURNING *")
+        .bind(f.title.trim())
+        .bind(&f.date)
+        .bind(f.done)
+        .bind(id)
+        .fetch_one(&s.db)
+        .await?;
+    Ok(Json(m))
+}
+
+async fn delete_milestone(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
+    sqlx::query("DELETE FROM milestones WHERE id = ?").bind(id).execute(&s.db).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------------------------------------------------------- work items
+
+#[derive(Serialize, FromRow)]
+pub(crate) struct WorkItem {
+    id: i64,
+    title: String,
+    description: String,
+    category: String,
+    status: String,
+    priority: String,
+    owner_id: Option<i64>,
+    project_id: Option<i64>,
+    customer_id: Option<i64>,
+    start_date: Option<String>,
+    due_date: Option<String>,
+    start_time: Option<String>,
+    due_time: Option<String>,
+    estimate_hours: Option<f64>,
+    tags: sqlx::types::Json<Vec<String>>,
+    created_by: Option<i64>,
+    created_at: String,
+    updated_at: String,
+    completed_at: Option<String>,
+    actual_hours: f64,
+    tasks_total: i64,
+    tasks_done: i64,
+    collaborators: sqlx::types::Json<Vec<i64>>,
+}
+
+pub(crate) const WI_SELECT: &str = "SELECT w.*,
+    (SELECT CAST(COALESCE(SUM(t.hours), 0) AS REAL) FROM time_entries t WHERE t.work_item_id = w.id) AS actual_hours,
+    (SELECT COUNT(*) FROM tasks k WHERE k.work_item_id = w.id) AS tasks_total,
+    (SELECT COUNT(*) FROM tasks k WHERE k.work_item_id = w.id AND k.done = 1) AS tasks_done,
+    (SELECT json_group_array(c.user_id) FROM (SELECT user_id FROM collaborators WHERE work_item_id = w.id ORDER BY user_id) c) AS collaborators
+    FROM work_items w";
+
+async fn load_item(db: &SqlitePool, id: i64) -> AppResult<WorkItem> {
+    sqlx::query_as(&format!("{WI_SELECT} WHERE w.id = ?"))
+        .bind(id)
+        .fetch_optional(db)
+        .await?
+        .ok_or(AppError::NotFound)
+}
+
+#[derive(Deserialize)]
+struct ItemQuery {
+    /// `active` (predefinito), `archive` (completati/annullati) o `all`.
+    scope: Option<String>,
+    project_id: Option<i64>,
+}
+
+async fn list_work_items(
+    State(s): State<AppState>,
+    _u: CurrentUser,
+    Query(q): Query<ItemQuery>,
+) -> AppResult<Json<Vec<WorkItem>>> {
+    let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(WI_SELECT);
+    qb.push(" WHERE 1 = 1");
+    match q.scope.as_deref().unwrap_or("active") {
+        "archive" => {
+            qb.push(" AND w.status IN ('done','cancelled')");
+        }
+        "all" => {}
+        _ => {
+            qb.push(" AND w.status NOT IN ('done','cancelled')");
+        }
+    }
+    if let Some(p) = q.project_id {
+        qb.push(" AND w.project_id = ").push_bind(p);
+    }
+    qb.push(" ORDER BY w.id DESC");
+    Ok(Json(qb.build_query_as().fetch_all(&s.db).await?))
+}
+
+#[derive(Deserialize)]
+struct WorkItemFields {
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default = "default_internal")]
+    category: String,
+    #[serde(default = "default_inbox")]
+    status: String,
+    #[serde(default = "default_normal")]
+    priority: String,
+    owner_id: Option<i64>,
+    project_id: Option<i64>,
+    customer_id: Option<i64>,
+    start_date: Option<String>,
+    due_date: Option<String>,
+    #[serde(default)]
+    start_time: Option<String>,
+    #[serde(default)]
+    due_time: Option<String>,
+    estimate_hours: Option<f64>,
+    #[serde(default)]
+    tags: Vec<String>,
+}
+fn default_internal() -> String {
+    "internal".into()
+}
+fn default_inbox() -> String {
+    "inbox".into()
+}
+fn default_normal() -> String {
+    "normal".into()
+}
+
+fn validate_item(f: &mut WorkItemFields) -> AppResult<()> {
+    not_empty(&f.title, "titolo")?;
+    not_empty(&f.category, "categoria")?;
+    one_of(&f.status, STATUSES, "stato")?;
+    one_of(&f.priority, PRIORITIES, "priorità")?;
+    check_date(&f.start_date, "inizio")?;
+    check_date(&f.due_date, "scadenza")?;
+    check_range(&f.start_date, &f.due_date)?;
+    // L'ora vale solo insieme alla sua data: togliendo la data si toglie anche l'ora.
+    f.start_time = norm_time(f.start_time.take().filter(|_| f.start_date.is_some()), "inizio")?;
+    f.due_time = norm_time(f.due_time.take().filter(|_| f.due_date.is_some()), "scadenza")?;
+    if let (Some(sd), Some(dd), Some(st), Some(dt)) = (&f.start_date, &f.due_date, &f.start_time, &f.due_time) {
+        if sd == dd && dt < st {
+            return Err(bad("L'ora di scadenza non può precedere quella di inizio"));
+        }
+    }
+    if let Some(h) = f.estimate_hours {
+        if !(0.0..=10000.0).contains(&h) {
+            return Err(bad("Stima ore non valida"));
+        }
+    }
+    f.tags = f
+        .tags
+        .iter()
+        .map(|t| t.trim().to_lowercase())
+        .filter(|t| !t.is_empty())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    Ok(())
+}
+
+async fn project_customer(db: &SqlitePool, project_id: Option<i64>) -> AppResult<Option<i64>> {
+    Ok(match project_id {
+        Some(p) => sqlx::query_scalar("SELECT customer_id FROM projects WHERE id = ?")
+            .bind(p)
+            .fetch_optional(db)
+            .await?
+            .flatten(),
+        None => None,
+    })
+}
+
+async fn create_work_item(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Json(mut f): Json<WorkItemFields>,
+) -> AppResult<Json<WorkItem>> {
+    validate_item(&mut f)?;
+    crate::categories::check(&s.db, &f.category).await?;
+    if f.customer_id.is_none() {
+        f.customer_id = project_customer(&s.db, f.project_id).await?;
+    }
+    let ts = now();
+    let completed = matches!(f.status.as_str(), "done" | "cancelled").then(|| ts.clone());
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO work_items (title, description, category, status, priority, owner_id, project_id, customer_id,
+            start_date, due_date, start_time, due_time, estimate_hours, tags, created_by, created_at, updated_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(f.title.trim())
+    .bind(f.description.trim())
+    .bind(&f.category)
+    .bind(&f.status)
+    .bind(&f.priority)
+    .bind(f.owner_id)
+    .bind(f.project_id)
+    .bind(f.customer_id)
+    .bind(&f.start_date)
+    .bind(&f.due_date)
+    .bind(&f.start_time)
+    .bind(&f.due_time)
+    .bind(f.estimate_hours)
+    .bind(sqlx::types::Json(&f.tags))
+    .bind(u.id)
+    .bind(&ts)
+    .bind(&ts)
+    .bind(completed)
+    .fetch_one(&s.db)
+    .await?;
+    log_activity(&s.db, Some(u.id), Some(id), f.project_id, "created", &f.status).await?;
+    Ok(Json(load_item(&s.db, id).await?))
+}
+
+async fn update_work_item(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<i64>,
+    Json(patch): Json<Value>,
+) -> AppResult<Json<WorkItem>> {
+    let current = load_item(&s.db, id).await?;
+    let (old_status, old_owner, old_project, old_completed) =
+        (current.status.clone(), current.owner_id, current.project_id, current.completed_at.clone());
+    let mut v = serde_json::to_value(current)?;
+    merge(&mut v, patch)?;
+    let mut f: WorkItemFields = serde_json::from_value(v)?;
+    validate_item(&mut f)?;
+    crate::categories::check(&s.db, &f.category).await?;
+    if f.project_id != old_project && f.project_id.is_some() && f.customer_id.is_none() {
+        f.customer_id = project_customer(&s.db, f.project_id).await?;
+    }
+    let closed = matches!(f.status.as_str(), "done" | "cancelled");
+    let completed = if closed { old_completed.or_else(|| Some(now())) } else { None };
+    sqlx::query(
+        "UPDATE work_items SET title = ?, description = ?, category = ?, status = ?, priority = ?, owner_id = ?,
+            project_id = ?, customer_id = ?, start_date = ?, due_date = ?, start_time = ?, due_time = ?,
+            estimate_hours = ?, tags = ?,
+            updated_at = ?, completed_at = ? WHERE id = ?",
+    )
+    .bind(f.title.trim())
+    .bind(f.description.trim())
+    .bind(&f.category)
+    .bind(&f.status)
+    .bind(&f.priority)
+    .bind(f.owner_id)
+    .bind(f.project_id)
+    .bind(f.customer_id)
+    .bind(&f.start_date)
+    .bind(&f.due_date)
+    .bind(&f.start_time)
+    .bind(&f.due_time)
+    .bind(f.estimate_hours)
+    .bind(sqlx::types::Json(&f.tags))
+    .bind(now())
+    .bind(completed)
+    .bind(id)
+    .execute(&s.db)
+    .await?;
+    if old_owner != f.owner_id {
+        // Il nuovo responsabile non resta anche tra i collaboratori.
+        if let Some(o) = f.owner_id {
+            sqlx::query("DELETE FROM collaborators WHERE work_item_id = ? AND user_id = ?").bind(id).bind(o).execute(&s.db).await?;
+        }
+    }
+    if old_status != f.status {
+        log_activity(&s.db, Some(u.id), Some(id), f.project_id, "status", &f.status).await?;
+    } else if old_owner != f.owner_id {
+        log_activity(&s.db, Some(u.id), Some(id), f.project_id, "assigned", &f.owner_id.map(|o| o.to_string()).unwrap_or_default()).await?;
+    } else {
+        log_activity(&s.db, Some(u.id), Some(id), f.project_id, "updated", "").await?;
+    }
+    Ok(Json(load_item(&s.db, id).await?))
+}
+
+async fn delete_work_item(State(s): State<AppState>, u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
+    let creator: Option<Option<i64>> = sqlx::query_scalar("SELECT created_by FROM work_items WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&s.db)
+        .await?;
+    let creator = creator.ok_or(AppError::NotFound)?;
+    if u.role == "member" && creator != Some(u.id) {
+        return Err(AppError::Forbidden);
+    }
+    sqlx::query("DELETE FROM work_items WHERE id = ?").bind(id).execute(&s.db).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Serialize, FromRow)]
+pub(crate) struct Comment {
+    id: i64,
+    work_item_id: i64,
+    author_id: Option<i64>,
+    author_name: Option<String>,
+    body: String,
+    created_at: String,
+}
+
+async fn get_work_item(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
+    let item = load_item(&s.db, id).await?;
+    let tasks: Vec<Task> = sqlx::query_as("SELECT * FROM tasks WHERE work_item_id = ? ORDER BY position, id")
+        .bind(id)
+        .fetch_all(&s.db)
+        .await?;
+    let comments: Vec<Comment> = sqlx::query_as(
+        "SELECT c.id, c.work_item_id, c.author_id, u.name AS author_name, c.body, c.created_at
+         FROM comments c LEFT JOIN users u ON u.id = c.author_id WHERE c.work_item_id = ? ORDER BY c.created_at",
+    )
+    .bind(id)
+    .fetch_all(&s.db)
+    .await?;
+    let time: Vec<TimeEntry> = sqlx::query_as("SELECT * FROM time_entries WHERE work_item_id = ? ORDER BY date DESC, id DESC")
+        .bind(id)
+        .fetch_all(&s.db)
+        .await?;
+    let collaborators: Vec<i64> = sqlx::query_scalar("SELECT user_id FROM collaborators WHERE work_item_id = ?")
+        .bind(id)
+        .fetch_all(&s.db)
+        .await?;
+    let mut v = serde_json::to_value(item)?;
+    v["tasks"] = serde_json::to_value(tasks)?;
+    v["comments"] = serde_json::to_value(comments)?;
+    v["time_entries"] = serde_json::to_value(time)?;
+    v["collaborators"] = serde_json::to_value(collaborators)?;
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+struct CommentBody {
+    body: String,
+}
+
+async fn create_comment(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<i64>,
+    Json(b): Json<CommentBody>,
+) -> AppResult<Json<Comment>> {
+    not_empty(&b.body, "commento")?;
+    let item = load_item(&s.db, id).await?;
+    let cid: i64 = sqlx::query_scalar("INSERT INTO comments (work_item_id, author_id, body, created_at) VALUES (?, ?, ?, ?) RETURNING id")
+        .bind(id)
+        .bind(u.id)
+        .bind(b.body.trim())
+        .bind(now())
+        .fetch_one(&s.db)
+        .await?;
+    log_activity(&s.db, Some(u.id), Some(id), item.project_id, "commented", "").await?;
+    let c = sqlx::query_as(
+        "SELECT c.id, c.work_item_id, c.author_id, u.name AS author_name, c.body, c.created_at
+         FROM comments c LEFT JOIN users u ON u.id = c.author_id WHERE c.id = ?",
+    )
+    .bind(cid)
+    .fetch_one(&s.db)
+    .await?;
+    Ok(Json(c))
+}
+
+async fn set_collaborators(
+    State(s): State<AppState>,
+    _u: CurrentUser,
+    Path(id): Path<i64>,
+    Json(ids): Json<Vec<i64>>,
+) -> AppResult<Json<Vec<i64>>> {
+    let item = load_item(&s.db, id).await?;
+    // Solo persone esistenti, senza doppioni e senza il responsabile (che è già coinvolto).
+    let known: Vec<i64> = sqlx::query_scalar("SELECT id FROM users").fetch_all(&s.db).await?;
+    let ids: Vec<i64> = ids
+        .into_iter()
+        .filter(|u| known.contains(u) && Some(*u) != item.owner_id)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut tx = s.db.begin().await?;
+    sqlx::query("DELETE FROM collaborators WHERE work_item_id = ?").bind(id).execute(&mut *tx).await?;
+    for uid in &ids {
+        sqlx::query("INSERT OR IGNORE INTO collaborators (work_item_id, user_id) VALUES (?, ?)")
+            .bind(id)
+            .bind(uid)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(ids))
+}
+
+// ---------------------------------------------------------------- tasks
+
+#[derive(Serialize, FromRow)]
+pub(crate) struct Task {
+    id: i64,
+    work_item_id: i64,
+    title: String,
+    assignee_id: Option<i64>,
+    done: bool,
+    start_date: Option<String>,
+    duration_days: Option<i64>,
+    progress: i64,
+    predecessor_id: Option<i64>,
+    is_milestone: bool,
+    position: i64,
+}
+
+#[derive(Deserialize)]
+struct TaskFields {
+    title: String,
+    assignee_id: Option<i64>,
+    #[serde(default)]
+    done: bool,
+    start_date: Option<String>,
+    duration_days: Option<i64>,
+    #[serde(default)]
+    progress: i64,
+    predecessor_id: Option<i64>,
+    #[serde(default)]
+    is_milestone: bool,
+    position: Option<i64>,
+}
+
+fn validate_task(f: &mut TaskFields) -> AppResult<()> {
+    not_empty(&f.title, "titolo attività")?;
+    check_date(&f.start_date, "inizio")?;
+    if let Some(d) = f.duration_days {
+        if !(0..=3650).contains(&d) {
+            return Err(bad("Durata non valida"));
+        }
+    }
+    f.progress = f.progress.clamp(0, 100);
+    if f.done {
+        f.progress = 100;
+    } else if f.progress == 100 {
+        f.done = true;
+    }
+    if f.is_milestone {
+        f.duration_days = Some(0);
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct TaskQuery {
+    project_id: Option<i64>,
+}
+
+async fn list_tasks(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<TaskQuery>) -> AppResult<Json<Vec<Task>>> {
+    let mut qb: QueryBuilder<Sqlite> =
+        QueryBuilder::new("SELECT k.* FROM tasks k JOIN work_items w ON w.id = k.work_item_id WHERE w.status != 'cancelled'");
+    if let Some(p) = q.project_id {
+        qb.push(" AND w.project_id = ").push_bind(p);
+    }
+    qb.push(" ORDER BY k.work_item_id, k.position, k.id");
+    Ok(Json(qb.build_query_as().fetch_all(&s.db).await?))
+}
+
+async fn create_task(
+    State(s): State<AppState>,
+    _u: CurrentUser,
+    Path(item_id): Path<i64>,
+    Json(mut f): Json<TaskFields>,
+) -> AppResult<Json<Task>> {
+    validate_task(&mut f)?;
+    load_item(&s.db, item_id).await?;
+    let pos = match f.position {
+        Some(p) => p,
+        None => sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE work_item_id = ?")
+            .bind(item_id)
+            .fetch_one(&s.db)
+            .await?,
+    };
+    let t = sqlx::query_as(
+        "INSERT INTO tasks (work_item_id, title, assignee_id, done, start_date, duration_days, progress, predecessor_id, is_milestone, position)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
+    )
+    .bind(item_id)
+    .bind(f.title.trim())
+    .bind(f.assignee_id)
+    .bind(f.done)
+    .bind(&f.start_date)
+    .bind(f.duration_days)
+    .bind(f.progress)
+    .bind(f.predecessor_id)
+    .bind(f.is_milestone)
+    .bind(pos)
+    .fetch_one(&s.db)
+    .await?;
+    Ok(Json(t))
+}
+
+async fn update_task(
+    State(s): State<AppState>,
+    _u: CurrentUser,
+    Path(id): Path<i64>,
+    Json(patch): Json<Value>,
+) -> AppResult<Json<Task>> {
+    let cur: Task = sqlx::query_as("SELECT * FROM tasks WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&s.db)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    // Spuntare/togliere la spunta comanda anche l'avanzamento.
+    let mut patch = patch;
+    if let Some(done) = patch.get("done").and_then(Value::as_bool) {
+        if patch.get("progress").is_none() {
+            patch["progress"] = json!(if done { 100 } else { 0 });
+        }
+    }
+    let mut v = serde_json::to_value(cur)?;
+    merge(&mut v, patch)?;
+    let mut f: TaskFields = serde_json::from_value(v)?;
+    validate_task(&mut f)?;
+    if f.predecessor_id == Some(id) {
+        return Err(bad("Un'attività non può precedere sé stessa"));
+    }
+    let t = sqlx::query_as(
+        "UPDATE tasks SET title = ?, assignee_id = ?, done = ?, start_date = ?, duration_days = ?, progress = ?,
+            predecessor_id = ?, is_milestone = ?, position = COALESCE(?, position) WHERE id = ? RETURNING *",
+    )
+    .bind(f.title.trim())
+    .bind(f.assignee_id)
+    .bind(f.done)
+    .bind(&f.start_date)
+    .bind(f.duration_days)
+    .bind(f.progress)
+    .bind(f.predecessor_id)
+    .bind(f.is_milestone)
+    .bind(f.position)
+    .bind(id)
+    .fetch_one(&s.db)
+    .await?;
+    Ok(Json(t))
+}
+
+async fn delete_task(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
+    sqlx::query("DELETE FROM tasks WHERE id = ?").bind(id).execute(&s.db).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------------------------------------------------------- time entries
+
+#[derive(Serialize, FromRow)]
+pub(crate) struct TimeEntry {
+    id: i64,
+    work_item_id: i64,
+    task_id: Option<i64>,
+    user_id: i64,
+    date: String,
+    hours: f64,
+    note: String,
+    created_at: String,
+}
+
+#[derive(Deserialize)]
+struct TimeQuery {
+    user_id: Option<i64>,
+    work_item_id: Option<i64>,
+    from: Option<String>,
+    to: Option<String>,
+}
+
+async fn list_time(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<TimeQuery>) -> AppResult<Json<Vec<TimeEntry>>> {
+    let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new("SELECT * FROM time_entries WHERE 1 = 1");
+    if let Some(u) = q.user_id {
+        qb.push(" AND user_id = ").push_bind(u);
+    }
+    if let Some(w) = q.work_item_id {
+        qb.push(" AND work_item_id = ").push_bind(w);
+    }
+    if let Some(f) = q.from {
+        qb.push(" AND date >= ").push_bind(f);
+    }
+    if let Some(t) = q.to {
+        qb.push(" AND date <= ").push_bind(t);
+    }
+    qb.push(" ORDER BY date, id");
+    Ok(Json(qb.build_query_as().fetch_all(&s.db).await?))
+}
+
+#[derive(Deserialize)]
+struct TimeFields {
+    work_item_id: i64,
+    task_id: Option<i64>,
+    user_id: Option<i64>,
+    date: String,
+    hours: f64,
+    #[serde(default)]
+    note: String,
+}
+
+fn validate_time(f: &TimeFields, u: &CurrentUser) -> AppResult<i64> {
+    check_date(&Some(f.date.clone()), "data")?;
+    if !(f.hours > 0.0 && f.hours <= 24.0) {
+        return Err(bad("Le ore devono essere tra 0 e 24"));
+    }
+    let user = f.user_id.unwrap_or(u.id);
+    if user != u.id && u.role == "member" {
+        return Err(AppError::Forbidden);
+    }
+    Ok(user)
+}
+
+async fn create_time(State(s): State<AppState>, u: CurrentUser, Json(f): Json<TimeFields>) -> AppResult<Json<TimeEntry>> {
+    let user = validate_time(&f, &u)?;
+    let item = load_item(&s.db, f.work_item_id).await?;
+    let t = sqlx::query_as(
+        "INSERT INTO time_entries (work_item_id, task_id, user_id, date, hours, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *",
+    )
+    .bind(f.work_item_id)
+    .bind(f.task_id)
+    .bind(user)
+    .bind(&f.date)
+    .bind(f.hours)
+    .bind(f.note.trim())
+    .bind(now())
+    .fetch_one(&s.db)
+    .await?;
+    log_activity(&s.db, Some(user), Some(f.work_item_id), item.project_id, "logged", &format!("{}", f.hours)).await?;
+    Ok(Json(t))
+}
+
+async fn load_time(db: &SqlitePool, id: i64) -> AppResult<TimeEntry> {
+    sqlx::query_as("SELECT * FROM time_entries WHERE id = ?")
+        .bind(id)
+        .fetch_optional(db)
+        .await?
+        .ok_or(AppError::NotFound)
+}
+
+async fn update_time(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<i64>,
+    Json(patch): Json<Value>,
+) -> AppResult<Json<TimeEntry>> {
+    let cur = load_time(&s.db, id).await?;
+    if cur.user_id != u.id && u.role == "member" {
+        return Err(AppError::Forbidden);
+    }
+    let mut v = serde_json::to_value(cur)?;
+    merge(&mut v, patch)?;
+    let f: TimeFields = serde_json::from_value(v)?;
+    let user = validate_time(&f, &u)?;
+    let t = sqlx::query_as(
+        "UPDATE time_entries SET work_item_id = ?, task_id = ?, user_id = ?, date = ?, hours = ?, note = ? WHERE id = ? RETURNING *",
+    )
+    .bind(f.work_item_id)
+    .bind(f.task_id)
+    .bind(user)
+    .bind(&f.date)
+    .bind(f.hours)
+    .bind(f.note.trim())
+    .bind(id)
+    .fetch_one(&s.db)
+    .await?;
+    Ok(Json(t))
+}
+
+async fn delete_time(State(s): State<AppState>, u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
+    let cur = load_time(&s.db, id).await?;
+    if cur.user_id != u.id && u.role == "member" {
+        return Err(AppError::Forbidden);
+    }
+    sqlx::query("DELETE FROM time_entries WHERE id = ?").bind(id).execute(&s.db).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------------------------------------------------------- activity
+
+#[derive(Serialize, FromRow)]
+pub(crate) struct Activity {
+    id: i64,
+    actor_id: Option<i64>,
+    actor_name: Option<String>,
+    work_item_id: Option<i64>,
+    work_item_title: Option<String>,
+    project_id: Option<i64>,
+    action: String,
+    detail: String,
+    created_at: String,
+}
+
+#[derive(Deserialize)]
+struct ActivityQuery {
+    limit: Option<i64>,
+    project_id: Option<i64>,
+    work_item_id: Option<i64>,
+}
+
+async fn list_activity(
+    State(s): State<AppState>,
+    _u: CurrentUser,
+    Query(q): Query<ActivityQuery>,
+) -> AppResult<Json<Vec<Activity>>> {
+    let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
+        "SELECT a.id, a.actor_id, u.name AS actor_name, a.work_item_id, w.title AS work_item_title,
+                COALESCE(a.project_id, w.project_id) AS project_id, a.action, a.detail, a.created_at
+         FROM activity a
+         LEFT JOIN users u ON u.id = a.actor_id
+         LEFT JOIN work_items w ON w.id = a.work_item_id
+         WHERE 1 = 1",
+    );
+    if let Some(p) = q.project_id {
+        qb.push(" AND (a.project_id = ").push_bind(p).push(" OR w.project_id = ").push_bind(p).push(")");
+    }
+    if let Some(w) = q.work_item_id {
+        qb.push(" AND a.work_item_id = ").push_bind(w);
+    }
+    qb.push(" ORDER BY a.created_at DESC, a.id DESC LIMIT ").push_bind(q.limit.unwrap_or(20).clamp(1, 200));
+    Ok(Json(qb.build_query_as().fetch_all(&s.db).await?))
+}
+
+// ---------------------------------------------------------------- settings
+
+const SETTING_KEYS: &[&str] = &["team_name", "weekly_capacity", "billable_flag", "timesheet_approval"];
+
+async fn get_settings(State(s): State<AppState>, _u: CurrentUser) -> AppResult<Json<BTreeMap<String, String>>> {
+    let rows: Vec<(String, String)> = sqlx::query_as("SELECT key, value FROM settings").fetch_all(&s.db).await?;
+    Ok(Json(rows.into_iter().collect()))
+}
+
+async fn put_settings(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Json(body): Json<BTreeMap<String, String>>,
+) -> AppResult<Json<BTreeMap<String, String>>> {
+    u.require_admin()?;
+    for (k, v) in &body {
+        one_of(k, SETTING_KEYS, "impostazione")?;
+        sqlx::query("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+            .bind(k)
+            .bind(v.trim())
+            .execute(&s.db)
+            .await?;
+    }
+    get_settings(State(s), u).await
+}

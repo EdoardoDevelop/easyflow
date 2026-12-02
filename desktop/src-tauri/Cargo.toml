@@ -1,0 +1,19 @@
+[package]
+name = "teamflow-desktop"
+version.workspace = true
+edition.workspace = true
+description = "TeamFlow per Windows"
+
+[lib]
+name = "teamflow_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[features]
+# Attivata da `tauri build`: l'interfaccia viene inclusa nell'eseguibile.
+custom-protocol = ["tauri/custom-protocol"]

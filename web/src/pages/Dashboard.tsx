@@ -1,0 +1,273 @@
+import { useMemo } from "react";
+import { Link } from "react-router";
+import { Clock } from "lucide-react";
+import { useDialogs } from "../components/dialogs";
+import { Avatar, Button, Card, CategoryBadge, Empty, Kpi, Loading, Person, PriorityBadge, Progress, StatusBadge } from "../components/ui";
+import { ContextLine, DueDate } from "../components/WorkRefs";
+import type { Activity, CategoryDef } from "../lib/api";
+import { addDays, fmtAgo, fmtHours, fmtLongDate, greeting, startOfWeek, todayISO } from "../lib/dates";
+import { useActivity, useItems, useLookups, useMe, useCategories } from "../lib/hooks";
+import { PRIORITY_RANK, STATUS_LABEL, firstName, tfId, categoryColor, involves } from "../lib/labels";
+import { computeWorkload, dueKey, isOverdue, loadOf, loadTone } from "../lib/workload";
+
+export function Dashboard() {
+  const cats = useCategories();
+  const me = useMe().data!;
+  const L = useLookups();
+  const active = useItems("active");
+  const archive = useItems("archive");
+  const activity = useActivity({ limit: 8 });
+  const { openLogTime } = useDialogs();
+  const today = todayISO();
+  const week = startOfWeek(today);
+
+  const items = active.data ?? [];
+  const working = items.filter((i) => i.status !== "inbox");
+  const backlog = items.filter((i) => i.status === "inbox");
+  const overdue = working.filter((i) => isOverdue(i, today));
+  const blocked = working.filter((i) => i.status === "blocked");
+  const monthStart = today.slice(0, 8) + "01";
+  const doneMonth = (archive.data ?? []).filter((i) => i.status === "done" && (i.completed_at ?? "") >= monthStart);
+  const owners = new Set(working.map((i) => i.owner_id).filter(Boolean));
+
+  const mine = working
+    .filter((i) => involves(i, me.id))
+    .sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || dueKey(a).localeCompare(dueKey(b)));
+  const upcoming = working
+    .filter((i) => i.due_date && i.due_date <= addDays(today, 14))
+    .sort((a, b) => dueKey(a).localeCompare(dueKey(b)))
+    .slice(0, 8);
+  const load = useMemo(() => computeWorkload(items, [week]), [items, week]);
+  const byCat = cats.all
+    .map((c) => [c, working.filter((i) => i.category === c.key).length] as [CategoryDef, number])
+    .filter(([c, n]) => !c.archived || n > 0);
+  const maxCat = Math.max(1, ...byCat.map(([, n]) => n));
+
+  if (active.isLoading) return <Loading />;
+
+  return (
+    <>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-headline-lg font-semibold">
+            {greeting()}, {firstName(me.name)}
+          </h1>
+          <p className="mt-1 text-body-md text-muted first-letter:uppercase">
+            {fmtLongDate(new Date())} · team di {L.activeUsers.length} persone
+          </p>
+        </div>
+        <Button onClick={() => openLogTime()}>
+          <Clock size={16} /> Registra ore
+        </Button>
+      </div>
+
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <Kpi label="Lavori attivi" value={working.length} hint={`tra ${owners.size} responsabili`} to="/lavori" />
+        <Kpi
+          label="Backlog"
+          value={backlog.length}
+          hint={`${backlog.filter((i) => !i.owner_id).length} senza responsabile`}
+          to="/backlog"
+        />
+        <Kpi label="Scaduti" value={overdue.length} hint="Da gestire" tone={overdue.length ? "text-danger" : undefined} to="/lavori?scaduti=1" />
+        <Kpi
+          label="Bloccati"
+          value={blocked.length}
+          hint="In attesa di sblocco"
+          tone={blocked.length ? "text-warning" : undefined}
+          to="/lavori?stato=blocked"
+        />
+        <Kpi label="Completati nel mese" value={doneMonth.length} hint="dal 1° del mese" tone="text-success" to="/archivio" />
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_360px]">
+        <div className="min-w-0 space-y-6">
+          <Card
+            title={
+              <>
+                Il mio lavoro <span className="rounded-full bg-subtle px-2 text-label-sm text-subtle-fg">{mine.length}</span>
+              </>
+            }
+            actions={
+              <Link to={`/lavori?responsabile=${me.id}`} className="text-body-sm font-medium text-primary">
+                Vedi tutti i miei
+              </Link>
+            }
+          >
+            {mine.length === 0 ? (
+              <Empty>Nessun lavoro attivo assegnato a te.</Empty>
+            ) : (
+              <ul className="divide-y divide-line">
+                {mine.slice(0, 6).map((i) => (
+                  <li key={i.id} className="flex items-center gap-4 px-4 py-3 hover:bg-bg">
+                    <span className="mono w-14 shrink-0">{tfId(i.id)}</span>
+                    <div className="min-w-0 flex-1">
+                      <Link to={`/lavori/${i.id}`} className="block truncate font-medium hover:text-primary">
+                        {i.title}
+                      </Link>
+                      <div className="mt-0.5 flex items-center gap-2">
+                        <CategoryBadge c={i.category} />
+                        <ContextLine item={i} className="truncate" />
+                      </div>
+                    </div>
+                    <PriorityBadge p={i.priority} />
+                    <StatusBadge s={i.status} />
+                    <span className="w-28 text-right text-body-sm">
+                      <DueDate item={i} short />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card
+            title="Scadenze (prossimi 14 giorni)"
+            actions={
+              <Link to="/timeline" className="text-body-sm font-medium text-primary">
+                Apri timeline
+              </Link>
+            }
+          >
+            {upcoming.length === 0 ? (
+              <Empty>Nessuna scadenza nelle prossime due settimane.</Empty>
+            ) : (
+              <table className="w-full text-body-md">
+                <thead className="border-b border-line bg-bg">
+                  <tr>
+                    <th className="th">Lavoro</th>
+                    <th className="th">Responsabile</th>
+                    <th className="th">Stato</th>
+                    <th className="th text-right">Scadenza</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {upcoming.map((i) => (
+                    <tr key={i.id} className="hover:bg-bg">
+                      <td className="td max-w-0 w-full">
+                        <Link to={`/lavori/${i.id}`} className="block truncate font-medium hover:text-primary">
+                          {i.title}
+                        </Link>
+                        <ContextLine item={i} className="block truncate" />
+                      </td>
+                      <td className="td">
+                        <Person user={L.user(i.owner_id)} others={(i.collaborators ?? []).map((c) => L.user(c))} />
+                      </td>
+                      <td className="td">
+                        <StatusBadge s={i.status} />
+                      </td>
+                      <td className="td text-right">
+                        <DueDate item={i} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Card>
+        </div>
+
+        <div className="space-y-6">
+          <Card
+            title="Carico del team (questa settimana)"
+            actions={
+              <Link to="/team/carico" className="text-body-sm font-medium text-primary">
+                Vista team
+              </Link>
+            }
+            bodyClass="space-y-4 p-4"
+          >
+            {L.activeUsers.map((u) => {
+              const w = loadOf(load, u.id, week);
+              const tone = loadTone(w.hours, u);
+              const n = working.filter((i) => involves(i, u.id)).length;
+              return (
+                <div key={u.id}>
+                  <div className="mb-1.5 flex items-center justify-between gap-2 text-body-sm">
+                    <span className="flex items-center gap-2 font-medium">
+                      <Avatar user={u} size={22} /> {u.name}
+                    </span>
+                    <span className={tone.pct > 1 ? "font-medium text-danger" : "text-muted"}>
+                      {Math.round(w.hours)}h / {u.capacity_hours}h{w.unestimated ? ` + ${w.unestimated} n.s.` : ""} · {n}
+                    </span>
+                  </div>
+                  <Progress value={tone.pct * 100} tone={tone.bar} />
+                </div>
+              );
+            })}
+            <p className="text-label-sm text-muted">Ore rimanenti stimate distribuite fino alla scadenza. n.s. = lavori non stimati.</p>
+          </Card>
+
+          <Card title="Lavoro attivo per categoria" bodyClass="space-y-3 p-4">
+            {byCat.map(([c, n]) => (
+              <Link key={c.key} to={`/lavori?categoria=${c.key}`} className="block">
+                <div className="mb-1 flex justify-between text-body-sm">
+                  <span>{c.name}</span>
+                  <span className="text-muted">{n} lavori</span>
+                </div>
+                <Progress value={(n / maxCat) * 100} color={categoryColor(c.color).bar} />
+              </Link>
+            ))}
+          </Card>
+
+          <Card title="Aggiornati di recente">
+            {(activity.data ?? []).length === 0 ? (
+              <Empty>Ancora nessuna attività.</Empty>
+            ) : (
+              <ul className="divide-y divide-line">
+                {activity.data!.map((a) => (
+                  <li key={a.id} className="flex gap-3 px-4 py-3 text-body-sm">
+                    <Avatar name={a.actor_name} user={L.user(a.actor_id)} size={26} />
+                    <div className="min-w-0">
+                      <ActivityText a={a} />
+                      <div className="mt-0.5 text-label-sm text-muted">{fmtAgo(a.created_at)}</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function ActivityText({ a, showItem = true }: { a: Activity; showItem?: boolean }) {
+  const L = useLookups();
+  const verb = (() => {
+    switch (a.action) {
+      case "created":
+        return a.detail === "inbox" ? "ha aggiunto al backlog" : "ha creato";
+      case "status":
+        return `ha impostato «${STATUS_LABEL[a.detail as keyof typeof STATUS_LABEL] ?? a.detail}» su`;
+      case "assigned":
+        return `ha assegnato a ${L.user(Number(a.detail))?.name ?? "nessuno"}`;
+      case "commented":
+        return "ha commentato";
+      case "logged":
+        return `ha registrato ${fmtHours(Number(a.detail))} su`;
+      case "project_created":
+        return "ha creato il progetto";
+      case "project_status":
+        return "ha cambiato lo stato del progetto";
+      default:
+        return "ha aggiornato";
+    }
+  })();
+  return (
+    <p className="leading-snug">
+      <span className="font-medium">{a.actor_name ?? "Qualcuno"}</span> {verb}{" "}
+      {showItem && a.work_item_id && (
+        <Link to={`/lavori/${a.work_item_id}`} className="font-medium text-primary hover:underline">
+          {a.work_item_title}
+        </Link>
+      )}
+      {showItem && !a.work_item_id && a.project_id && (
+        <Link to={`/progetti/${a.project_id}`} className="font-medium text-primary hover:underline">
+          {L.project(a.project_id)?.name}
+        </Link>
+      )}
+    </p>
+  );
+}

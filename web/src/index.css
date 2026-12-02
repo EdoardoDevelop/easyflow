@@ -1,0 +1,116 @@
+@import "tailwindcss";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+
+/* Design tokens dal progetto Stitch "TeamFlow" */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-primary-container: #dbeafe;
+  --color-on-primary-container: #1e3a8a;
+  --color-bg: #f8fafc;
+  --color-surface: #ffffff;
+  --color-subtle: #f1f5f9;
+  --color-subtle-fg: #475569;
+  --color-line: #e2e8f0;
+  --color-line-strong: #cbd5e1;
+  --color-fg: #0f172a;
+  --color-muted: #64748b;
+
+  --color-success: #16a34a;
+  --color-success-bg: #dcfce7;
+  --color-success-text: #166534;
+  --color-warning: #d97706;
+  --color-warning-bg: #fef3c7;
+  --color-warning-text: #92400e;
+  --color-danger: #dc2626;
+  --color-danger-bg: #fee2e2;
+  --color-danger-text: #991b1b;
+  --color-info: #0284c7;
+  --color-info-bg: #e0f2fe;
+  --color-info-text: #075985;
+
+  --color-cat-dev-bg: #dbeafe;
+  --color-cat-dev-text: #1e40af;
+  --color-cat-assist-bg: #ede9fe;
+  --color-cat-assist-text: #5b21b6;
+  --color-cat-infra-bg: #ccfbf1;
+  --color-cat-infra-text: #115e59;
+  --color-cat-internal-bg: #f1f5f9;
+  --color-cat-internal-text: #334155;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+
+  --spacing-sidebar: 240px;
+  --spacing-topbar: 60px;
+
+  --text-headline-lg: 24px;
+  --text-headline-lg--line-height: 32px;
+  --text-headline-lg--letter-spacing: -0.4px;
+  --text-headline-md: 18px;
+  --text-headline-md--line-height: 24px;
+  --text-headline-md--letter-spacing: -0.2px;
+  --text-title-md: 16px;
+  --text-title-md--line-height: 22px;
+  --text-title-sm: 14px;
+  --text-title-sm--line-height: 20px;
+  --text-body-md: 14px;
+  --text-body-md--line-height: 20px;
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 18px;
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-bg text-fg font-sans text-body-md antialiased;
+}
+
+/* Controlli di form coerenti */
+.input {
+  @apply w-full rounded-md border border-line bg-surface px-3 py-2 text-body-md text-fg outline-none transition-colors placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:bg-subtle;
+}
+.input-sm {
+  @apply rounded-md border border-line bg-surface px-2 py-1 text-body-sm text-fg outline-none focus:border-primary;
+}
+.label {
+  @apply mb-1 block text-label-sm font-medium text-subtle-fg;
+}
+.card {
+  @apply rounded-lg border border-line bg-surface;
+}
+.th {
+  @apply px-4 py-2.5 text-left text-label-sm font-medium whitespace-nowrap text-muted;
+}
+.td {
+  @apply px-4 py-3 align-middle;
+}
+.mono {
+  @apply font-mono text-label-sm text-muted;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-line-strong);
+  border-radius: 10px;
+  border: 2px solid var(--color-bg);
+}
