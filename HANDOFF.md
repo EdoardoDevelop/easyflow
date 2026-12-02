@@ -1,0 +1,55 @@
+# TeamFlow: passaggio di consegne
+
+Aggiornato al 2 dicembre 2026, versione **0.4.1**. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+
+## Dove siamo
+
+| Cosa | Stato |
+|---|---|
+| Codice | GitHub privato `EdoardoDevelop/teamflow`, branch `main` (primo commit = 0.4.1) |
+| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.4.1 attiva |
+| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.1_x64-setup.exe` (lo installa Edoardo) |
+| PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
+
+## Cosa c'è già
+
+- **Lavori**: stato, priorità, categoria (gestibili dalle impostazioni), cliente, progetto, stima/ore, tag, attività
+  (con Gantt), commenti, registro attività. Un **responsabile più collaboratori**, che contano ovunque (Dashboard, Team,
+  Timeline/Gantt, filtri «Persona», Claude). **Ora facoltativa** su inizio e scadenza (0.4.1): senza ora vale tutto il
+  giorno, con l'ora il lavoro è scaduto appena l'ora è passata.
+- **Viste**: Dashboard, Backlog, Tutti i lavori (tabella/kanban), Progetti, Clienti, Timeline (Settimana / 4 settimane
+  / 3 mesi; per portafoglio, per persona, Gantt dettagliato), Team e carico, Timesheet, Archivio, Impostazioni.
+- **Sincronizzazione e offline**: copia locale in IndexedDB, coda delle modifiche con id di idempotenza, download
+  incrementale da `change_log`. Le modifiche rifiutate dal server compaiono nelle impostazioni.
+- **Claude (MCP)** su `/mcp`: 12 strumenti in italiano (`riferimenti`, `cerca_lavori`, `dettaglio_lavoro`,
+  `crea_lavoro`, `aggiorna_lavoro`, `aggiungi_commento`, `aggiungi_attivita`, `aggiorna_attivita`, `registra_ore`,
+  `ore_registrate`, `attivita_recenti`, `crea_cliente`).
+  - Claude Code: chiave personale creata in Impostazioni → Collegamento a Claude (verificato con la CLI vera).
+  - claude.ai / app Claude su telefono: connettore personalizzato con login OAuth 2.1 (registrazione dinamica, PKCE,
+    token da 1 ora con rinnovo a rotazione). Flusso completo provato in locale; metadati e 401 verificati sulla VPS.
+
+## Da verificare
+
+- **Connettore di claude.ai sulla VPS**: non ancora provato da claude.ai con la porta non standard 18443. Se dà errore,
+  guardare i log del container durante «Connetti» (`/.well-known/...`, `/oauth/register`, `/oauth/authorize`,
+  `/oauth/token`). I connettori personalizzati dipendono dal piano Claude dell'account.
+- La PWA e l'app desktop 0.4.1 con l'ora nei lavori sono state provate nel browser in locale, non ancora sul telefono.
+
+## Prossimi passi possibili
+
+Dalla sezione «Da fare» del README:
+
+- Allegati ai lavori (la sezione c'è nel design Stitch, non ancora implementata).
+- Flag «fatturabile» e approvazione dei timesheet (le opzioni sono salvate ma non ancora attive).
+- Notifiche push dalla PWA e risoluzione guidata dei conflitti sullo stesso campo.
+
+Idee emerse ma non decise: agenda con griglia oraria per gli appuntamenti (ora c'è solo l'ora facoltativa), promemoria
+prima delle scadenze con l'ora.
+
+## Come riprendere
+
+1. Leggere `CLAUDE.md` (regole: server e copia locale validano allo stesso modo, migrazioni solo nuove, VPS da non
+   toccare oltre a TeamFlow, installer eseguiti da Edoardo, niente segreti salvati).
+2. Per provare in locale usare un database a parte (`TEAMFLOW_DB=<file di prova>.db`, porta 18099), mai quello della VPS.
+3. Per rilasciare: aggiornare la versione in `Cargo.toml` e `desktop/src-tauri/tauri.conf.json`, aggiornare la VPS con
+   la procedura di `CLAUDE.md`, creare l'installer, committare e fare push su `main`.

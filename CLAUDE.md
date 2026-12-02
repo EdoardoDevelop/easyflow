@@ -1,0 +1,89 @@
+# TeamFlow: istruzioni per Claude
+
+TeamFlow è la gestione del lavoro per un piccolo team IT (backlog, lavori, progetti, timeline/Gantt, carico del team,
+timesheet, clienti, archivio). Interfaccia e messaggi **in italiano**; anche commenti e documentazione sono in italiano.
+Panoramica per l'utente in `README.md`; stato attuale e prossimi passi in `HANDOFF.md`.
+
+## Architettura
+
+- **`server/`**: un unico binario Rust (Axum 0.8 + SQLx/SQLite + rust-embed). API REST sotto `/api`, interfaccia web
+  incorporata nel binario (da `web/dist`, quindi **dopo ogni modifica all'interfaccia va ricompilato il server**).
+  - `api.rs` (lavori, progetti, attività, ore, persone…), `sync.rs` (`GET /api/sync` + idempotenza `X-Mutation-Id`),
+    `auth.rs` (sessioni, chiavi `tfk_`, utente corrente), `tokens.rs` (chiavi personali), `mcp.rs` (endpoint `/mcp`
+    per Claude), `oauth.rs` (OAuth 2.1 per il connettore di claude.ai), `categories.rs`, `customers.rs`, `demo.rs`.
+  - `migrations/NNNN_*.sql`: applicate da sole all'avvio. **Mai modificare una migrazione già distribuita**: se ne
+    aggiunge una nuova con il numero successivo.
+- **`web/`**: React 19 + TypeScript + Vite + Tailwind 4 + react-query. È anche la PWA (`web/public/sw.js`).
+  - `src/lib/local/`: copia locale in IndexedDB (`replica.ts`), coda delle modifiche e sincronizzazione (`sync.ts`).
+    Le letture e quasi tutte le modifiche passano dalla copia locale; quelle «solo online» sono in `networkOnly()` di
+    `src/lib/api.ts` (accesso, setup, chiavi, gestione persone e categorie).
+- **`desktop/`**: app Windows Tauri 2 che include `web/` e si collega alla VPS scelta al primo avvio.
+
+## Regole importanti quando si modifica il codice
+
+- **Server e copia locale devono validare allo stesso modo.** Ogni regola aggiunta in `api.rs` (campi, validazioni,
+  effetti collaterali come togliere il responsabile dai collaboratori) va replicata in `web/src/lib/local/replica.ts`,
+  altrimenti offline l'app accetta cose che il server poi rifiuta.
+- **Campi nuovi su tabelle esistenti**: le righe già scaricate dai dispositivi non li hanno finché non cambiano. In
+  `replica.ts` partire da un valore predefinito (es. `overlay({ nuovo_campo: null, ...cur }, b)`) e nei tipi TS
+  dichiararli facoltativi (`campo?: … | null`).
+- **Tabelle nuove da sincronizzare**: trigger su `change_log` (vedi `0002_sync.sql`), sezione in `sync.rs`, gestione in
+  `replica.ts`.
+- **Modifiche parziali**: il client manda con PATCH solo i campi cambiati; il server fonde la patch con la riga attuale
+  (`merge`). Non rendere obbligatori i campi nelle PATCH.
+- **Date** come stringhe `AAAA-MM-GG`, **ore** facoltative `HH:MM` in campi separati (`start_time`, `due_time`); il fuso
+  è quello italiano (`TZ=Europe/Rome` nel container). Timestamp di sistema in UTC (`...Z`).
+- **Permessi**: ruoli `admin`, `planner`, `member`. Le chiavi API e i token OAuth agiscono come l'utente ma non possono
+  gestire altre chiavi (`/tokens` è solo per sessioni di login).
+- **MCP** (`mcp.rs`): gli strumenti chiamano l'API interna con l'header dell'utente, quindi rispettano gli stessi
+  permessi. Nomi di strumenti e campi in italiano (`crea_lavoro`, `scadenza`, `ora_scadenza`…); quando si aggiunge un
+  campo ai lavori va aggiunto anche a `ITEM_MAP`, allo schema e a `item_summary`.
+- **Un lavoro** ha un responsabile (`owner_id`) più collaboratori (tabella `collaborators`); per «lavori di una persona»
+  usare `involves()` di `web/src/lib/labels.ts`, non solo `owner_id`.
+- Stile: Prettier a 140 colonne per `web/`. Rust: righe fino a circa 140 colonne come il codice esistente; non c'è un
+  `rustfmt.toml`, quindi non lanciare `cargo fmt` su tutto il progetto (riformatterebbe file interi).
+
+## Comandi
+
+```powershell
+cd web; npm install; npm run build; cd ..        # interfaccia (tsc + vite) -> web/dist
+cargo build --release -p teamflow-server          # server con l'interfaccia incorporata
+cargo run -p teamflow-server                      # http://localhost:8080
+cd web; npm run dev                               # Vite su 5173, /api inoltrato a 8080
+cd desktop; npm run build                         # installer NSIS/MSI in target\release\bundle\
+```
+
+Per provare senza toccare dati veri: `TEAMFLOW_ADDR=127.0.0.1:18099 TEAMFLOW_DB=<file di prova>.db` e
+`target/release/teamflow-server.exe`. Su Windows il binario in esecuzione blocca la ricompilazione: fermarlo prima con
+`taskkill /IM teamflow-server.exe /F`.
+
+Prima di consegnare: `npm run build` in `web/` (controlla i tipi) e `cargo build` senza warning; per modifiche
+all'interfaccia verificarla nel browser.
+
+## Versioni e rilascio
+
+- La versione sta in **due posti**: `Cargo.toml` (workspace) e `desktop/src-tauri/tauri.conf.json`. Aggiornarli insieme.
+- Repository privato GitHub `EdoardoDevelop/teamflow`, branch `main`.
+- **Installer**: li esegue Edoardo, non Claude. Dopo `npm run build` in `desktop/` basta mostrare il file
+  `target\release\bundle\nsis\TeamFlow_<versione>_x64-setup.exe`.
+
+## VPS (produzione)
+
+TeamFlow gira su `https://localvps.ddns.net:18443` (Docker: `deploy/docker-compose.porta.yml`, Caddy sulla porta 18443
+con il certificato Let's Encrypt già presente sull'host, in sola lettura).
+
+- **Non cancellare e non toccare nulla di ciò che c'è già sulla VPS** oltre ai container del progetto `teamflow` e alla
+  cartella `~/teamflow`. Niente modifiche a nginx/aaPanel, firewall o altri servizi.
+- Docker richiede `sudo -n` (l'utente `ubuntu` non è nel gruppo docker).
+- Aggiornamento: impacchettare i sorgenti (senza `target`, `node_modules`, `web/dist`, `data`, `.git`,
+  `desktop/src-tauri/gen`), copiarli in `/tmp` via `scp`, estrarli in `~/teamflow` e poi:
+  `sudo -n env TEAMFLOW_DOMAIN=localvps.ddns.net TEAMFLOW_PORT=18443 docker compose -p teamflow -f deploy/docker-compose.porta.yml up -d --build`
+- Verifiche dopo il rilascio: l'hash di `index-*.js` servito coincide con `web/dist`, `POST /mcp` senza token risponde
+  401, `sudo -n docker logs --tail 20 teamflow-teamflow-1` senza errori.
+- Il database è nel volume `teamflow_teamflow-data`: non va mai ricreato o svuotato.
+
+## Sicurezza e dati
+
+- Mai salvare (in file, memoria o commit) password, token, chiavi API o cookie, nemmeno di prova; non ripeterli in chat.
+- Nel database restano solo hash: password (argon2), chiavi e token (SHA-256).
+- Non committare database (`*.db`), la cartella `data/` né file di prova con credenziali.
