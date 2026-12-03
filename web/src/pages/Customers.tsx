@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ask } from "../components/confirm";
 import { Link, useSearchParams } from "react-router";
+import { RepeatMark } from "../components/WorkRefs";
 import { Building2, Mail, Phone, Plus, Search, Trash2 } from "lucide-react";
 import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Pill, StatusBadge, Tabs } from "../components/ui";
 import { api, type Customer } from "../lib/api";
@@ -224,7 +225,7 @@ function CustomerModal({ draft, onClose }: { draft: Draft; onClose: () => void }
                   <li key={i.id} className="flex items-center gap-2">
                     <span className="mono text-muted">{tfId(i.id)}</span>
                     <Link to={`/lavori/${i.id}`} onClick={onClose} className="min-w-0 flex-1 truncate hover:text-primary">
-                      {i.title}
+                      {i.title}<RepeatMark item={i} />
                     </Link>
                     <StatusBadge s={i.status} />
                   </li>

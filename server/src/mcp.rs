@@ -133,7 +133,7 @@ fn initialize(params: &Value, me: &Value) -> Value {
             "TeamFlow è il gestionale dei lavori del team: lavori (codice TF-<id>) con stato, priorità, \
              categoria, responsabile, cliente, progetto, scadenze, attività, commenti e ore registrate. \
              Sei collegato come {name} (id {}): le modifiche risultano fatte da questa persona. \
-             Un lavoro ha un responsabile e può avere più collaboratori. Prima di creare o assegnare usa `riferimenti` per trovare gli id di persone, clienti, progetti e categorie. \
+             Un lavoro ha un responsabile e può avere più collaboratori.              Un lavoro può essere ricorrente (campo `ricorrenza`): completandolo TeamFlow crea da solo il successivo, quindi non crearlo a mano. Prima di creare o assegnare usa `riferimenti` per trovare gli id di persone, clienti, progetti e categorie. \
              Rispondi in italiano e cita i lavori come TF-<id>. Le date sono nel formato AAAA-MM-GG.",
             me["id"]
         ),
@@ -275,12 +275,57 @@ fn item_summary(w: &Value, r: &Refs) -> Value {
         "ora_scadenza": w["due_time"],
         "host": w["host"],
         "riferimento_esterno": w["external_ref"],
+        "ricorrenza": recurrence_summary(w),
+        "occorrenza_precedente": w["recurrence_prev_id"].as_i64().map(|p| format!("TF-{p}")),
         "stima_ore": w["estimate_hours"],
         "ore_registrate": w["actual_hours"],
         "attivita_fatte": format!("{}/{}", w["tasks_done"], w["tasks_total"]),
         "tag": w["tags"],
         "completato_il": w["completed_at"],
     })
+}
+
+/// Ripetizione in forma leggibile per Claude (o `null`).
+fn recurrence_summary(w: &Value) -> Value {
+    let Ok(rule) = serde_json::from_value::<crate::recurrence::Recurrence>(w["recurrence"].clone()) else { return Value::Null };
+    let anchor = w["due_date"].as_str().or(w["start_date"].as_str());
+    let month = anchor.and_then(|d| d.get(5..7)).and_then(|m| m.parse().ok());
+    json!({
+        "descrizione": crate::recurrence::describe(&rule, month),
+        "fino_al": rule.until,
+        "prossima_data_al_completamento": anchor.and_then(|d| crate::recurrence::next_date(d, &rule, &today())),
+    })
+}
+
+const WEEKDAY_CODES: [&str; 7] = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
+
+/// `ricorrenza` degli strumenti (in italiano) → regola dell'API. `null` toglie la ripetizione.
+fn recurrence_arg(v: &Value) -> Result<Value, String> {
+    if v.is_null() {
+        return Ok(Value::Null);
+    }
+    let o = v.as_object().ok_or("ricorrenza deve essere un oggetto (o null per togliere la ripetizione)")?;
+    let freq = match o.get("frequenza").and_then(Value::as_str).unwrap_or("") {
+        "giornaliera" => "daily",
+        "feriali" => return Ok(json!({ "freq": "weekly", "interval": 1, "weekdays": [1, 2, 3, 4, 5], "until": o.get("fino_al") })),
+        "settimanale" => "weekly",
+        "mensile" => "monthly",
+        "annuale" => "yearly",
+        _ => return Err("ricorrenza.frequenza deve essere giornaliera, feriali, settimanale, mensile o annuale".into()),
+    };
+    let mut days = Vec::new();
+    for d in o.get("giorni").and_then(Value::as_array).into_iter().flatten() {
+        let code: String = d.as_str().unwrap_or("").trim().to_lowercase().chars().take(3).collect();
+        let n = WEEKDAY_CODES.iter().position(|c| *c == code).ok_or(format!("Giorno non riconosciuto: {d} (usa lun, mar, mer, gio, ven, sab, dom)"))?;
+        days.push(n + 1);
+    }
+    Ok(json!({
+        "freq": freq,
+        "interval": o.get("ogni").cloned().unwrap_or(json!(1)),
+        "weekdays": days,
+        "day": o.get("giorno_del_mese"),
+        "until": o.get("fino_al"),
+    }))
 }
 
 fn today() -> String {
@@ -322,6 +367,18 @@ fn tools() -> Value {
         "ora_inizio": { "type": ["string", "null"], "description": "Ora di inizio (HH:MM), facoltativa: per appuntamenti e interventi a orario. Richiede la data di inizio; null per togliere" },
         "ora_scadenza": { "type": ["string", "null"], "description": "Ora della scadenza (HH:MM), facoltativa: es. «entro le 17». Richiede la scadenza; null per togliere. Senza ora il lavoro vale per tutta la giornata" },
         "host": { "type": ["string", "null"], "description": "Host o asset coinvolti (nomi, IP, apparati), es. «srv-fs01, 10.0.1.12». null per togliere" },
+        "ricorrenza": {
+            "type": ["object", "null"],
+            "description": "Lavoro ricorrente: quando viene completato (o annullato) TeamFlow crea da solo il successivo con le date spostate. Serve una data di inizio o scadenza. null toglie la ripetizione.",
+            "properties": {
+                "frequenza": { "type": "string", "enum": ["giornaliera", "feriali", "settimanale", "mensile", "annuale"], "description": "feriali = dal lunedì al venerdì" },
+                "ogni": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Ogni quanti giorni/settimane/mesi/anni (predefinito 1)" },
+                "giorni": { "type": "array", "items": { "type": "string", "enum": ["lun", "mar", "mer", "gio", "ven", "sab", "dom"] }, "description": "Solo settimanale: giorni della settimana (predefinito: quello della data del lavoro)" },
+                "giorno_del_mese": { "type": "integer", "minimum": 1, "maximum": 31, "description": "Solo mensile/annuale (predefinito: quello della data; nei mesi più corti l'ultimo giorno)" },
+                "fino_al": { "type": ["string", "null"], "description": "Ultima data possibile (AAAA-MM-GG), facoltativa" }
+            },
+            "required": ["frequenza"]
+        },
         "riferimento_esterno": { "type": ["string", "null"], "description": "Ticket esterno (cliente, fornitore, numero di guasto) o indirizzo, es. «INC0012345». null per togliere" },
         "stima_ore": { "type": ["number", "null"], "description": "Ore stimate" },
         "tag": { "type": "array", "items": { "type": "string" } },
@@ -563,6 +620,9 @@ async fn item_body(ctx: &Ctx, a: &Args) -> Result<(Map<String, Value>, Refs), St
     if let Some(c) = arg_str(a, "categoria") {
         body.insert("category".into(), json!(refs.category_key(c)?));
     }
+    if let Some(rv) = a.get("ricorrenza") {
+        body.insert("recurrence".into(), recurrence_arg(rv)?);
+    }
     Ok((body, refs))
 }
 
@@ -713,7 +773,15 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                 ctx.call(Method::PUT, &format!("/work-items/{id}/collaborators"), Some(c)).await?;
             }
             let w = ctx.get(&format!("/work-items/{id}")).await?;
-            Ok(json!({ "aggiornato": item_summary(&w, &r) }))
+            let mut out = json!({ "aggiornato": item_summary(&w, &r) });
+            // Chiuso un lavoro ricorrente: si segnala l'occorrenza appena creata dal server.
+            if w["recurrence"].is_object() && matches!(w["status"].as_str(), Some("done" | "cancelled")) {
+                let active = ctx.get("/work-items").await?;
+                if let Some(n) = active.as_array().into_iter().flatten().find(|n| n["recurrence_prev_id"].as_i64() == Some(id)) {
+                    out["prossima_occorrenza"] = json!({ "codice": format!("TF-{}", n["id"]), "id": n["id"], "inizio": n["start_date"], "scadenza": n["due_date"] });
+                }
+            }
+            Ok(out)
         }
 
         "aggiungi_commento" => {

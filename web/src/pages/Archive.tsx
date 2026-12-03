@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { Button, Card, CategoryBadge, Empty, FilterSelect, Loading, PageHeader, Person, StatusBadge } from "../components/ui";
-import { ContextLine } from "../components/WorkRefs";
+import { ContextLine, RepeatMark } from "../components/WorkRefs";
 import { fmtDate, fmtHours } from "../lib/dates";
 import { useItems, useLookups, useCategories } from "../lib/hooks";
 import { tfId, involves } from "../lib/labels";
@@ -92,7 +92,7 @@ export function ArchivePage() {
                       <div className="flex items-baseline gap-2">
                         <span className="mono">{tfId(i.id)}</span>
                         <Link to={`/lavori/${i.id}`} className="truncate font-medium hover:text-primary">
-                          {i.title}
+                          {i.title}<RepeatMark item={i} />
                         </Link>
                       </div>
                     </td>

@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { CalendarRange, Diamond, Pencil, Plus, Trash2 } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { Avatar, Button, Card, Empty, ErrorBox, Loading, Person, Progress, ProjectStatusBadge, StatusBadge, cx } from "../components/ui";
-import { DueDate } from "../components/WorkRefs";
+import { DueDate, RepeatMark } from "../components/WorkRefs";
 import { dueKey } from "../lib/workload";
 import { ActivityText } from "./Dashboard";
 import { MilestoneModal } from "./Gantt";
@@ -127,7 +127,7 @@ export function ProjectPage() {
                       <div className="flex items-baseline gap-2">
                         <span className="mono">{tfId(i.id)}</span>
                         <Link to={`/lavori/${i.id}`} className="truncate font-medium hover:text-primary">
-                          {i.title}
+                          {i.title}<RepeatMark item={i} />
                         </Link>
                       </div>
                     </td>

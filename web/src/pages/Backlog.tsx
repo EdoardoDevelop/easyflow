@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
+import { RepeatMark } from "../components/WorkRefs";
 import { Inbox, Plus } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { Button, Card, CategoryBadge, Empty, FilterSelect, Loading, PageHeader, PriorityBadge } from "../components/ui";
@@ -110,7 +111,7 @@ export function Backlog() {
                     <td className="td">
                       <span className="mono mr-2">{tfId(i.id)}</span>
                       <Link to={`/lavori/${i.id}`} className="font-medium hover:text-primary">
-                        {i.title}
+                        {i.title}<RepeatMark item={i} />
                       </Link>
                     </td>
                     <td className="td">

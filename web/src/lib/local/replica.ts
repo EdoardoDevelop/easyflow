@@ -16,6 +16,7 @@ import {
   type WorkItem,
 } from "../api";
 import { addDays, diffDays } from "../dates";
+import { normalizeRecurrence } from "../recurrence";
 
 type Rows<T> = Record<string, T>;
 
@@ -623,6 +624,8 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
         external_ref: null,
         estimate_hours: null,
         tags: [],
+        recurrence: null,
+        recurrence_prev_id: null,
         created_by: me.id,
         created_at: ctx.now,
         updated_at: ctx.now,
@@ -635,6 +638,7 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
     );
     validateItem(w, r);
     w.created_by = me.id;
+    w.recurrence_prev_id = null; // lo imposta solo il server quando genera un'occorrenza
     if (w.customer_id === null && w.project_id !== null) w.customer_id = r.projects[w.project_id]?.customer_id ?? null;
     w.completed_at = CLOSED.has(w.status) ? ctx.now : null;
     r.work_items[w.id] = w;
@@ -644,9 +648,14 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
   if ((m = p.match(/^\/work-items\/(-?\d+)$/))) {
     const cur = need(r.work_items, m[1]);
     if (method === "PATCH") {
-      // Le righe scaricate prima dell'aggiornamento non hanno ancora i campi dell'ora.
-      const w = overlay({ start_time: null, due_time: null, host: null, external_ref: null, ...cur }, b);
+      // Le righe scaricate prima dell'aggiornamento non hanno ancora i campi nuovi.
+      const w = overlay(
+        { start_time: null, due_time: null, host: null, external_ref: null, recurrence: null, recurrence_prev_id: null, ...cur },
+        b,
+      );
       validateItem(w, r);
+      // La prossima occorrenza di un lavoro ricorrente la crea solo il server (arriva con la sincronizzazione).
+      w.recurrence_prev_id = cur.recurrence_prev_id ?? null;
       if (w.project_id !== cur.project_id && w.project_id !== null && w.customer_id === null)
         w.customer_id = r.projects[w.project_id]?.customer_id ?? null;
       w.completed_at = CLOSED.has(w.status) ? (cur.completed_at ?? ctx.now) : null;
@@ -814,6 +823,7 @@ function validateItem(w: WorkItem, r: Replica) {
   if (w.estimate_hours !== null && (w.estimate_hours < 0 || w.estimate_hours > 10000)) throw bad("Stima ore non valida");
   w.host = shortText(w.host, "host / asset");
   w.external_ref = shortText(w.external_ref, "riferimento esterno");
+  w.recurrence = normalizeRecurrence(w.recurrence, w.due_date ?? w.start_date);
   w.title = w.title.trim();
   w.description = (w.description ?? "").trim();
   w.tags = normTags(w.tags);

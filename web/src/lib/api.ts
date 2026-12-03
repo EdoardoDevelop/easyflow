@@ -1,6 +1,7 @@
 // Tipi e client delle API del server TeamFlow.
 
 import { afterNetworkChange, localGet, localMutate, net } from "./local/sync";
+import type { Recurrence } from "./recurrence";
 
 /** Chiave di una categoria (es. `assistance`): le categorie sono gestibili dalle impostazioni. */
 export type Category = string;
@@ -86,6 +87,10 @@ export interface WorkItem {
   host?: string | null;
   /** Riferimento a un ticket esterno o indirizzo. */
   external_ref?: string | null;
+  /** Regola di ripetizione (lavoro ricorrente), vedi lib/recurrence.ts. */
+  recurrence?: Recurrence | null;
+  /** Occorrenza da cui il server ha generato questo lavoro. */
+  recurrence_prev_id?: number | null;
   estimate_hours: number | null;
   tags: string[];
   created_by: number | null;

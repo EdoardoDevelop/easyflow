@@ -1,4 +1,6 @@
 import { Link } from "react-router";
+import { Repeat } from "lucide-react";
+import { describeItemRecurrence } from "../lib/recurrence";
 import type { WorkItem } from "../lib/api";
 import { addDays, fmtDate, fmtHM, todayISO } from "../lib/dates";
 import { useLookups } from "../lib/hooks";
@@ -15,6 +17,17 @@ export function ContextLine({ item, className }: { item: WorkItem; className?: s
   return <span className={cx("text-body-sm text-muted", className)}>{parts.length ? parts.join(" · ") : "Autonomo"}</span>;
 }
 
+/** Piccola icona accanto al titolo dei lavori ricorrenti. */
+export function RepeatMark({ item, className }: { item: WorkItem; className?: string }) {
+  if (!item.recurrence) return null;
+  const text = `Ricorrente: ${describeItemRecurrence(item)}`;
+  return (
+    <span title={text} aria-label={text} className={cx("ml-1 inline-flex shrink-0 align-[-1px] text-muted", className)}>
+      <Repeat size={12} />
+    </span>
+  );
+}
+
 export function ItemTitle({ item, sub = true }: { item: WorkItem; sub?: boolean }) {
   return (
     <div className="min-w-0">
@@ -23,6 +36,7 @@ export function ItemTitle({ item, sub = true }: { item: WorkItem; sub?: boolean 
         <Link to={`/lavori/${item.id}`} className="truncate font-medium text-fg hover:text-primary">
           {item.title}
         </Link>
+        <RepeatMark item={item} />
       </div>
       {sub && <ContextLine item={item} className="block truncate" />}
     </div>

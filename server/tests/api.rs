@@ -457,3 +457,103 @@ async fn allegati_caricamento_scaricamento_ed_eliminazione() {
     a.ok("DELETE", &format!("/api/work-items/{item}"), None).await;
     assert_eq!(files(), 0);
 }
+
+// ------------------------------------------------------------------ lavori ricorrenti
+
+const RECURRENCE: &str = include_str!("fixtures/recurrence.json");
+
+#[test]
+fn ricorrenza_casi_comuni() {
+    use teamflow_server::recurrence::{describe, next_date, normalize, Recurrence};
+    let cases: Value = serde_json::from_str(RECURRENCE).unwrap();
+    for c in cases["next"].as_array().unwrap() {
+        let r: Recurrence = serde_json::from_value(c["rule"].clone()).unwrap();
+        let got = next_date(c["anchor"].as_str().unwrap(), &r, c["today"].as_str().unwrap());
+        assert_eq!(got.as_deref(), c["next"].as_str(), "{c}");
+    }
+    for c in cases["normalize"]["valid"].as_array().unwrap() {
+        let r: Recurrence = serde_json::from_value(c["rule"].clone()).unwrap();
+        let out = normalize(Some(r), c["anchor"].as_str()).unwrap_or_else(|_| panic!("{c}"));
+        assert_eq!(serde_json::to_value(out).unwrap(), c["out"], "{c}");
+    }
+    for c in cases["normalize"]["invalid"].as_array().unwrap() {
+        let r: Recurrence = serde_json::from_value(c["rule"].clone()).unwrap();
+        assert!(normalize(Some(r), c["anchor"].as_str()).is_err(), "{c}");
+    }
+    for c in cases["describe"].as_array().unwrap() {
+        let r: Recurrence = serde_json::from_value(c["rule"].clone()).unwrap();
+        assert_eq!(describe(&r, c["month"].as_u64().map(|m| m as u32)), c["text"].as_str().unwrap(), "{c}");
+    }
+}
+
+fn next_of(items: &Value, id: i64) -> Vec<Value> {
+    items.as_array().unwrap().iter().filter(|w| w["recurrence_prev_id"] == id).cloned().collect()
+}
+
+#[tokio::test]
+async fn ricorrenza_crea_la_prossima_occorrenza() {
+    let a = app().await;
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let rule = json!({ "freq": "weekly", "weekdays": [1] });
+    let w = a
+        .ok(
+            "POST",
+            "/api/work-items",
+            Some(json!({ "title": "Controllo backup", "owner_id": 1, "status": "planned", "start_date": "2026-12-07",
+                "due_date": "2026-12-07", "start_time": "09:00", "due_time": "10:00", "tags": ["backup"], "recurrence": rule })),
+        )
+        .await;
+    let id = w["id"].as_i64().unwrap();
+    assert_eq!(w["recurrence"]["weekdays"], json!([1]));
+    assert_eq!(w["recurrence_prev_id"], Value::Null);
+    let t1 = a.ok("POST", &format!("/api/work-items/{id}/tasks"), Some(json!({ "title": "Verifica job", "start_date": "2026-12-07", "duration_days": 1 }))).await;
+    a.ok("POST", &format!("/api/work-items/{id}/tasks"), Some(json!({ "title": "Prova di ripristino", "start_date": "2026-12-08", "predecessor_id": t1["id"] })))
+        .await;
+    a.ok("PATCH", &format!("/api/tasks/{}", t1["id"]), Some(json!({ "done": true }))).await;
+
+    // Senza chiusura nessuna copia.
+    a.ok("PATCH", &format!("/api/work-items/{id}"), Some(json!({ "title": "Controllo backup NAS" }))).await;
+    assert!(next_of(&a.ok("GET", "/api/work-items", None).await, id).is_empty());
+
+    a.ok("PATCH", &format!("/api/work-items/{id}"), Some(json!({ "status": "done" }))).await;
+    let next = next_of(&a.ok("GET", "/api/work-items", None).await, id);
+    assert_eq!(next.len(), 1, "una sola prossima occorrenza");
+    let n = &next[0];
+    let r: teamflow_server::recurrence::Recurrence = serde_json::from_value(w["recurrence"].clone()).unwrap();
+    let expected = teamflow_server::recurrence::next_date("2026-12-07", &r, &today).unwrap();
+    assert_eq!(n["due_date"], expected);
+    assert_eq!(n["start_date"], expected);
+    assert_eq!((n["start_time"].as_str(), n["due_time"].as_str()), (Some("09:00"), Some("10:00")));
+    assert_eq!((n["title"].as_str(), n["status"].as_str()), (Some("Controllo backup NAS"), Some("planned")));
+    assert_eq!(n["recurrence"], w["recurrence"]);
+    assert_eq!(n["tags"], json!(["backup"]));
+    let detail = a.ok("GET", &format!("/api/work-items/{}", n["id"]), None).await;
+    let tasks = detail["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 2);
+    assert!(tasks.iter().all(|t| t["done"] == false));
+    assert_eq!(tasks[1]["predecessor_id"], tasks[0]["id"], "dipendenza ricollegata alla copia");
+
+    // Riaprire e richiudere non crea un'altra occorrenza; annullare la nuova crea la successiva.
+    a.ok("PATCH", &format!("/api/work-items/{id}"), Some(json!({ "status": "in_progress" }))).await;
+    a.ok("PATCH", &format!("/api/work-items/{id}"), Some(json!({ "status": "done" }))).await;
+    assert_eq!(next_of(&a.ok("GET", "/api/work-items?scope=all", None).await, id).len(), 1);
+    let nid = n["id"].as_i64().unwrap();
+    a.ok("PATCH", &format!("/api/work-items/{nid}"), Some(json!({ "status": "cancelled" }))).await;
+    assert_eq!(next_of(&a.ok("GET", "/api/work-items", None).await, nid).len(), 1);
+
+    // Serie finita: nessuna copia dopo la data di fine.
+    let last = a
+        .ok("POST", "/api/work-items", Some(json!({ "title": "Ultima", "due_date": today, "recurrence": { "freq": "daily", "until": today } })))
+        .await;
+    a.ok("PATCH", &format!("/api/work-items/{}", last["id"]), Some(json!({ "status": "done" }))).await;
+    assert!(next_of(&a.ok("GET", "/api/work-items?scope=all", None).await, last["id"].as_i64().unwrap()).is_empty());
+
+    // Regole non valide.
+    let (st, v) = a.req("POST", "/api/work-items", Some(json!({ "title": "Senza data", "recurrence": { "freq": "daily" } }))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+    let (st, _) = a.req("PATCH", &format!("/api/work-items/{nid}"), Some(json!({ "recurrence": { "freq": "weekly", "weekdays": [9] } }))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    // Togliere la ripetizione.
+    let off = a.ok("PATCH", &format!("/api/work-items/{nid}"), Some(json!({ "recurrence": null }))).await;
+    assert_eq!(off["recurrence"], Value::Null);
+}

@@ -146,6 +146,8 @@ Gli accessi compaiono come «accesso con login» tra le chiavi e si revocano da 
 
 Inizio e scadenza dei lavori hanno un'ora facoltativa (`ora_inizio`, `ora_scadenza`, oppure «AAAA-MM-GG HH:MM» nella
 data): senza ora il lavoro vale per tutta la giornata, con l'ora risulta scaduto appena l'ora è passata.
+Un lavoro può essere ricorrente (`ricorrenza`: `frequenza` giornaliera/feriali/settimanale/mensile/annuale, `ogni`,
+`giorni`, `giorno_del_mese`, `fino_al`): chiudendolo, `aggiorna_lavoro` restituisce anche la `prossima_occorrenza`.
 
 Strumenti: `riferimenti`, `cerca_lavori`, `dettaglio_lavoro`, `crea_lavoro`, `aggiorna_lavoro`, `aggiungi_commento`,
 `aggiungi_attivita`, `aggiorna_attivita`, `registra_ore`, `ore_registrate`, `attivita_recenti`, `crea_cliente`.
@@ -200,6 +202,12 @@ Pensato per sistemisti che lo usano tutto il giorno, anche dal telefono:
 - **Lavori**: campi *Host / asset* e *Riferimento esterno* (ticket di cliente o fornitore), descrizione e commenti
   in Markdown leggero (blocchi di codice con «Copia», link), **allegati** (anche incollando uno screenshot con
   `Ctrl V`, fino a 25 MB, solo online) e **timer** delle ore: fermandolo si apre «Registra ore» già compilato.
+- **Lavori ricorrenti** (campo *Ripeti* nel modulo): ogni giorno, giorni feriali, ogni N settimane in giorni
+  scelti, ogni N mesi (stesso giorno del mese; nei mesi corti l'ultimo) o ogni anno, con una data di fine facoltativa.
+  Quando un lavoro ricorrente viene completato o annullato il server crea il successivo con le date spostate (stesse
+  ore, responsabile, collaboratori, tag e attività da rifare); se lo si chiude in ritardo il successivo non cade mai
+  prima di oggi. Nella scheda ci sono i collegamenti all'occorrenza precedente e alla successiva, negli elenchi
+  l'icona ↻. Offline il successivo compare alla sincronizzazione.
 - **Conferme e annullamento**: messaggi brevi dopo il salvataggio; eliminazioni di lavori, attività e ore con
   «Annulla» per qualche secondo; le modifiche rifiutate dal server vengono segnalate subito.
 - **Tema scuro** (menu utente → Tema), anche automatico secondo il sistema.

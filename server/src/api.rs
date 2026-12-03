@@ -661,6 +661,8 @@ pub(crate) struct WorkItem {
     external_ref: Option<String>,
     estimate_hours: Option<f64>,
     tags: sqlx::types::Json<Vec<String>>,
+    recurrence: Option<sqlx::types::Json<crate::recurrence::Recurrence>>,
+    recurrence_prev_id: Option<i64>,
     created_by: Option<i64>,
     created_at: String,
     updated_at: String,
@@ -743,6 +745,9 @@ struct WorkItemFields {
     estimate_hours: Option<f64>,
     #[serde(default)]
     tags: Vec<String>,
+    /// Regola di ripetizione (vedi `recurrence.rs`); `null` = lavoro singolo.
+    #[serde(default)]
+    recurrence: Option<crate::recurrence::Recurrence>,
 }
 fn default_internal() -> String {
     "internal".into()
@@ -777,6 +782,7 @@ fn validate_item(f: &mut WorkItemFields) -> AppResult<()> {
     }
     f.host = short_text(f.host.take(), "host / asset")?;
     f.external_ref = short_text(f.external_ref.take(), "riferimento esterno")?;
+    f.recurrence = crate::recurrence::normalize(f.recurrence.take(), f.due_date.as_deref().or(f.start_date.as_deref()))?;
     f.tags = f
         .tags
         .iter()
@@ -813,8 +819,8 @@ async fn create_work_item(
     let completed = matches!(f.status.as_str(), "done" | "cancelled").then(|| ts.clone());
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO work_items (title, description, category, status, priority, owner_id, project_id, customer_id,
-            start_date, due_date, start_time, due_time, host, external_ref, estimate_hours, tags, created_by, created_at, updated_at, completed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            start_date, due_date, start_time, due_time, host, external_ref, estimate_hours, tags, recurrence, created_by, created_at, updated_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(f.title.trim())
     .bind(f.description.trim())
@@ -832,6 +838,7 @@ async fn create_work_item(
     .bind(&f.external_ref)
     .bind(f.estimate_hours)
     .bind(sqlx::types::Json(&f.tags))
+    .bind(f.recurrence.as_ref().map(sqlx::types::Json))
     .bind(u.id)
     .bind(&ts)
     .bind(&ts)
@@ -864,7 +871,7 @@ async fn update_work_item(
     sqlx::query(
         "UPDATE work_items SET title = ?, description = ?, category = ?, status = ?, priority = ?, owner_id = ?,
             project_id = ?, customer_id = ?, start_date = ?, due_date = ?, start_time = ?, due_time = ?,
-            host = ?, external_ref = ?, estimate_hours = ?, tags = ?,
+            host = ?, external_ref = ?, estimate_hours = ?, tags = ?, recurrence = ?,
             updated_at = ?, completed_at = ? WHERE id = ?",
     )
     .bind(f.title.trim())
@@ -883,6 +890,7 @@ async fn update_work_item(
     .bind(&f.external_ref)
     .bind(f.estimate_hours)
     .bind(sqlx::types::Json(&f.tags))
+    .bind(f.recurrence.as_ref().map(sqlx::types::Json))
     .bind(now())
     .bind(completed)
     .bind(id)
@@ -900,6 +908,10 @@ async fn update_work_item(
         log_activity(&s.db, Some(u.id), Some(id), f.project_id, "assigned", &f.owner_id.map(|o| o.to_string()).unwrap_or_default()).await?;
     } else {
         log_activity(&s.db, Some(u.id), Some(id), f.project_id, "updated", "").await?;
+    }
+    // Lavoro ricorrente appena chiuso: il server crea la prossima occorrenza.
+    if closed && !matches!(old_status.as_str(), "done" | "cancelled") && f.recurrence.is_some() {
+        crate::recurrence::spawn_next(&s.db, id, u.id, &chrono::Local::now().format("%Y-%m-%d").to_string()).await?;
     }
     Ok(Json(load_item(&s.db, id).await?))
 }

@@ -40,6 +40,12 @@ Panoramica per l'utente in `README.md`; stato attuale e prossimi passi in `HANDO
 - **Idempotenza** (`sync.rs`): le chiavi `X-Mutation-Id` valgono per utente (`<id utente>:<chiave>`) e vengono
   prenotate con un `INSERT` prima di eseguire la modifica; una richiesta con la stessa chiave ancora in corso riceve
   503 (il client la ritenta).
+- **Lavori ricorrenti**: la regola è in `work_items.recurrence` (JSON) e la prossima occorrenza la crea **solo il
+  server** alla chiusura del lavoro (`recurrence::spawn_next`, collegata con `recurrence_prev_id`, indice unico contro
+  i doppioni). È l'unica eccezione voluta al «la copia locale fa come il server»: `replica.ts` valida la regola ma non
+  crea l'occorrenza (un elemento creato come effetto collaterale non avrebbe un id provvisorio da rimappare), che
+  arriva con la sincronizzazione. Validazione, prossima data e descrizione sono in `server/src/recurrence.rs` e
+  `web/src/lib/recurrence.ts`, da tenere uguali (casi in `server/tests/fixtures/recurrence.json`).
 - **Gantt**: le dipendenze sono fine → inizio (`predecessor_id`), solo nello stesso lavoro o nello stesso progetto,
   senza cicli. Quando la fine di un'attività si sposta, le successive non completate si spostano dello stesso numero
   di giorni (mai prima della fine del predecessore): `reschedule` in `api.rs` e in `replica.ts`, da tenere uguali.
@@ -83,6 +89,8 @@ Prima di consegnare: `npm test` e `npm run build` in `web/` (test e tipi), `carg
   richieste contemporanee), modifiche concorrenti, validazione, dipendenze del Gantt, schermo in ufficio.
 - **Client** (`web/src/lib/local/*.test.ts`, vitest + happy-dom): copia locale (validazione e Gantt) e motore di
   sincronizzazione con un server finto in memoria (id provvisori, reinvio, rifiuti, cambio utente).
+- **Ricorrenza**: `server/tests/fixtures/recurrence.json` (prossima data, validazione, descrizione) usato da
+  `server/tests/api.rs` e `web/src/lib/recurrence.test.ts`.
 - **Stessa validazione**: i casi di date, ore e intervalli sono in `server/tests/fixtures/validation.json` e li usano
   entrambi. Una regola nuova va aggiunta lì, in `api.rs` e in `replica.ts`.
 

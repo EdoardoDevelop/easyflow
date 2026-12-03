@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { Clock } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { Avatar, Button, Card, CategoryBadge, Empty, Kpi, Loading, Person, PriorityBadge, Progress, StatusBadge } from "../components/ui";
-import { ContextLine, DueDate } from "../components/WorkRefs";
+import { ContextLine, DueDate, RepeatMark } from "../components/WorkRefs";
 import type { Activity, CategoryDef } from "../lib/api";
 import { addDays, fmtAgo, fmtHours, fmtLongDate, greeting, startOfWeek, todayISO } from "../lib/dates";
 import { useActivity, useItems, useLookups, useMe, useCategories } from "../lib/hooks";
@@ -104,7 +104,7 @@ export function Dashboard() {
                     <span className="mono hidden w-14 shrink-0 sm:block">{tfId(i.id)}</span>
                     <div className="min-w-0 flex-1">
                       <Link to={`/lavori/${i.id}`} className="block truncate font-medium hover:text-primary">
-                        {i.title}
+                        {i.title}<RepeatMark item={i} />
                       </Link>
                       <div className="mt-0.5 flex items-center gap-2">
                         <CategoryBadge c={i.category} />
@@ -149,7 +149,7 @@ export function Dashboard() {
                     <tr key={i.id} className="hover:bg-bg">
                       <td className="td max-w-0 w-full">
                         <Link to={`/lavori/${i.id}`} className="block truncate font-medium hover:text-primary">
-                          {i.title}
+                          {i.title}<RepeatMark item={i} />
                         </Link>
                         <ContextLine item={i} className="block truncate" />
                       </td>

@@ -9,6 +9,7 @@ pub mod customers;
 pub mod demo;
 pub mod mcp;
 pub mod oauth;
+pub mod recurrence;
 pub mod tokens;
 pub mod error;
 pub mod sync;

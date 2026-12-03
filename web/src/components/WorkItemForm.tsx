@@ -6,6 +6,7 @@ import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, tfId } from "../lib
 import { Button, ErrorBox, Field, Modal } from "./ui";
 import { toast } from "./toast";
 import { MarkdownHint } from "./Markdown";
+import { draftFromRecurrence, RecurrenceField, recurrenceFromDraft, type RecurrenceDraft } from "./RecurrenceField";
 
 export type WorkItemDraft = Partial<WorkItem> & { focusTitle?: string };
 
@@ -35,7 +36,12 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
     estimate_hours: draft.estimate_hours ?? null,
     tags: (draft.tags ?? []).join(", "),
   });
+  const [rec, setRec] = useState<RecurrenceDraft>(() => draftFromRecurrence(draft.recurrence));
   const [newCustomer, setNewCustomer] = useState("");
+  const anchor = f.due_date || f.start_date || null;
+  // Il giorno del mese della serie resta quello salvato finché non cambiano data o frequenza.
+  const keepDay = editing && anchor === (draft.due_date ?? draft.start_date ?? null);
+  const recurrence = recurrenceFromDraft(rec, draft.recurrence, keepDay);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((s) => ({ ...s, [k]: v }));
 
   const save = useAction(async () => {
@@ -52,6 +58,7 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
       due_time: (f.due_date && f.due_time) || null,
       host: f.host.trim() || null,
       external_ref: f.external_ref.trim() || null,
+      recurrence,
       tags: f.tags
         .split(",")
         .map((t) => t.trim())
@@ -222,6 +229,10 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
             />
           </div>
         </Field>
+        <div className="col-span-2">
+          <span className="label">Ripeti</span>
+          <RecurrenceField value={rec} onChange={setRec} anchor={anchor} rule={recurrence} />
+        </div>
         <Field label="Host / asset (facoltativo)">
           <input
             className="input font-mono"

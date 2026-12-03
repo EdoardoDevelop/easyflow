@@ -1,14 +1,14 @@
 # TeamFlow: passaggio di consegne
 
-Aggiornato al 3 dicembre 2026, versione **0.4.3**, rilasciata sulla VPS il 3 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 3 dicembre 2026, versione **0.4.4**, rilasciata sulla VPS il 3 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
 | Cosa | Stato |
 |---|---|
 | Codice | GitHub privato `EdoardoDevelop/teamflow`, branch `main` (primo commit = 0.4.1) |
-| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.4.3 attiva (backup prima di ogni rilascio in `~/teamflow/backup`) |
-| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.3_x64-setup.exe` (lo installa Edoardo) |
+| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.4.4 attiva (backup prima di ogni rilascio in `~/teamflow/backup`) |
+| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.4_x64-setup.exe` (lo installa Edoardo) |
 | PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
 
 ## Cosa c'è già
@@ -42,6 +42,12 @@ Aggiornato al 3 dicembre 2026, versione **0.4.3**, rilasciata sulla VPS il 3 dic
   `attachments/` accanto al database, solo online), timer delle ore, messaggi di conferma con «Annulla», tema scuro.
   Dettagli in «Uso quotidiano» del README.
 
+- **Lavori ricorrenti** (0.4.4): campo «Ripeti» (giornaliera, feriali, settimanale con giorni scelti, mensile,
+  annuale, ogni N, fino al…). Alla chiusura il server crea l'occorrenza successiva con date spostate, ore,
+  responsabile, collaboratori, tag e attività da rifare (migrazione `0011`: `recurrence`, `recurrence_prev_id`).
+  Anche da Claude (campo `ricorrenza` di `crea_lavoro`/`aggiorna_lavoro`). Nasce dal confronto con Microsoft
+  Planner: le altre mancanze principali sono sotto in «Prossimi passi».
+
 ## Da verificare
 
 - **Connettore di claude.ai sulla VPS**: non ancora provato da claude.ai con la porta non standard 18443. Se dà errore,
@@ -60,6 +66,14 @@ Aggiornato al 3 dicembre 2026, versione **0.4.3**, rilasciata sulla VPS il 3 dic
   precedente (comportamento voluto, verificato dai test): l'avviso c'è solo all'uscita esplicita.
 
 ## Prossimi passi possibili
+
+Dal confronto con Microsoft Planner (3 dicembre), in ordine di utilità per il team:
+
+- Notifiche e promemoria (email, poi push sulla PWA): assegnazioni, commenti, scadenze vicine; poi le menzioni `@nome`.
+- Calendario iCal per persona da aggiungere a Outlook (scadenze e interventi con l'ora).
+- Esportazione in Excel/CSV e report (es. ore per cliente da fatturare).
+- Email che diventa un lavoro (casella dedicata → Backlog).
+- Modelli di lavoro (es. «nuovo cliente», «installazione server»).
 
 Dalla sezione «Da fare» del README:
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { RepeatMark } from "../components/WorkRefs";
 import { CheckCircle2, ExternalLink, Pencil, Play, Plus, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { Avatar, Button, Card, CategoryBadge, Empty, ErrorBox, Loading, PriorityBadge, StatusBadge, cx } from "../components/ui";
@@ -13,6 +14,8 @@ import { fmtAgo, fmtDate, fmtDateTime, fmtHours, todayISO } from "../lib/dates";
 import { useAction, useActivity, useItem, useItems, useLookups, useMe, useResolvedId } from "../lib/hooks";
 import { PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, STATUSES, STATUS_LABEL, tfId, involves } from "../lib/labels";
 import { isOverdue } from "../lib/workload";
+import { describeItemRecurrence, nextAfterClose, nextOccurrence, recurrenceAnchor } from "../lib/recurrence";
+import { Repeat } from "lucide-react";
 
 export function WorkItemPage() {
   const id = Number(useParams().id);
@@ -49,7 +52,10 @@ function SideList({ current }: { current: number }) {
                 {tfId(i.id)}
                 {i.owner_id === me?.id ? " · mio" : involves(i, me?.id) ? " · collaboro" : ""}
               </span>
-              <span className="line-clamp-2 font-medium">{i.title}</span>
+              <span className="line-clamp-2 font-medium">
+                {i.title}
+                <RepeatMark item={i} />
+              </span>
             </Link>
           ))}
         </nav>
@@ -121,14 +127,20 @@ function Detail({ item }: { item: WorkItemDetail }) {
                 <Button
                   size="sm"
                   variant="primary"
-                  onClick={() => patch.mutate({ status: "done" }, { onSuccess: () => toast(`${tfId(item.id)} completato`) })}
+                  onClick={() =>
+                    patch.mutate({ status: "done" }, { onSuccess: () => toast(`${tfId(item.id)} completato${nextAfterClose(item)}`) })
+                  }
                 >
                   <CheckCircle2 size={14} /> Segna come completato
                 </Button>
               )}
             </div>
           </div>
-          <h1 className="text-headline-lg font-semibold">{item.title}</h1>
+          <h1 className="text-headline-lg font-semibold">
+            {item.title}
+            <RepeatMark item={item} className="ml-2 align-middle [&_svg]:size-5" />
+          </h1>
+          <RecurrenceInfo item={item} closed={closed} />
           <ErrorBox error={patch.error} />
 
           <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-4 border-t border-line pt-4 sm:grid-cols-2 min-[1700px]:grid-cols-4">
@@ -279,7 +291,8 @@ function Detail({ item }: { item: WorkItemDetail }) {
                 value={desc}
                 onChange={(e) => setDesc(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) patch.mutate({ description: desc }, { onSuccess: () => setDescEdit(false) });
+                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey))
+                    patch.mutate({ description: desc }, { onSuccess: () => setDescEdit(false) });
                   if (e.key === "Escape") {
                     setDesc(item.description);
                     setDescEdit(false);
@@ -402,6 +415,39 @@ function TimeField({
   );
 }
 
+/** Ripetizione del lavoro e collegamenti all'occorrenza precedente e alla successiva. */
+function RecurrenceInfo({ item, closed }: { item: WorkItemDetail; closed: boolean }) {
+  const all = useItems("all").data ?? [];
+  const next = all.find((w) => w.recurrence_prev_id === item.id);
+  const prev = item.recurrence_prev_id ? all.find((w) => w.id === item.recurrence_prev_id) : undefined;
+  if (!item.recurrence && !prev && !next) return null;
+  const anchor = recurrenceAnchor(item);
+  const upcoming = item.recurrence && anchor && !closed ? nextOccurrence(anchor, item.recurrence, todayISO()) : null;
+  const link = (w: { id: number }, label: string) => (
+    <Link to={`/lavori/${w.id}`} className="text-primary hover:underline">
+      {label} {tfId(w.id)}
+    </Link>
+  );
+  return (
+    <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-body-sm text-muted">
+      {item.recurrence && (
+        <span className="inline-flex items-center gap-1.5 font-medium text-fg">
+          <Repeat size={14} /> {describeItemRecurrence(item)}
+        </span>
+      )}
+      {upcoming && <span>· al completamento il prossimo sarà per il {fmtDate(upcoming)}</span>}
+      {item.recurrence && !closed && anchor && !upcoming && <span>· è l'ultimo della serie</span>}
+      {prev && <span>· {link(prev, "precedente")}</span>}
+      {next && (
+        <span>
+          · {link(next, "successivo")}
+          {next.due_date || next.start_date ? ` (${fmtDate(next.due_date ?? next.start_date)})` : ""}
+        </span>
+      )}
+    </p>
+  );
+}
+
 function Info({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
   return (
     <div className={cx("min-w-0", className)}>
@@ -444,7 +490,13 @@ function TextField({
         }}
       />
       {url && (
-        <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0 rounded p-1 text-primary hover:bg-subtle" aria-label="Apri il riferimento">
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="shrink-0 rounded p-1 text-primary hover:bg-subtle"
+          aria-label="Apri il riferimento"
+        >
           <ExternalLink size={14} />
         </a>
       )}

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
+import { RepeatMark } from "../components/WorkRefs";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { GanttGrid, type Row } from "../components/GanttGrid";
 import { Avatar, Button, Empty, FilterSelect, Loading, PageHeader, TabLinks, Tabs } from "../components/ui";
@@ -80,7 +81,7 @@ export function Timeline() {
     label: byPerson ? (
       <div className="min-w-0 pl-2">
         <Link to={`/lavori/${i.id}`} className="block truncate text-body-sm font-medium hover:text-primary">
-          {i.title}
+          {i.title}<RepeatMark item={i} />
         </Link>
         <div className="truncate text-label-sm text-muted">
           {L.project(i.project_id)?.name ?? "Lavoro autonomo"}
@@ -91,7 +92,7 @@ export function Timeline() {
       <div className="flex items-center gap-2">
         <Avatar user={L.user(i.owner_id)} size={22} />
         <Link to={`/lavori/${i.id}`} className="truncate text-body-sm font-medium hover:text-primary">
-          {i.title}
+          {i.title}<RepeatMark item={i} />
         </Link>
       </div>
     ),

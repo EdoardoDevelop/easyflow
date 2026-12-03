@@ -16,13 +16,14 @@ import {
   Tabs,
   cx,
 } from "../components/ui";
-import { ContextLine, DueDate } from "../components/WorkRefs";
+import { ContextLine, DueDate, RepeatMark } from "../components/WorkRefs";
 import { toast } from "../components/toast";
 import { askText } from "../components/confirm";
 import { api, type Priority, type Status, type WorkItem } from "../lib/api";
 import { addDays, fmtHours, todayISO } from "../lib/dates";
 import { useAction, useItems, useLookups, useCategories, useMe } from "../lib/hooks";
 import { ACTIVE_STATUSES, PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, STATUSES, STATUS_LABEL, tfId, involves } from "../lib/labels";
+import { nextAfterClose } from "../lib/recurrence";
 import { dueKey, isOverdue } from "../lib/workload";
 
 const KANBAN: Status[] = ["inbox", "planned", "in_progress", "waiting", "blocked", "done"];
@@ -132,7 +133,17 @@ export function AllWork() {
   const applyBulk = (body: Partial<WorkItem>, what: string) =>
     bulk.mutate(body, {
       onSuccess: (n) => {
-        toast(`${n} ${n === 1 ? "lavoro aggiornato" : "lavori aggiornati"}: ${what}`);
+        const recurring =
+          body.status === "done" || body.status === "cancelled"
+            ? (itemsQ.data ?? []).filter((w) => selected.has(w.id) && w.recurrence && w.status !== "done" && w.status !== "cancelled")
+                .length
+            : 0;
+        toast(
+          `${n} ${n === 1 ? "lavoro aggiornato" : "lavori aggiornati"}: ${what}` +
+            (recurring
+              ? ` · ${recurring === 1 ? "1 ricorrente: il prossimo viene creato" : `${recurring} ricorrenti: i prossimi vengono creati`} da solo`
+              : ""),
+        );
         setSelected(new Set());
       },
       onError: (e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }),
@@ -291,7 +302,21 @@ export function AllWork() {
       {itemsQ.isLoading ? (
         <Loading />
       ) : view === "kanban" ? (
-        <Kanban items={filtered} onMove={(id, s) => update.mutate({ id, status: s })} />
+        <Kanban
+          items={filtered}
+          onMove={(id, s) => {
+            const it = filtered.find((w) => w.id === id);
+            update.mutate(
+              { id, status: s },
+              {
+                onSuccess: () => {
+                  if (it?.recurrence && (s === "done" || s === "cancelled") && it.status !== "done" && it.status !== "cancelled")
+                    toast(`${tfId(id)} chiuso${nextAfterClose(it)}`);
+                },
+              },
+            );
+          }}
+        />
       ) : (
         <Card>
           {filtered.length === 0 ? (
@@ -400,6 +425,7 @@ export function AllWork() {
                             <span className="mono shrink-0">{tfId(i.id)}</span>
                             <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium hover:text-primary">
                               {i.title}
+                              <RepeatMark item={i} />
                             </Link>
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-16 text-body-sm">
@@ -492,7 +518,10 @@ function Kanban({ items, onMove }: { items: WorkItem[]; onMove: (id: number, s: 
                     <span className="mono">{tfId(i.id)}</span>
                     <PriorityBadge p={i.priority} />
                   </div>
-                  <div className="mb-2 text-body-md leading-snug font-medium">{i.title}</div>
+                  <div className="mb-2 text-body-md leading-snug font-medium">
+                    {i.title}
+                    <RepeatMark item={i} />
+                  </div>
                   <div className="flex items-center justify-between gap-2">
                     <CategoryBadge c={i.category} />
                     <span className="flex items-center gap-2 text-label-sm">
