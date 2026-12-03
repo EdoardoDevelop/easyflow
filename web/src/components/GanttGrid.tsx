@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { addDays, diffDays, fmtShort, fmtWeekdayShort, isWeekend, isoWeek, parseDate, todayISO } from "../lib/dates";
 import { cx } from "./ui";
 
@@ -12,6 +12,15 @@ export interface Bar {
   progress?: number;
   milestone?: boolean;
   onClick?: () => void;
+  /** Identificativo per collegare la barra ad altre con `links` (frecce delle dipendenze). */
+  id?: string;
+}
+
+/** Dipendenza fine → inizio tra due barre (`Bar.id`); `late` = il successivo inizia prima della fine del predecessore. */
+export interface Link {
+  from: string;
+  to: string;
+  late?: boolean;
 }
 
 export interface Row {
@@ -34,6 +43,7 @@ export function GanttGrid({
   labelWidth = 340,
   columns = [],
   dayGrid = false,
+  links = [],
 }: {
   from: string;
   days: number;
@@ -41,14 +51,58 @@ export function GanttGrid({
   labelWidth?: number;
   columns?: { label: string; width: number }[];
   dayGrid?: boolean;
+  links?: Link[];
 }) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const markerId = useId().replace(/:/g, "");
+  const [paths, setPaths] = useState<{ key: string; d: string; late: boolean }[]>([]);
+
+  // Frecce delle dipendenze: si misurano le barre già disegnate e si tracciano percorsi ad angolo retto.
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const compute = () => {
+      const box = wrap.getBoundingClientRect();
+      const rect = (id: string) => {
+        const el = wrap.querySelector(`[data-bar="${CSS.escape(id)}"]`);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return {
+          l: r.left - box.left,
+          r: r.right - box.left,
+          t: r.top - box.top,
+          b: r.bottom - box.top,
+          m: (r.top + r.bottom) / 2 - box.top,
+        };
+      };
+      const out: { key: string; d: string; late: boolean }[] = [];
+      for (const k of links) {
+        const a = rect(k.from);
+        const b = rect(k.to);
+        if (!a || !b) continue;
+        const [x1, y1, x2, y2] = [a.r, a.m, b.l, b.m];
+        const d =
+          x2 - x1 >= 14
+            ? `M${x1},${y1} H${x1 + 7} V${y2} H${x2 - 1}`
+            : // Il successivo inizia prima: si gira attorno passando tra le due righe.
+              `M${x1},${y1} H${x1 + 7} V${y2 > y1 ? b.t - 5 : b.b + 5} H${x2 - 9} V${y2} H${x2 - 1}`;
+        out.push({ key: `${k.from}>${k.to}`, d, late: !!k.late });
+      }
+      setPaths((prev) => (JSON.stringify(prev) === JSON.stringify(out) ? prev : out));
+    };
+    compute();
+    const ro = new ResizeObserver(compute);
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  });
+
   const today = todayISO();
   const pct = (d: string) => (diffDays(d, from) / days) * 100;
   const leftWidth = labelWidth + columns.reduce((s, c) => s + c.width, 0);
 
   // Intestazione: settimane (e giorni se dayGrid)
   const weeks: { start: string; len: number }[] = [];
-  for (let i = 0; i < days; ) {
+  for (let i = 0; i < days;) {
     const d = addDays(from, i);
     const dow = (parseDate(d).getDay() + 6) % 7;
     const len = Math.min(7 - dow, days - i);
@@ -69,15 +123,34 @@ export function GanttGrid({
       {weeks.map((w) => (
         <div key={w.start} className="absolute inset-y-0 border-l border-line" style={{ left: `${pct(w.start)}%` }} />
       ))}
-      {todayIn && (
-        <div className="absolute inset-y-0 z-10 w-0.5 bg-danger/70" style={{ left: `${pct(today) + 100 / days / 2}%` }} />
-      )}
+      {todayIn && <div className="absolute inset-y-0 z-10 w-0.5 bg-danger/70" style={{ left: `${pct(today) + 100 / days / 2}%` }} />}
     </div>
   );
 
   return (
     <div className="card overflow-x-auto">
-      <div style={{ minWidth: leftWidth + Math.max(560, days * (dayGrid ? 26 : 12)) }}>
+      <div ref={wrapRef} className="relative" style={{ minWidth: leftWidth + Math.max(560, days * (dayGrid ? 26 : 12)) }}>
+        {paths.length > 0 && (
+          <svg className="pointer-events-none absolute inset-0 z-[15] h-full w-full overflow-visible" aria-hidden>
+            <defs>
+              {(["ok", "late"] as const).map((k) => (
+                <marker key={k} id={`${markerId}-${k}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+                  <path d="M0,0 L8,4 L0,8 z" className={k === "late" ? "fill-danger" : "fill-subtle-fg"} />
+                </marker>
+              ))}
+            </defs>
+            {paths.map((p) => (
+              <path
+                key={p.key}
+                d={p.d}
+                fill="none"
+                strokeWidth={1.5}
+                className={p.late ? "stroke-danger" : "stroke-subtle-fg/70"}
+                markerEnd={`url(#${markerId}-${p.late ? "late" : "ok"})`}
+              />
+            ))}
+          </svg>
+        )}
         {/* intestazione */}
         <div className="sticky top-0 z-20 flex border-b border-line bg-bg">
           <div className="flex shrink-0 border-r border-line" style={{ width: leftWidth }}>
@@ -98,7 +171,10 @@ export function GanttGrid({
                 return (
                   <div
                     key={w.start}
-                    className={cx("truncate border-l border-line px-2 py-1.5 text-label-sm", isNow ? "font-semibold text-primary" : "text-muted")}
+                    className={cx(
+                      "truncate border-l border-line px-2 py-1.5 text-label-sm",
+                      isNow ? "font-semibold text-primary" : "text-muted",
+                    )}
                     style={{ width: `${(w.len / days) * 100}%` }}
                   >
                     S{isoWeek(w.start)} · {fmtShort(w.start)}
@@ -163,7 +239,7 @@ export function GanttGrid({
                       className="absolute top-1/2 z-10 flex -translate-y-1/2 items-center gap-1.5"
                       style={{ left: `calc(${left + 100 / days / 2}% - 7px)` }}
                     >
-                      <span className={cx("block h-3.5 w-3.5 rotate-45 rounded-[2px]", b.className)} />
+                      <span data-bar={b.id} className={cx("block h-3.5 w-3.5 rotate-45 rounded-[2px]", b.className)} />
                       {b.label && <span className="text-label-sm font-medium whitespace-nowrap text-fg">{b.label}</span>}
                     </div>
                   );
@@ -171,6 +247,7 @@ export function GanttGrid({
                 return (
                   <div
                     key={i}
+                    data-bar={b.id}
                     title={b.title}
                     onClick={b.onClick}
                     className={cx(

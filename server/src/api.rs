@@ -78,11 +78,34 @@ fn merge(base: &mut Value, patch: Value) -> AppResult<()> {
     }
 }
 
+/// Data di calendario `AAAA-MM-GG` che esiste davvero (niente 31 febbraio, anni bisestili corretti).
+/// La stessa regola è in `isValidDate` di `web/src/lib/local/replica.ts`: i casi di prova comuni sono in
+/// `server/tests/fixtures/validation.json`.
+pub fn valid_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() })
+        && NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok()
+}
+
+/// Ora `H:MM`, `HH:MM` o `HH:MM:SS` normalizzata in `HH:MM`; `None` se non valida (stessa regola di `normTime` nel client).
+pub fn parse_time(t: &str) -> Option<String> {
+    let parts: Vec<&str> = t.split(':').collect();
+    let num = |p: &str, min: usize, max: usize| (min..=max).contains(&p.len()) && p.bytes().all(|c| c.is_ascii_digit());
+    let ok = match parts.as_slice() {
+        [h, m] => num(h, 1, 2) && num(m, 2, 2),
+        [h, m, sec] => num(h, 1, 2) && num(m, 2, 2) && num(sec, 2, 2) && sec.parse::<u32>().ok()? <= 59,
+        _ => false,
+    };
+    let (h, m): (u32, u32) = (parts.first()?.parse().ok()?, parts.get(1)?.parse().ok()?);
+    (ok && h <= 23 && m <= 59).then(|| format!("{h:02}:{m:02}"))
+}
+
 fn check_date(d: &Option<String>, field: &str) -> AppResult<()> {
-    if let Some(s) = d {
-        NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| bad(format!("Data non valida: {field}")))?;
+    match d {
+        Some(s) if !valid_date(s) => Err(bad(format!("Data di {field} non valida"))),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// Ora facoltativa "HH:MM" (accetta anche "9:30" e "09:30:00"); vuota = nessuna ora.
@@ -90,9 +113,7 @@ fn norm_time(t: Option<String>, field: &str) -> AppResult<Option<String>> {
     let Some(t) = t.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) else {
         return Ok(None);
     };
-    let fmt = if t.matches(':').count() == 2 { "%H:%M:%S" } else { "%H:%M" };
-    let parsed = chrono::NaiveTime::parse_from_str(&t, fmt).map_err(|_| bad(format!("Ora non valida: {field}")))?;
-    Ok(Some(parsed.format("%H:%M").to_string()))
+    parse_time(&t).map(Some).ok_or_else(|| bad(format!("Ora di {field} non valida")))
 }
 
 fn check_range(start: &Option<String>, end: &Option<String>) -> AppResult<()> {
@@ -1018,6 +1039,93 @@ fn validate_task(f: &mut TaskFields) -> AppResult<()> {
     Ok(())
 }
 
+/// Fine di un'attività: inizio + durata − 1 (milestone e durata 0 finiscono il giorno d'inizio).
+/// Stessa regola di `taskEnd` nel client.
+fn task_end(start: NaiveDate, duration: Option<i64>) -> NaiveDate {
+    start + chrono::Duration::days((duration.unwrap_or(1) - 1).max(0))
+}
+
+fn parse_day(s: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()
+}
+
+/// Controlla il predecessore scelto per un'attività (`task_id` è `None` per una nuova attività):
+/// deve esistere, appartenere allo stesso lavoro o allo stesso progetto e non creare un ciclo.
+/// Stesse regole di `checkPredecessor` in `web/src/lib/local/replica.ts`.
+async fn check_predecessor(db: &SqlitePool, task_id: Option<i64>, item_id: i64, pred: Option<i64>) -> AppResult<()> {
+    let Some(pred) = pred else { return Ok(()) };
+    if Some(pred) == task_id {
+        return Err(bad("Un'attività non può precedere sé stessa"));
+    }
+    let row: Option<(i64, Option<i64>)> =
+        sqlx::query_as("SELECT k.work_item_id, w.project_id FROM tasks k JOIN work_items w ON w.id = k.work_item_id WHERE k.id = ?")
+            .bind(pred)
+            .fetch_optional(db)
+            .await?;
+    let Some((pred_item, pred_project)) = row else {
+        return Err(bad("Il predecessore indicato non esiste"));
+    };
+    if pred_item != item_id {
+        let project: Option<i64> = sqlx::query_scalar("SELECT project_id FROM work_items WHERE id = ?").bind(item_id).fetch_one(db).await?;
+        if project.is_none() || project != pred_project {
+            return Err(bad("Il predecessore deve essere un'attività dello stesso lavoro o dello stesso progetto"));
+        }
+    }
+    // Risalendo la catena dei predecessori non si deve tornare a questa attività.
+    if let Some(me) = task_id {
+        let mut cur = Some(pred);
+        let mut steps = 0;
+        while let Some(c) = cur {
+            if c == me {
+                return Err(bad("Dipendenza circolare: questa attività verrebbe a precedere sé stessa"));
+            }
+            steps += 1;
+            if steps > 10_000 {
+                break;
+            }
+            cur = sqlx::query_scalar("SELECT predecessor_id FROM tasks WHERE id = ?").bind(c).fetch_optional(db).await?.flatten();
+        }
+    }
+    Ok(())
+}
+
+/// Quando la fine di un'attività si sposta di `delta` giorni, le attività che la seguono (non completate e con
+/// una data d'inizio) si spostano dello stesso numero di giorni; se così inizierebbero prima della fine del
+/// predecessore, partono il giorno dopo. Lo spostamento si propaga a catena.
+/// Stessa regola di `reschedule` in `web/src/lib/local/replica.ts`.
+async fn reschedule(tx: &mut sqlx::SqliteConnection, id: i64, delta: i64) -> AppResult<()> {
+    let mut stack = vec![(id, delta)];
+    let mut seen = std::collections::HashSet::from([id]);
+    while let Some((pred, d)) = stack.pop() {
+        let (start, duration): (Option<String>, Option<i64>) =
+            sqlx::query_as("SELECT start_date, duration_days FROM tasks WHERE id = ?").bind(pred).fetch_one(&mut *tx).await?;
+        let Some(pred_end) = start.as_deref().and_then(parse_day).map(|s| task_end(s, duration)) else { continue };
+        let next: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT id, start_date FROM tasks WHERE predecessor_id = ? AND done = 0 AND start_date IS NOT NULL ORDER BY id",
+        )
+        .bind(pred)
+        .fetch_all(&mut *tx)
+        .await?;
+        for (sid, sstart) in next {
+            let Some(st) = parse_day(&sstart) else { continue };
+            if !seen.insert(sid) {
+                continue;
+            }
+            let new_start = (st + chrono::Duration::days(d)).max(pred_end + chrono::Duration::days(1));
+            let shift = (new_start - st).num_days();
+            if shift != 0 {
+                sqlx::query("UPDATE tasks SET start_date = ? WHERE id = ?")
+                    .bind(new_start.format("%Y-%m-%d").to_string())
+                    .bind(sid)
+                    .execute(&mut *tx)
+                    .await?;
+                stack.push((sid, shift));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct TaskQuery {
     project_id: Option<i64>,
@@ -1041,6 +1149,7 @@ async fn create_task(
 ) -> AppResult<Json<Task>> {
     validate_task(&mut f)?;
     load_item(&s.db, item_id).await?;
+    check_predecessor(&s.db, None, item_id, f.predecessor_id).await?;
     let pos = match f.position {
         Some(p) => p,
         None => sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE work_item_id = ?")
@@ -1085,14 +1194,19 @@ async fn update_task(
             patch["progress"] = json!(if done { 100 } else { 0 });
         }
     }
+    let (item_id, old_pred) = (cur.work_item_id, cur.predecessor_id);
+    let old_end = cur.start_date.as_deref().and_then(parse_day).map(|d| task_end(d, cur.duration_days));
     let mut v = serde_json::to_value(cur)?;
     merge(&mut v, patch)?;
     let mut f: TaskFields = serde_json::from_value(v)?;
     validate_task(&mut f)?;
-    if f.predecessor_id == Some(id) {
-        return Err(bad("Un'attività non può precedere sé stessa"));
+    // Il predecessore si controlla quando cambia (i dati già salvati restano modificabili).
+    if f.predecessor_id != old_pred {
+        check_predecessor(&s.db, Some(id), item_id, f.predecessor_id).await?;
     }
-    let t = sqlx::query_as(
+    let new_end = f.start_date.as_deref().and_then(parse_day).map(|d| task_end(d, f.duration_days));
+    let mut tx = s.db.begin().await?;
+    let t: Task = sqlx::query_as(
         "UPDATE tasks SET title = ?, assignee_id = ?, done = ?, start_date = ?, duration_days = ?, progress = ?,
             predecessor_id = ?, is_milestone = ?, position = COALESCE(?, position) WHERE id = ? RETURNING *",
     )
@@ -1106,8 +1220,15 @@ async fn update_task(
     .bind(f.is_milestone)
     .bind(f.position)
     .bind(id)
-    .fetch_one(&s.db)
+    .fetch_one(&mut *tx)
     .await?;
+    if let (Some(a), Some(b)) = (old_end, new_end) {
+        let delta = (b - a).num_days();
+        if delta != 0 {
+            reschedule(&mut tx, id, delta).await?;
+        }
+    }
+    tx.commit().await?;
     Ok(Json(t))
 }
 

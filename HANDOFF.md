@@ -32,6 +32,11 @@ Aggiornato al 3 dicembre 2026, versione **0.4.2** (branch `feat/schermo-ufficio`
   prossime scadenze) per un televisore senza interazione. Accesso con chiavi «schermo» di sola lettura create in
   Impostazioni → Schermi in ufficio (colonna `api_tokens.display`, migrazione `0008`). Dettagli nel README.
 
+- **Revisione 0.4.2**: validazione di date e ore identica tra server e copia locale (date impossibili, anni
+  bisestili); idempotenza legata all'utente e con prenotazione atomica; Gantt con frecce delle dipendenze, blocco
+  dei cicli, ricalcolo a catena delle attività successive e Gantt anche per un singolo lavoro (`/gantt?lavoro=ID`);
+  test automatici del server e del client e workflow CI.
+
 ## Da verificare
 
 - **Connettore di claude.ai sulla VPS**: non ancora provato da claude.ai con la porta non standard 18443. Se dà errore,
@@ -40,6 +45,14 @@ Aggiornato al 3 dicembre 2026, versione **0.4.2** (branch `feat/schermo-ufficio`
 - Schermo in ufficio: provato nel browser a 1920×1080 e 3840×2160 con un database di prova (collegamento, sola
   lettura, revoca, suddivisione in più schermate). Da provare sul mini PC vero con Edge in modalità kiosk.
 - La PWA e l'app desktop 0.4.1 con l'ora nei lavori sono state provate nel browser in locale, non ancora sul telefono.
+
+## Note aperte
+
+- Al rilascio della 0.4.2 le chiavi di idempotenza già registrate (formato vecchio, senza utente) non valgono più:
+  una modifica in coda da prima dell'aggiornamento e reinviata dopo verrebbe applicata di nuovo. Il rischio è
+  limitato ai dispositivi che hanno modifiche in coda proprio durante l'aggiornamento.
+- Un accesso con un altro utente sullo stesso dispositivo cancella la copia locale e le modifiche non inviate del
+  precedente (comportamento voluto, verificato dai test): l'avviso c'è solo all'uscita esplicita.
 
 ## Prossimi passi possibili
 

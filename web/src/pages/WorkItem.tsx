@@ -358,6 +358,14 @@ function Tasks({ item }: { item: WorkItemDetail }) {
           </span>
         </>
       }
+      actions={
+        <Link
+          to={item.project_id ? `/gantt?progetto=${item.project_id}` : `/gantt?lavoro=${item.id}`}
+          className="text-body-sm font-medium text-primary"
+        >
+          Apri nel Gantt
+        </Link>
+      }
     >
       <ul className="divide-y divide-line">
         {item.tasks.map((t) => (

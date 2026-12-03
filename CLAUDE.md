@@ -31,6 +31,12 @@ Panoramica per l'utente in `README.md`; stato attuale e prossimi passi in `HANDO
   dichiararli facoltativi (`campo?: … | null`).
 - **Tabelle nuove da sincronizzare**: trigger su `change_log` (vedi `0002_sync.sql`), sezione in `sync.rs`, gestione in
   `replica.ts`.
+- **Idempotenza** (`sync.rs`): le chiavi `X-Mutation-Id` valgono per utente (`<id utente>:<chiave>`) e vengono
+  prenotate con un `INSERT` prima di eseguire la modifica; una richiesta con la stessa chiave ancora in corso riceve
+  503 (il client la ritenta).
+- **Gantt**: le dipendenze sono fine → inizio (`predecessor_id`), solo nello stesso lavoro o nello stesso progetto,
+  senza cicli. Quando la fine di un'attività si sposta, le successive non completate si spostano dello stesso numero
+  di giorni (mai prima della fine del predecessore): `reschedule` in `api.rs` e in `replica.ts`, da tenere uguali.
 - **Modifiche parziali**: il client manda con PATCH solo i campi cambiati; il server fonde la patch con la riga attuale
   (`merge`). Non rendere obbligatori i campi nelle PATCH.
 - **Date** come stringhe `AAAA-MM-GG`, **ore** facoltative `HH:MM` in campi separati (`start_time`, `due_time`); il fuso
@@ -60,8 +66,19 @@ Per provare senza toccare dati veri: `TEAMFLOW_ADDR=127.0.0.1:18099 TEAMFLOW_DB=
 `target/release/teamflow-server.exe`. Su Windows il binario in esecuzione blocca la ricompilazione: fermarlo prima con
 `taskkill /IM teamflow-server.exe /F`.
 
-Prima di consegnare: `npm run build` in `web/` (controlla i tipi) e `cargo build` senza warning; per modifiche
-all'interfaccia verificarla nel browser.
+Prima di consegnare: `npm test` e `npm run build` in `web/` (test e tipi), `cargo test -p teamflow-server` e
+`cargo build` senza warning; per modifiche all'interfaccia verificarla nel browser. Gli stessi controlli girano in CI
+(`.github/workflows/ci.yml`) a ogni push su `main` e a ogni pull request.
+
+## Test
+
+- **Server** (`server/tests/api.rs`): database SQLite nuovo per ogni test, router chiamato senza rete. Coprono
+  sincronizzazione iniziale e incrementale, cancellazioni con dipendenze, idempotenza (reinvio, chiavi per utente,
+  richieste contemporanee), modifiche concorrenti, validazione, dipendenze del Gantt, schermo in ufficio.
+- **Client** (`web/src/lib/local/*.test.ts`, vitest + happy-dom): copia locale (validazione e Gantt) e motore di
+  sincronizzazione con un server finto in memoria (id provvisori, reinvio, rifiuti, cambio utente).
+- **Stessa validazione**: i casi di date, ore e intervalli sono in `server/tests/fixtures/validation.json` e li usano
+  entrambi. Una regola nuova va aggiunta lì, in `api.rs` e in `replica.ts`.
 
 ## Versioni e rilascio
 

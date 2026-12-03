@@ -152,7 +152,19 @@ pub async fn pull(State(s): State<AppState>, u: CurrentUser, Query(q): Query<Syn
     })))
 }
 
+/// Una richiesta con questa chiave è in corso: dopo questo tempo la prenotazione si considera abbandonata
+/// (server riavviato a metà richiesta) e la modifica può essere ritentata.
+const RESERVATION_TIMEOUT_SECS: i64 = 120;
+
 /// Applica una sola volta le modifiche marcate con `X-Mutation-Id` e ripete la stessa risposta ai reinvii.
+///
+/// - La chiave vale per utente: è salvata come `<id utente>:<chiave>`, quindi la chiave di un altro utente
+///   non restituisce mai la sua risposta e non blocca le sue modifiche.
+/// - La chiave viene **prenotata** con un `INSERT` prima di eseguire la modifica (status 0 = in corso):
+///   l'inserimento è atomico, quindi di due richieste contemporanee con la stessa chiave ne passa una sola;
+///   l'altra riceve 503 e il client la ritenterà, ottenendo poi la risposta registrata.
+/// - Gli esiti definitivi (successo o rifiuto) restano registrati; per gli errori temporanei (401, 429, 5xx)
+///   la prenotazione viene tolta, così il reinvio esegue davvero la modifica.
 pub async fn idempotency(State(s): State<AppState>, req: Request, next: Next) -> Response {
     let key = req
         .headers()
@@ -163,42 +175,104 @@ pub async fn idempotency(State(s): State<AppState>, req: Request, next: Next) ->
     let Some(key) = key.filter(|_| req.method() != Method::GET) else {
         return next.run(req).await;
     };
-    let user = auth::token_from_headers(req.headers());
+    // Senza un utente valido la richiesta verrà comunque rifiutata dall'API: niente da registrare.
+    let user = match auth::token_from_headers(req.headers()) {
+        Some(t) => auth::user_for_token(&s, &t).await,
+        None => None,
+    };
+    let Some(user) = user else {
+        return next.run(req).await;
+    };
+    let id = format!("{user}:{key}");
 
-    if let Ok(Some((status, body))) = sqlx::query_as::<_, (i64, String)>("SELECT status, body FROM mutations WHERE id = ?")
-        .bind(&key)
-        .fetch_optional(&s.db)
-        .await
-    {
-        let status = StatusCode::from_u16(status as u16).unwrap_or(StatusCode::OK);
-        return (status, [(header::CONTENT_TYPE, "application/json")], body).into_response();
+    match reserve(&s, &id, user).await {
+        Ok(Reservation::Taken) => {}
+        Ok(Reservation::Done(status, body)) => {
+            let status = StatusCode::from_u16(status as u16).unwrap_or(StatusCode::OK);
+            return (status, [(header::CONTENT_TYPE, "application/json")], body).into_response();
+        }
+        Ok(Reservation::InProgress) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                [(header::RETRY_AFTER, "1")],
+                Json(json!({ "error": "Questa modifica è già in elaborazione: verrà ritentata" })),
+            )
+                .into_response();
+        }
+        Err(e) => return e.into_response(),
     }
 
     let res = next.run(req).await;
     let (parts, body) = res.into_parts();
     let bytes = match axum::body::to_bytes(body, 16 * 1024 * 1024).await {
         Ok(b) => b,
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(_) => {
+            let _ = sqlx::query("DELETE FROM mutations WHERE id = ? AND status = 0").bind(&id).execute(&s.db).await;
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
     };
-    // Si memorizzano gli esiti definitivi (successo o rifiuto), non gli errori temporanei.
     let st = parts.status;
-    if st.is_success() || (st.is_client_error() && st != StatusCode::UNAUTHORIZED && st != StatusCode::TOO_MANY_REQUESTS) {
-        let user_id: Option<i64> = match user {
-            Some(t) => sqlx::query_scalar("SELECT user_id FROM sessions WHERE token = ?")
-                .bind(t)
-                .fetch_optional(&s.db)
-                .await
-                .ok()
-                .flatten(),
-            None => None,
-        };
-        let _ = sqlx::query("INSERT OR IGNORE INTO mutations (id, user_id, status, body) VALUES (?, ?, ?, ?)")
-            .bind(&key)
-            .bind(user_id)
+    let definitive = st.is_success() || (st.is_client_error() && st != StatusCode::UNAUTHORIZED && st != StatusCode::TOO_MANY_REQUESTS);
+    let saved = if definitive {
+        sqlx::query("UPDATE mutations SET status = ?, body = ? WHERE id = ?")
             .bind(st.as_u16() as i64)
             .bind(String::from_utf8_lossy(&bytes).to_string())
+            .bind(&id)
             .execute(&s.db)
-            .await;
+            .await
+    } else {
+        sqlx::query("DELETE FROM mutations WHERE id = ? AND status = 0").bind(&id).execute(&s.db).await
+    };
+    if let Err(e) = saved {
+        tracing::warn!("idempotenza: esito di {id} non registrato: {e}");
     }
     Response::from_parts(parts, Body::from(bytes))
+}
+
+enum Reservation {
+    /// Chiave prenotata da questa richiesta: la modifica va eseguita.
+    Taken,
+    /// Modifica già eseguita: si ripete la risposta registrata.
+    Done(i64, String),
+    /// Un'altra richiesta con la stessa chiave è in corso.
+    InProgress,
+}
+
+async fn reserve(s: &AppState, id: &str, user: i64) -> AppResult<Reservation> {
+    for _ in 0..2 {
+        let inserted = sqlx::query("INSERT OR IGNORE INTO mutations (id, user_id, status, body) VALUES (?, ?, 0, '')")
+            .bind(id)
+            .bind(user)
+            .execute(&s.db)
+            .await?
+            .rows_affected();
+        if inserted == 1 {
+            return Ok(Reservation::Taken);
+        }
+        let row: Option<(i64, String, String)> = sqlx::query_as("SELECT status, body, created_at FROM mutations WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&s.db)
+            .await?;
+        match row {
+            // Tolta nel frattempo (errore temporaneo dell'altra richiesta): si riprova a prenotarla.
+            None => continue,
+            Some((0, _, created)) => {
+                let started = chrono::DateTime::parse_from_rfc3339(&created).map(|d| d.with_timezone(&chrono::Utc));
+                let abandoned = started.map(|d| (chrono::Utc::now() - d).num_seconds() > RESERVATION_TIMEOUT_SECS).unwrap_or(true);
+                if !abandoned {
+                    return Ok(Reservation::InProgress);
+                }
+                // Prenotazione rimasta appesa: la si riprende solo se nessun altro l'ha già ripresa.
+                let taken = sqlx::query("UPDATE mutations SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? AND status = 0 AND created_at = ?")
+                    .bind(id)
+                    .bind(&created)
+                    .execute(&s.db)
+                    .await?
+                    .rows_affected();
+                return Ok(if taken == 1 { Reservation::Taken } else { Reservation::InProgress });
+            }
+            Some((status, body, _)) => return Ok(Reservation::Done(status, body)),
+        }
+    }
+    Ok(Reservation::InProgress)
 }

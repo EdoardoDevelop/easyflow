@@ -15,6 +15,7 @@ import {
   type User,
   type WorkItem,
 } from "../api";
+import { addDays, diffDays } from "../dates";
 
 type Rows<T> = Record<string, T>;
 
@@ -329,15 +330,34 @@ function notEmpty(v: unknown, what: string) {
   if (typeof v !== "string" || !v.trim()) throw bad(`Il campo ${what} è obbligatorio`);
 }
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/**
+ * Data di calendario `AAAA-MM-GG` che esiste davvero (niente 31 febbraio, anni bisestili corretti).
+ * Stessa regola di `valid_date` nel server: i casi di prova comuni sono in `server/tests/fixtures/validation.json`.
+ */
+export function isValidDate(v: unknown): v is string {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const [y, m, d] = v.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  // Date.UTC tratta gli anni 0–99 come 1900–1999: si corregge per confrontare l'anno vero.
+  dt.setUTCFullYear(y);
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/** Ora `H:MM`, `HH:MM` o `HH:MM:SS` normalizzata in `HH:MM`; `null` se non valida (stessa regola di `parse_time` nel server). */
+export function parseTime(v: string): string | null {
+  const m = v.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59 || (m[3] !== undefined && Number(m[3]) > 59)) return null;
+  return `${m[1].padStart(2, "0")}:${m[2]}`;
+}
+
 function checkDate(v: unknown, what: string) {
-  if (v !== null && v !== undefined && (typeof v !== "string" || !DATE_RE.test(v))) throw bad(`Data di ${what} non valida`);
+  if (v !== null && v !== undefined && !isValidDate(v)) throw bad(`Data di ${what} non valida`);
 }
 function normTime(v: unknown, what: string): string | null {
-  if (v === null || v === undefined || v === "") return null;
-  const m = typeof v === "string" ? v.trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/) : null;
-  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw bad(`Ora di ${what} non valida`);
-  return `${m[1].padStart(2, "0")}:${m[2]}`;
+  if (v === null || v === undefined || (typeof v === "string" && !v.trim())) return null;
+  const t = typeof v === "string" ? parseTime(v.trim()) : null;
+  if (!t) throw bad(`Ora di ${what} non valida`);
+  return t;
 }
 function checkRange(a: string | null, b: string | null) {
   if (a && b && b < a) throw bad("La data di fine è precedente all'inizio");
@@ -370,6 +390,65 @@ function validateTask(t: Task) {
   if (t.done) t.progress = 100;
   else if (t.progress === 100) t.done = true;
   if (t.is_milestone) t.duration_days = 0;
+}
+
+/** Fine di un'attività: inizio + durata − 1 (milestone e durata 0 finiscono il giorno d'inizio). Come `task_end` nel server. */
+export function taskEnd(start: string, duration: number | null): string {
+  return addDays(start, Math.max((duration ?? 1) - 1, 0));
+}
+
+/**
+ * Controlla il predecessore scelto per un'attività (`taskId` assente per una nuova attività): deve esistere,
+ * appartenere allo stesso lavoro o allo stesso progetto e non creare un ciclo. Come `check_predecessor` nel server.
+ */
+function checkPredecessor(r: Replica, taskId: number | null, itemId: number, pred: number | null) {
+  if (pred === null || pred === undefined) return;
+  if (pred === taskId) throw bad("Un'attività non può precedere sé stessa");
+  const p = r.tasks[pred];
+  if (!p) throw bad("Il predecessore indicato non esiste");
+  if (p.work_item_id !== itemId) {
+    const project = r.work_items[itemId]?.project_id ?? null;
+    if (project === null || project !== (r.work_items[p.work_item_id]?.project_id ?? null)) {
+      throw bad("Il predecessore deve essere un'attività dello stesso lavoro o dello stesso progetto");
+    }
+  }
+  if (taskId === null) return;
+  let cur: number | null = pred;
+  for (let steps = 0; cur !== null && steps <= 10_000; steps++) {
+    if (cur === taskId) throw bad("Dipendenza circolare: questa attività verrebbe a precedere sé stessa");
+    cur = r.tasks[cur]?.predecessor_id ?? null;
+  }
+}
+
+/**
+ * Quando la fine di un'attività si sposta di `delta` giorni, le attività che la seguono (non completate e con una
+ * data d'inizio) si spostano dello stesso numero di giorni; se così inizierebbero prima della fine del predecessore,
+ * partono il giorno dopo. Lo spostamento si propaga a catena. Come `reschedule` nel server.
+ */
+export function reschedule(r: Replica, id: number, delta: number) {
+  const stack: [number, number][] = [[id, delta]];
+  const seen = new Set([id]);
+  while (stack.length) {
+    const [pred, d] = stack.pop()!;
+    const p = r.tasks[pred];
+    if (!p?.start_date) continue;
+    const predEnd = taskEnd(p.start_date, p.duration_days);
+    const next = vals(r.tasks)
+      .filter((k) => k.predecessor_id === pred && !k.done && k.start_date)
+      .sort((a, b) => a.id - b.id);
+    for (const k of next) {
+      if (seen.has(k.id)) continue;
+      seen.add(k.id);
+      const moved = addDays(k.start_date!, d);
+      const min = addDays(predEnd, 1);
+      const start = moved < min ? min : moved;
+      const shift = diffDays(start, k.start_date!);
+      if (shift !== 0) {
+        r.tasks[k.id] = { ...k, start_date: start };
+        stack.push([k.id, shift]);
+      }
+    }
+  }
 }
 
 function validateTime(t: TimeEntry, me: User) {
@@ -603,6 +682,7 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
     );
     t.work_item_id = w.id;
     validateTask(t);
+    checkPredecessor(r, null, w.id, t.predecessor_id);
     t.title = t.title.trim();
     r.tasks[t.id] = t;
     return t;
@@ -641,9 +721,14 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
       if (typeof patch.done === "boolean" && patch.progress === undefined) patch.progress = patch.done ? 100 : 0;
       const t = overlay(cur, patch);
       validateTask(t);
-      if (t.predecessor_id === t.id) throw bad("Un'attività non può precedere sé stessa");
+      // Il predecessore si controlla quando cambia (i dati già salvati restano modificabili).
+      if (t.predecessor_id !== cur.predecessor_id) checkPredecessor(r, t.id, t.work_item_id, t.predecessor_id);
       t.title = t.title.trim();
       r.tasks[t.id] = t;
+      if (cur.start_date && t.start_date) {
+        const delta = diffDays(taskEnd(t.start_date, t.duration_days), taskEnd(cur.start_date, cur.duration_days));
+        if (delta !== 0) reschedule(r, t.id, delta);
+      }
       return t;
     }
     if (method === "DELETE") {

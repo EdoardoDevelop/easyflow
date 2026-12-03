@@ -774,7 +774,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
             }
             for (arg, key) in [("dal", "from"), ("al", "to")] {
                 if let Some(v) = arg_str(a, arg) {
-                    if v.len() != 10 || !v.chars().all(|c| c.is_ascii_digit() || c == '-') {
+                    if !crate::api::valid_date(&v) {
                         return Err(format!("Data non valida: {v} (usa AAAA-MM-GG)"));
                     }
                     q.push(format!("{key}={v}"));

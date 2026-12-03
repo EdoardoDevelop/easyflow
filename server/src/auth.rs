@@ -91,6 +91,34 @@ pub fn hash_token(token: &str) -> String {
     Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Utente a cui appartiene un token (sessione o chiave API valida), senza altri controlli.
+/// Serve al middleware di idempotenza per legare le chiavi `X-Mutation-Id` a chi le ha inviate.
+pub async fn user_for_token(state: &AppState, token: &str) -> Option<i64> {
+    let now = Utc::now();
+    let session: Option<i64> = sqlx::query_scalar(
+        "SELECT u.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires_at > ? AND u.active = 1",
+    )
+    .bind(token)
+    .bind(now.to_rfc3339())
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+    if session.is_some() || !token.starts_with(API_TOKEN_PREFIX) {
+        return session;
+    }
+    sqlx::query_scalar(
+        "SELECT u.id FROM api_tokens t JOIN users u ON u.id = t.user_id
+         WHERE t.token_hash = ? AND u.active = 1 AND (t.expires_at IS NULL OR t.expires_at > ?)",
+    )
+    .bind(hash_token(token))
+    .bind(now.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten()
+}
+
 /// Utente collegato: sessione (cookie o `Bearer`) oppure chiave API personale.
 #[derive(Debug, Clone)]
 pub struct CurrentUser {

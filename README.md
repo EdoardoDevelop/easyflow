@@ -56,6 +56,13 @@ cd web; npm install; npm run build; cd ..
 cargo run -p teamflow-server            # http://localhost:8080
 ```
 
+Test (gli stessi che girano in CI su GitHub a ogni push e pull request):
+
+```powershell
+cd web; npm test; cd ..                # copia locale e sincronizzazione (vitest)
+cargo test -p teamflow-server           # API, sincronizzazione, idempotenza, Gantt (richiede web/dist)
+```
+
 Per lavorare sull'interfaccia con il ricaricamento automatico, lascia acceso il server e in un altro terminale:
 
 ```powershell

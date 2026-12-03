@@ -1,0 +1,381 @@
+//! Test dell'API e della sincronizzazione: ogni test usa un database SQLite nuovo in una cartella temporanea
+//! e chiama il router direttamente (senza rete). Le password sono generate a ogni esecuzione.
+//!
+//! `cargo test -p teamflow-server` (serve `web/dist`: prima `npm run build` in `web/`).
+
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+    Router,
+};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+// ------------------------------------------------------------------ ambiente di prova
+
+struct App {
+    router: Router,
+    admin: String,
+    path: std::path::PathBuf,
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", self.path.display()));
+        }
+    }
+}
+
+fn password() -> String {
+    format!("P{}", uuid::Uuid::new_v4().simple())
+}
+
+async fn app() -> App {
+    let path = std::env::temp_dir().join(format!("teamflow-test-{}.db", uuid::Uuid::new_v4().simple()));
+    let db = teamflow_server::open_db(&path).await.expect("database di prova");
+    let router = teamflow_server::router(teamflow_server::AppState { db, secure_cookies: false }, &[]);
+    let (st, v) = call(
+        &router,
+        "POST",
+        "/api/setup",
+        None,
+        Some(json!({ "name": "Admin Prova", "email": "admin@prova.test", "password": password(), "team_name": "Prova", "demo": false })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "setup: {v}");
+    App { router, admin: v["token"].as_str().unwrap().to_string(), path }
+}
+
+async fn send(router: &Router, method: &str, path: &str, token: Option<&str>, body: Option<Value>, mutation: Option<&str>) -> (StatusCode, Value) {
+    let mut req = Request::builder().method(method).uri(path);
+    if let Some(t) = token {
+        req = req.header("Authorization", format!("Bearer {t}"));
+    }
+    if let Some(m) = mutation {
+        req = req.header("X-Mutation-Id", m);
+    }
+    let req = match body {
+        Some(b) => req.header("Content-Type", "application/json").body(Body::from(b.to_string())),
+        None => req.body(Body::empty()),
+    }
+    .unwrap();
+    let res = router.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+async fn call(router: &Router, method: &str, path: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
+    send(router, method, path, token, body, None).await
+}
+
+impl App {
+    async fn req(&self, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        call(&self.router, method, path, Some(&self.admin), body).await
+    }
+
+    /// Richiesta che deve riuscire: restituisce il JSON della risposta.
+    async fn ok(&self, method: &str, path: &str, body: Option<Value>) -> Value {
+        let (st, v) = self.req(method, path, body).await;
+        assert!(st.is_success(), "{method} {path}: {st} {v}");
+        v
+    }
+
+    /// Seconda persona (membro) con la sua sessione.
+    async fn member(&self, email: &str) -> (i64, String) {
+        let pw = password();
+        let u = self.ok("POST", "/api/users", Some(json!({ "name": "Membro Prova", "email": email, "password": pw }))).await;
+        let (st, v) = call(&self.router, "POST", "/api/auth/login", None, Some(json!({ "email": email, "password": pw }))).await;
+        assert_eq!(st, StatusCode::OK, "login: {v}");
+        (u["id"].as_i64().unwrap(), v["token"].as_str().unwrap().to_string())
+    }
+
+    async fn item(&self, body: Value) -> i64 {
+        self.ok("POST", "/api/work-items", Some(body)).await["id"].as_i64().unwrap()
+    }
+
+    async fn task(&self, item: i64, body: Value) -> Value {
+        self.ok("POST", &format!("/api/work-items/{item}/tasks"), Some(body)).await
+    }
+
+    async fn sync(&self, since: i64) -> Value {
+        self.ok("GET", &format!("/api/sync?since={since}"), None).await
+    }
+}
+
+fn ids(v: &Value) -> Vec<i64> {
+    let mut out: Vec<i64> = v.as_array().unwrap().iter().map(|x| x.as_i64().unwrap_or_else(|| x["id"].as_i64().unwrap())).collect();
+    out.sort();
+    out
+}
+
+// ------------------------------------------------------------------ sincronizzazione
+
+#[tokio::test]
+async fn sincronizzazione_iniziale_e_incrementale() {
+    let a = app().await;
+    let first = a.item(json!({ "title": "Primo", "status": "planned" })).await;
+
+    let full = a.sync(0).await;
+    assert_eq!(full["full"], true);
+    assert_eq!(ids(&full["changes"]["work_items"]["upsert"]), vec![first]);
+    let c1 = full["cursor"].as_i64().unwrap();
+    assert!(c1 > 0);
+
+    // Niente di nuovo: risposta incrementale vuota.
+    let none = a.sync(c1).await;
+    assert_eq!(none["full"], false);
+    assert!(none["changes"]["work_items"]["upsert"].as_array().unwrap().is_empty());
+
+    // Solo le righe cambiate dopo il cursore.
+    let second = a.item(json!({ "title": "Secondo" })).await;
+    a.ok("PATCH", &format!("/api/work-items/{first}"), Some(json!({ "title": "Primo (rinominato)" }))).await;
+    let inc = a.sync(c1).await;
+    assert_eq!(inc["full"], false);
+    assert_eq!(ids(&inc["changes"]["work_items"]["upsert"]), vec![first, second]);
+    let c2 = inc["cursor"].as_i64().unwrap();
+
+    // Le cancellazioni arrivano come elenco di id.
+    a.ok("DELETE", &format!("/api/work-items/{second}"), None).await;
+    let del = a.sync(c2).await;
+    assert_eq!(ids(&del["changes"]["work_items"]["delete"]), vec![second]);
+    assert!(del["changes"]["work_items"]["upsert"].as_array().unwrap().is_empty());
+
+    // Un cursore più avanti di quello del server (database ripristinato) forza la copia completa.
+    assert_eq!(a.sync(c2 + 1000).await["full"], true);
+}
+
+#[tokio::test]
+async fn eliminazione_di_un_lavoro_e_delle_sue_dipendenze() {
+    let a = app().await;
+    let p = a.ok("POST", "/api/projects", Some(json!({ "name": "Progetto prova" }))).await["id"].as_i64().unwrap();
+    let x = a.item(json!({ "title": "Da cancellare", "project_id": p, "status": "planned" })).await;
+    let y = a.item(json!({ "title": "Resta", "project_id": p, "status": "planned" })).await;
+    let tx = a.task(x, json!({ "title": "Attività di X", "start_date": "2026-12-07", "duration_days": 2 })).await["id"].as_i64().unwrap();
+    let ty = a.task(y, json!({ "title": "Segue X", "start_date": "2026-12-09", "duration_days": 1, "predecessor_id": tx })).await["id"]
+        .as_i64()
+        .unwrap();
+    let c = a.ok("POST", &format!("/api/work-items/{x}/comments"), Some(json!({ "body": "commento" }))).await["id"].as_i64().unwrap();
+    let me = a.ok("GET", "/api/auth/me", None).await["id"].as_i64().unwrap();
+    let t = a.ok("POST", "/api/time-entries", Some(json!({ "work_item_id": x, "user_id": me, "date": "2026-12-03", "hours": 1.5 }))).await["id"]
+        .as_i64()
+        .unwrap();
+    let cur = a.sync(0).await["cursor"].as_i64().unwrap();
+
+    a.ok("DELETE", &format!("/api/work-items/{x}"), None).await;
+    let s = a.sync(cur).await;
+    let ch = &s["changes"];
+    assert_eq!(ids(&ch["work_items"]["delete"]), vec![x]);
+    assert_eq!(ids(&ch["tasks"]["delete"]), vec![tx]);
+    assert_eq!(ids(&ch["comments"]["delete"]), vec![c]);
+    assert_eq!(ids(&ch["time_entries"]["delete"]), vec![t]);
+    // L'attività che dipendeva da quella cancellata resta, senza predecessore.
+    let ty_row = ch["tasks"]["upsert"].as_array().unwrap().iter().find(|r| r["id"] == ty).expect("attività aggiornata").clone();
+    assert_eq!(ty_row["predecessor_id"], Value::Null);
+}
+
+// ------------------------------------------------------------------ idempotenza
+
+#[tokio::test]
+async fn reinvio_della_stessa_modifica() {
+    let a = app().await;
+    let body = json!({ "title": "Inviato due volte" });
+    let (s1, v1) = send(&a.router, "POST", "/api/work-items", Some(&a.admin), Some(body.clone()), Some("chiave-1")).await;
+    let (s2, v2) = send(&a.router, "POST", "/api/work-items", Some(&a.admin), Some(body), Some("chiave-1")).await;
+    assert_eq!((s1, s2), (StatusCode::OK, StatusCode::OK));
+    assert_eq!(v1["id"], v2["id"], "il reinvio restituisce lo stesso elemento");
+    let all = a.ok("GET", "/api/work-items?scope=all", None).await;
+    assert_eq!(all.as_array().unwrap().iter().filter(|i| i["title"] == "Inviato due volte").count(), 1);
+
+    // Anche un rifiuto definitivo viene ripetuto uguale.
+    let bad = json!({ "title": "Data impossibile", "start_date": "2026-02-30" });
+    let (r1, e1) = send(&a.router, "POST", "/api/work-items", Some(&a.admin), Some(bad.clone()), Some("chiave-2")).await;
+    let (r2, e2) = send(&a.router, "POST", "/api/work-items", Some(&a.admin), Some(bad), Some("chiave-2")).await;
+    assert_eq!((r1, r2), (StatusCode::BAD_REQUEST, StatusCode::BAD_REQUEST));
+    assert_eq!(e1, e2);
+}
+
+#[tokio::test]
+async fn chiavi_di_modifica_separate_per_utente() {
+    let a = app().await;
+    let (member, token) = a.member("membro@prova.test").await;
+    let (_, v1) = send(&a.router, "POST", "/api/work-items", Some(&a.admin), Some(json!({ "title": "Dell'admin" })), Some("stessa")).await;
+    let (st, v2) = send(&a.router, "POST", "/api/work-items", Some(&token), Some(json!({ "title": "Del membro" })), Some("stessa")).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_ne!(v1["id"], v2["id"], "la chiave di un altro utente non restituisce la sua risposta");
+    assert_eq!(v2["title"], "Del membro");
+    assert_eq!(v2["created_by"], member);
+}
+
+#[tokio::test]
+async fn stessa_modifica_in_contemporanea() {
+    let a = app().await;
+    let body = json!({ "title": "In parallelo" });
+    let calls = (0..8)
+        .map(|_| {
+            let (router, token, body) = (a.router.clone(), a.admin.clone(), body.clone());
+            async move { send(&router, "POST", "/api/work-items", Some(&token), Some(body), Some("parallela")).await }
+        })
+        .collect();
+    let results = futures_join(calls).await;
+    for (st, v) in &results {
+        assert!(*st == StatusCode::OK || *st == StatusCode::SERVICE_UNAVAILABLE, "{st} {v}");
+    }
+    assert!(results.iter().any(|(st, _)| *st == StatusCode::OK));
+    let all = a.ok("GET", "/api/work-items?scope=all", None).await;
+    assert_eq!(all.as_array().unwrap().iter().filter(|i| i["title"] == "In parallelo").count(), 1, "eseguita una volta sola");
+
+    // Dopo la prima esecuzione ogni reinvio riceve la risposta registrata.
+    let (st, v) = send(&a.router, "POST", "/api/work-items", Some(&a.admin), Some(body), Some("parallela")).await;
+    assert_eq!(st, StatusCode::OK);
+    let ok_id = results.iter().find(|(st, _)| *st == StatusCode::OK).unwrap().1["id"].clone();
+    assert_eq!(v["id"], ok_id);
+}
+
+/// Esegue i futuri in parallelo su task separati.
+async fn futures_join<F>(futs: Vec<F>) -> Vec<(StatusCode, Value)>
+where
+    F: std::future::Future<Output = (StatusCode, Value)> + Send + 'static,
+{
+    let handles: Vec<_> = futs.into_iter().map(tokio::spawn).collect();
+    let mut out = Vec::new();
+    for h in handles {
+        out.push(h.await.unwrap());
+    }
+    out
+}
+
+#[tokio::test]
+async fn modifiche_concorrenti_su_campi_diversi() {
+    let a = app().await;
+    let (_, token) = a.member("collega@prova.test").await;
+    let id = a.item(json!({ "title": "Condiviso", "priority": "normal" })).await;
+    a.ok("PATCH", &format!("/api/work-items/{id}"), Some(json!({ "title": "Titolo dell'admin" }))).await;
+    let (st, _) = call(&a.router, "PATCH", &format!("/api/work-items/{id}"), Some(&token), Some(json!({ "priority": "high" }))).await;
+    assert_eq!(st, StatusCode::OK);
+    let w = a.ok("GET", &format!("/api/work-items/{id}"), None).await;
+    assert_eq!(w["title"], "Titolo dell'admin", "la modifica del collega non cancella quella dell'admin");
+    assert_eq!(w["priority"], "high");
+}
+
+// ------------------------------------------------------------------ validazione (stessi casi della copia locale)
+
+const CASES: &str = include_str!("fixtures/validation.json");
+
+#[tokio::test]
+async fn validazione_di_date_ore_e_intervalli() {
+    let cases: Value = serde_json::from_str(CASES).unwrap();
+    let a = app().await;
+    for d in cases["dates"]["valid"].as_array().unwrap() {
+        let d = d.as_str().unwrap();
+        assert!(teamflow_server::api::valid_date(d), "{d} dovrebbe essere valida");
+        let (st, v) = a.req("POST", "/api/work-items", Some(json!({ "title": "data", "start_date": d }))).await;
+        assert_eq!(st, StatusCode::OK, "{d}: {v}");
+    }
+    for d in cases["dates"]["invalid"].as_array().unwrap() {
+        let d = d.as_str().unwrap();
+        assert!(!teamflow_server::api::valid_date(d), "{d:?} non dovrebbe essere valida");
+        let (st, _) = a.req("POST", "/api/work-items", Some(json!({ "title": "data", "due_date": d }))).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{d:?}");
+        let (st, _) = a.req("POST", "/api/time-entries", Some(json!({ "work_item_id": 1, "user_id": 1, "date": d, "hours": 1 }))).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "ore con data {d:?}");
+    }
+    for t in cases["times"]["valid"].as_array().unwrap() {
+        let (input, norm) = (t[0].as_str().unwrap(), t[1].as_str().unwrap());
+        assert_eq!(teamflow_server::api::parse_time(input).as_deref(), Some(norm));
+        let w = a.ok("POST", "/api/work-items", Some(json!({ "title": "ora", "due_date": "2026-12-03", "due_time": input }))).await;
+        assert_eq!(w["due_time"], norm);
+    }
+    for t in cases["times"]["invalid"].as_array().unwrap() {
+        let t = t.as_str().unwrap();
+        assert_eq!(teamflow_server::api::parse_time(t), None, "{t:?}");
+        let (st, _) = a.req("POST", "/api/work-items", Some(json!({ "title": "ora", "due_date": "2026-12-03", "due_time": t }))).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{t:?}");
+    }
+    for r in cases["ranges"]["valid"].as_array().unwrap() {
+        let (st, v) = a.req("POST", "/api/work-items", Some(json!({ "title": "intervallo", "start_date": r[0], "due_date": r[1] }))).await;
+        assert_eq!(st, StatusCode::OK, "{r}: {v}");
+    }
+    for r in cases["ranges"]["invalid"].as_array().unwrap() {
+        let (st, _) = a.req("POST", "/api/work-items", Some(json!({ "title": "intervallo", "start_date": r[0], "due_date": r[1] }))).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{r}");
+        let (st, _) = a.req("POST", "/api/projects", Some(json!({ "name": "intervallo", "start_date": r[0], "end_date": r[1] }))).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "progetto {r}");
+    }
+}
+
+// ------------------------------------------------------------------ Gantt e dipendenze
+
+async fn start_of(a: &App, id: i64) -> String {
+    let all = a.ok("GET", "/api/tasks", None).await;
+    all.as_array().unwrap().iter().find(|t| t["id"] == id).unwrap()["start_date"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn dipendenze_del_gantt() {
+    let a = app().await;
+    // Lavoro autonomo (senza progetto) con le sue attività: A → B → C, con due giorni di margine tra B e C.
+    let w = a.item(json!({ "title": "Migrazione server", "status": "planned" })).await;
+    let ta = a.task(w, json!({ "title": "A", "start_date": "2026-12-07", "duration_days": 3 })).await["id"].as_i64().unwrap();
+    let tb = a.task(w, json!({ "title": "B", "start_date": "2026-12-10", "duration_days": 2, "predecessor_id": ta })).await["id"].as_i64().unwrap();
+    let tc = a.task(w, json!({ "title": "C", "start_date": "2026-12-14", "duration_days": 1, "predecessor_id": tb })).await["id"].as_i64().unwrap();
+
+    // Niente cicli, niente auto-dipendenze.
+    let (st, v) = a.req("PATCH", &format!("/api/tasks/{ta}"), Some(json!({ "predecessor_id": tc }))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "ciclo A → B → C → A accettato: {v}");
+    let (st, _) = a.req("PATCH", &format!("/api/tasks/{ta}"), Some(json!({ "predecessor_id": ta }))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Il predecessore deve essere dello stesso lavoro (o dello stesso progetto).
+    let other = a.item(json!({ "title": "Altro lavoro", "status": "planned" })).await;
+    let (st, _) = a.req("POST", &format!("/api/work-items/{other}/tasks"), Some(json!({ "title": "Z", "predecessor_id": ta }))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = a.req("POST", &format!("/api/work-items/{other}/tasks"), Some(json!({ "title": "Z", "predecessor_id": 999_999 }))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // A finisce due giorni dopo: B e C si spostano di due giorni, il margine resta.
+    a.ok("PATCH", &format!("/api/tasks/{ta}"), Some(json!({ "duration_days": 5 }))).await;
+    assert_eq!(start_of(&a, tb).await, "2026-12-12");
+    assert_eq!(start_of(&a, tc).await, "2026-12-16");
+
+    // A anticipa di sei giorni: anche le successive anticipano.
+    a.ok("PATCH", &format!("/api/tasks/{ta}"), Some(json!({ "start_date": "2026-12-01" }))).await;
+    assert_eq!(start_of(&a, tb).await, "2026-12-06");
+    assert_eq!(start_of(&a, tc).await, "2026-12-10");
+
+    // Un'attività completata non si sposta più (e non sposta le sue successive).
+    a.ok("PATCH", &format!("/api/tasks/{tb}"), Some(json!({ "done": true }))).await;
+    a.ok("PATCH", &format!("/api/tasks/{ta}"), Some(json!({ "start_date": "2026-12-03" }))).await;
+    assert_eq!(start_of(&a, tb).await, "2026-12-06");
+    assert_eq!(start_of(&a, tc).await, "2026-12-10");
+
+    // Se lo spostamento farebbe iniziare il successivo prima della fine del predecessore, parte il giorno dopo.
+    a.ok("PATCH", &format!("/api/tasks/{tb}"), Some(json!({ "done": false }))).await;
+    a.ok("PATCH", &format!("/api/tasks/{tc}"), Some(json!({ "start_date": "2026-12-08" }))).await; // margine 0
+    a.ok("PATCH", &format!("/api/tasks/{tb}"), Some(json!({ "duration_days": 4 }))).await; // B finisce il 9
+    assert_eq!(start_of(&a, tc).await, "2026-12-10");
+}
+
+// ------------------------------------------------------------------ schermo in ufficio
+
+#[tokio::test]
+async fn lo_schermo_in_ufficio_legge_soltanto() {
+    let a = app().await;
+    let d = a.ok("POST", "/api/displays", Some(json!({ "name": "TV" }))).await;
+    let key = d["token"].as_str().unwrap().to_string();
+    let (st, v) = call(&a.router, "GET", "/api/sync?since=0", Some(&key), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["display"], true);
+    let (st, _) = call(&a.router, "POST", "/api/work-items", Some(&key), Some(json!({ "title": "no" }))).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&a.router, "GET", "/api/auth/me", Some(&key), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&a.router, "GET", "/api/displays", Some(&key), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    // Le chiavi degli schermi non compaiono tra quelle personali e si revocano.
+    assert!(a.ok("GET", "/api/tokens", None).await.as_array().unwrap().is_empty());
+    a.ok("DELETE", &format!("/api/displays/{}", d["id"]), None).await;
+    let (st, _) = call(&a.router, "GET", "/api/sync?since=0", Some(&key), None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+}
