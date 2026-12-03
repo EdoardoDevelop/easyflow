@@ -144,6 +144,15 @@ pub async fn pull(State(s): State<AppState>, u: CurrentUser, Query(q): Query<Syn
         "me": api::load_user(db, u.id).await?,
         // Collegato come schermo in ufficio (sola lettura).
         "display": u.display,
+        // Solo per gli schermi: configurazione propria (null = quella predefinita) e richiesta di ricarica.
+        "display_screen": match u.display_id {
+            Some(id) => {
+                let (config, reload): (Option<String>, i64) =
+                    sqlx::query_as("SELECT display_config, display_reload FROM api_tokens WHERE id = ?").bind(id).fetch_one(db).await?;
+                json!({ "id": id, "config": config, "reload": reload })
+            }
+            None => Value::Null,
+        },
         "users": users,
         "customers": customers,
         "categories": crate::categories::all(db).await?,

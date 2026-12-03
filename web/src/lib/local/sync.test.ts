@@ -36,6 +36,8 @@ class FakeServer {
   loseNextResponse = false;
   /** Utenti le cui sessioni valgono come chiave di uno schermo in ufficio. */
   displayUsers = new Set<number>();
+  screenConfig: string | null = null;
+  screenReload = 0;
 
   addItem(fields: Partial<WorkItem>) {
     const id = this.nextId++;
@@ -123,6 +125,7 @@ class FakeServer {
       server_time: "2026-12-03T08:00:00Z",
       me: this.users.find((u) => u.id === who),
       display: this.displayUsers.has(who),
+      display_screen: this.displayUsers.has(who) ? { id: 7, config: this.screenConfig, reload: this.screenReload } : null,
       users: this.users,
       customers: [],
       categories: [],
@@ -360,6 +363,16 @@ describe("schermo in ufficio", () => {
     await reopened.login("bruno@prova.test", "password-di-prova");
     expect(reopened.getStatus()).toMatchObject({ phase: "ready", display: false });
     expect(titles(reopened)).toEqual(["Visibile sullo schermo"]);
+  });
+
+  it("riceve le impostazioni proprie dello schermo e le aggiorna alla sincronizzazione", async () => {
+    server.displayUsers.add(1);
+    const sync = await loggedIn("anna@prova.test");
+    expect(sync.localGet("/display-screen")).toEqual({ id: 7, config: null, reload: 0 });
+    server.screenConfig = '{"look":{"theme":"light"}}';
+    server.screenReload = 1;
+    await sync.syncNow();
+    expect(sync.localGet("/display-screen")).toEqual({ id: 7, config: '{"look":{"theme":"light"}}', reload: 1 });
   });
 
   it("si può scollegare il dispositivo a mano", async () => {

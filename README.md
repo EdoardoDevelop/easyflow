@@ -178,19 +178,27 @@ scollegato» (con il pulsante per accedere con un utente), le altre pagine torna
 legata all'amministratore che l'ha creata: se viene disattivato, lo schermo va ricollegato. Per scollegare a mano un
 dispositivo: doppio clic sulla pagina schermo → «Scollega questo dispositivo».
 
-**Configurazione da remoto** (*Impostazioni → Configurazione degli schermi*, per tutti gli amministratori): vale per
-tutti gli schermi e arriva con la sincronizzazione, quindi gli schermi la applicano entro 30 secondi senza toccarli.
+**Configurazione da remoto** (per tutti gli amministratori): arriva con la sincronizzazione, quindi gli schermi la
+applicano entro 30 secondi senza toccarli.
+
+- *Impostazioni → Configurazione predefinita degli schermi*: vale per tutti gli schermi senza impostazioni proprie.
+- *Impostazioni → Schermi in ufficio → «Impostazioni»* sulla riga di uno schermo: impostazioni proprie di quello
+  schermo (stesso pannello); «Usa la configurazione predefinita» le toglie. «Ricarica» ricarica solo quello schermo.
+- L'avviso predefinito compare anche sugli schermi personalizzati che non hanno un avviso loro; «Ricarica tutti gli
+  schermi» vale per tutti.
+
+Si può scegliere:
 
 - Pagine attive, ordine di rotazione e durata di ciascuna.
 - Settimana: giorni (lun–ven, lun–dom o automatico), persone da mostrare, riga «Non assegnati», attività su lavori di
   altri, giornata lavorativa per la linea di «adesso».
 - Oggi: colonne da mostrare. Prossime scadenze: periodo (7–90 giorni).
 - Aspetto: tema scuro o chiaro, dimensione del testo (70–160%), orologio.
-- Avviso per tutti gli schermi (una riga in alto) e «Ricarica tutti gli schermi».
+- Avviso (una riga in alto) e ricarica degli schermi.
 - «Anteprima» apre la pagina schermo con le modifiche non ancora salvate (`/schermo?config=…`).
 
-La configurazione sta nelle impostazioni del workspace (chiave `display_config`, JSON); la legge e la normalizza
-`web/src/lib/displayConfig.ts`.
+La configurazione predefinita sta nelle impostazioni del workspace (chiave `display_config`, JSON), quella di un
+singolo schermo in `api_tokens.display_config` (migrazione `0012`); la legge e la normalizza `web/src/lib/displayConfig.ts`.
 
 **PC dello schermo (Windows)**:
 

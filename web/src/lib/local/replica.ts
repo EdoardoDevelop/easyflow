@@ -21,7 +21,18 @@ import { normalizeRecurrence } from "../recurrence";
 
 type Rows<T> = Record<string, T>;
 
+/** Impostazioni proprie di uno schermo in ufficio (solo sui dispositivi collegati come schermo). */
+export interface DisplayScreen {
+  id: number;
+  /** Configurazione propria (JSON); null = quella predefinita del workspace. */
+  config: string | null;
+  /** Cambia quando un amministratore chiede di ricaricare questo schermo. */
+  reload: number;
+}
+
 export interface Replica {
+  /** Solo per gli schermi in ufficio. */
+  display_screen?: DisplayScreen | null;
   cursor: number;
   synced_at: string | null;
   me: User | null;
@@ -80,6 +91,7 @@ export interface SyncResponse {
   me: User;
   /** Collegato come schermo in ufficio (sola lettura). */
   display?: boolean;
+  display_screen?: DisplayScreen | null;
   users: User[];
   customers: Customer[];
   categories: CategoryDef[];
@@ -105,6 +117,7 @@ export function mergeSync(r: Replica, s: SyncResponse) {
   r.customers = s.customers;
   r.categories = s.categories ?? [];
   r.settings = s.settings;
+  r.display_screen = s.display_screen ?? null;
   for (const t of TABLES) {
     const delta = s.changes[t] as Delta<{ id: number }>;
     const rows: Rows<{ id: number }> = s.full ? {} : (r[t] as Rows<{ id: number }>);
@@ -217,6 +230,7 @@ export function query(r: Replica, path: string): unknown {
   if (p === "/users") return [...r.users].sort((a, b) => Number(b.active) - Number(a.active) || a.id - b.id);
   if (p === "/customers") return [...r.customers].sort((a, b) => a.name.localeCompare(b.name));
   if (p === "/settings") return { ...r.settings };
+  if (p === "/display-screen") return r.display_screen ?? null;
   if (p === "/categories") return [...(r.categories ?? [])].sort((a, b) => a.position - b.position || a.id - b.id);
 
   if (p === "/projects") {

@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { Task, User, WorkItem } from "../lib/api";
 import { addDays, diffDays, fmtHM, fmtShort, fmtWeekdayShort, isoWeek, isWeekend, parseDate, startOfWeek, toISO } from "../lib/dates";
-import { useItems, useLookups, useSettings, useTasks } from "../lib/hooks";
+import { useDisplayScreen, useItems, useLookups, useSettings, useTasks } from "../lib/hooks";
 import { STATUS_LABEL, involves, initials } from "../lib/labels";
 import { leaveDisplay, useSyncStatus } from "../lib/local/sync";
 import { useNavigate } from "react-router";
@@ -119,7 +119,7 @@ function useViewport() {
 }
 
 /** Schermo sempre acceso, versione nuova caricata da sola, ricarica notturna. */
-function useKiosk(now: Date, reload: number) {
+function useKiosk(now: Date, reload: string) {
   // «Ricarica tutti gli schermi» dalle impostazioni: il numero cambia e lo schermo si ricarica.
   const [firstReload] = useState(reload);
   useEffect(() => {
@@ -199,10 +199,19 @@ export function Display() {
   const settings = useSettings().data;
   const items = useItems("active").data;
   const tasks = useTasks().data ?? [];
+  const screen = useDisplayScreen().data ?? null;
   const preview = useMemo(previewConfig, []);
-  const cfg = useMemo(() => parseDisplayConfig(preview ?? settings?.display_config), [preview, settings?.display_config]);
+  // Configurazione propria dello schermo se c'è, altrimenti quella predefinita del workspace.
+  const shared = useMemo(() => parseDisplayConfig(settings?.display_config), [settings?.display_config]);
+  const cfg = useMemo(() => {
+    const own = preview ?? screen?.config;
+    const c = own ? parseDisplayConfig(own) : shared;
+    // L'avviso predefinito vale anche per gli schermi personalizzati che non ne hanno uno proprio.
+    return c.message ? c : { ...c, message: shared.message };
+  }, [preview, screen?.config, shared]);
   C = cfg.look.theme === "light" ? LIGHT : DARK;
-  useKiosk(now, cfg.reload);
+  // Ricarica: «tutti gli schermi» (configurazione predefinita) oppure solo questo schermo.
+  useKiosk(now, `${shared.reload}:${screen?.reload ?? 0}`);
 
   // Testo base: ~20px a 1920×1080, ~40px a 3840×2160, mai troppo piccolo; la configurazione lo scala.
   const font = Math.max(10, Math.min(vp.w * 0.0105, vp.h * 0.0188) * (cfg.look.scale / 100));

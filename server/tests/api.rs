@@ -579,3 +579,46 @@ async fn configurazione_degli_schermi_solo_per_amministratori() {
     let (st, _) = call(&a.router, "PUT", "/api/settings", d["token"].as_str(), Some(json!({ "display_config": "{}" }))).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn impostazioni_e_ricarica_del_singolo_schermo() {
+    let a = app().await;
+    let tv1 = a.ok("POST", "/api/displays", Some(json!({ "name": "Open space" }))).await;
+    let tv2 = a.ok("POST", "/api/displays", Some(json!({ "name": "Sala server" }))).await;
+    let (k1, k2) = (tv1["token"].as_str().unwrap().to_string(), tv2["token"].as_str().unwrap().to_string());
+    let screen = |k: String| {
+        let r = a.router.clone();
+        async move { call(&r, "GET", "/api/sync?since=0", Some(&k), None).await.1["display_screen"].clone() }
+    };
+
+    // All'inizio entrambi usano la configurazione predefinita.
+    assert_eq!(screen(k1.clone()).await["config"], Value::Null);
+
+    let own = json!({ "pages": [{ "key": "oggi", "on": true, "seconds": 15 }], "look": { "theme": "light" } }).to_string();
+    a.ok("PUT", &format!("/api/displays/{}/config", tv2["id"]), Some(json!({ "config": own }))).await;
+    assert_eq!(screen(k2.clone()).await["config"], own, "lo schermo riceve la sua configurazione");
+    assert_eq!(screen(k1.clone()).await["config"], Value::Null, "gli altri schermi no");
+    let list = a.ok("GET", "/api/displays", None).await;
+    assert!(list.as_array().unwrap().iter().any(|d| d["display_config"] == own));
+
+    // Ricarica di un solo schermo.
+    let before = screen(k2.clone()).await["reload"].as_i64().unwrap();
+    a.ok("POST", &format!("/api/displays/{}/reload", tv2["id"]), None).await;
+    assert_eq!(screen(k2.clone()).await["reload"].as_i64().unwrap(), before + 1);
+    assert_eq!(screen(k1.clone()).await["reload"], 0);
+
+    // Configurazione non valida rifiutata; null torna alla predefinita.
+    let (st, _) = a.req("PUT", &format!("/api/displays/{}/config", tv2["id"]), Some(json!({ "config": "[1]" }))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    a.ok("PUT", &format!("/api/displays/{}/config", tv2["id"]), Some(json!({ "config": null }))).await;
+    assert_eq!(screen(k2.clone()).await["config"], Value::Null);
+
+    // Solo gli amministratori, e mai con la chiave di uno schermo.
+    let (_, member) = a.member("membro@prova.test").await;
+    let (st, _) = call(&a.router, "POST", &format!("/api/displays/{}/reload", tv1["id"]), Some(&member), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&a.router, "PUT", &format!("/api/displays/{}/config", tv1["id"]), Some(&k1), Some(json!({ "config": null }))).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    // Un utente normale non riceve impostazioni di schermo.
+    assert_eq!(a.sync(0).await["display_screen"], Value::Null);
+}

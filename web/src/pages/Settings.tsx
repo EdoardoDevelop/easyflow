@@ -1,7 +1,23 @@
 import { useEffect, useState } from "react";
 import { ask } from "../components/confirm";
 import { Link, useLocation } from "react-router";
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Check, CloudDownload, Copy, KeyRound, Monitor, Plus, RefreshCw, Server, Trash2, UserPlus } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  CloudDownload,
+  Copy,
+  KeyRound,
+  Monitor,
+  Plus,
+  RefreshCw,
+  Server,
+  SlidersHorizontal,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
 import { describeSync, syncAgo } from "../components/SyncIndicator";
 import { useQuery } from "@tanstack/react-query";
 import { isDesktop, serverLabel, serverUrl } from "../lib/config";
@@ -12,7 +28,9 @@ import { Avatar, Button, Card, CategoryBadge, ErrorBox, Field, Modal, PageHeader
 import { api, type CategoryDef, type Role, type User } from "../lib/api";
 import { useAction, useCategories, useItems, useLookups, useMe, useSettings } from "../lib/hooks";
 import { CATEGORY_COLORS, ROLE_LABEL, categoryColor } from "../lib/labels";
-import { DisplayConfigCard } from "../components/DisplayConfigCard";
+import { DisplayConfigCard, DisplayConfigEditor } from "../components/DisplayConfigCard";
+import { parseDisplayConfig } from "../lib/displayConfig";
+import { toast } from "../components/toast";
 
 export function SettingsPage() {
   const me = useMe().data!;
@@ -609,14 +627,55 @@ type DisplayKey = {
   created_at: string;
   last_used_at?: string | null;
   created_by?: string | null;
+  /** Configurazione propria dello schermo (JSON); null = quella predefinita. */
+  display_config?: string | null;
   token?: string;
 };
+
+/** Impostazioni di un singolo schermo: parte dalla sua configurazione, o da quella predefinita se non ne ha una. */
+function ScreenSettingsModal({ display, onClose, onSaved }: { display: DisplayKey; onClose: () => void; onSaved: () => void }) {
+  const shared = parseDisplayConfig(useSettings().data?.display_config);
+  const own = !!display.display_config;
+  const save = useAction((config: string | null) => api.put(`/displays/${display.id}/config`, { config }));
+  const put = (config: string | null, message: string) =>
+    save.mutate(config, {
+      onSuccess: () => {
+        toast(message);
+        onSaved();
+        onClose();
+      },
+    });
+  return (
+    <Modal title={`Impostazioni di «${display.name}»`} onClose={onClose} width="max-w-4xl">
+      <p className="mb-4 rounded-md bg-subtle px-3 py-2 text-body-sm text-subtle-fg">
+        {own
+          ? "Questo schermo ha impostazioni proprie: la configurazione predefinita non lo cambia più (tranne l'avviso, se qui è vuoto, e «Ricarica tutti»)."
+          : "Ora questo schermo usa la configurazione predefinita. Salvando qui avrà impostazioni proprie."}
+      </p>
+      <DisplayConfigEditor
+        saved={own ? parseDisplayConfig(display.display_config) : shared}
+        scope="one"
+        saving={save.isPending}
+        error={save.error}
+        onSave={(c) => put(JSON.stringify(c), `Impostazioni di «${display.name}» salvate: lo schermo le applica entro 30 secondi`)}
+        extra={
+          own && (
+            <Button variant="ghost" disabled={save.isPending} onClick={() => put(null, `«${display.name}» torna alla configurazione predefinita`)}>
+              Usa la configurazione predefinita
+            </Button>
+          )
+        }
+      />
+    </Modal>
+  );
+}
 
 /** Schermi in ufficio: accessi di sola lettura per la pagina /schermo, senza scadenza. */
 function DisplaysCard() {
   const displays = useQuery({ queryKey: ["displays"], queryFn: () => api.get<DisplayKey[]>("/displays"), staleTime: 0, retry: false });
   const [name, setName] = useState("");
   const [created, setCreated] = useState<DisplayKey | null>(null);
+  const [editing, setEditing] = useState<DisplayKey | null>(null);
   const add = useAction(() => api.post<DisplayKey>("/displays", { name: name.trim() }));
   const del = useAction((id: number) => api.del(`/displays/${id}`));
   const list = displays.data ?? [];
@@ -660,6 +719,7 @@ function DisplaysCard() {
             <thead className="border-b border-line bg-bg">
               <tr>
                 <th className="th">Schermo</th>
+                <th className="th">Impostazioni</th>
                 <th className="th">Creato</th>
                 <th className="th">Ultimo contatto</th>
                 <th className="th" />
@@ -672,6 +732,13 @@ function DisplaysCard() {
                     <div className="font-medium">{d.name}</div>
                     <div className="font-mono text-label-sm text-muted">{d.prefix}…</div>
                   </td>
+                  <td className="td">
+                    {d.display_config ? (
+                      <Pill className="bg-primary-container text-on-primary-container">Proprie</Pill>
+                    ) : (
+                      <Pill className="bg-subtle text-subtle-fg">Predefinite</Pill>
+                    )}
+                  </td>
                   <td className="td text-muted">
                     {fmtDateTime(d.created_at)}
                     {d.created_by && <div className="text-label-sm">da {d.created_by}</div>}
@@ -682,7 +749,25 @@ function DisplaysCard() {
                     )}
                     {d.last_used_at ? fmtAgo(d.last_used_at) : "mai"}
                   </td>
-                  <td className="td text-right">
+                  <td className="td text-right whitespace-nowrap">
+                    <Button size="sm" variant="ghost" onClick={() => setEditing(d)}>
+                      <SlidersHorizontal size={14} /> Impostazioni
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={async () => {
+                        try {
+                          await api.post(`/displays/${d.id}/reload`);
+                          toast(`«${d.name}» si ricarica entro 30 secondi`);
+                        } catch (e) {
+                          toast(e instanceof Error ? e.message : String(e), { tone: "error" });
+                        }
+                      }}
+                      title="Ricarica la pagina su questo schermo"
+                    >
+                      <RefreshCw size={14} /> Ricarica
+                    </Button>
                     <Button
                       size="sm"
                       disabled={del.isPending}
@@ -703,6 +788,7 @@ function DisplaysCard() {
       <p className="text-body-sm text-muted">
         L'accesso di uno schermo è legato all'amministratore che l'ha creato: se quella persona viene disattivata, lo schermo va ricollegato.
       </p>
+      {editing && <ScreenSettingsModal display={editing} onClose={() => setEditing(null)} onSaved={() => void displays.refetch()} />}
       {created?.token && (
         <Modal
           title={`Schermo «${created.name}» creato`}

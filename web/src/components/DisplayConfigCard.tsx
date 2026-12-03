@@ -1,7 +1,8 @@
-// Pannello di controllo degli schermi in ufficio: una configurazione unica per tutti gli schermi, modificabile da
-// ogni amministratore. Si salva nelle impostazioni del workspace e arriva agli schermi con la sincronizzazione.
+// Pannello di controllo degli schermi in ufficio, per gli amministratori. C'è una configurazione predefinita
+// (impostazioni del workspace) e ogni schermo può averne una propria (Impostazioni → Schermi in ufficio →
+// «Impostazioni» sulla riga dello schermo). Le modifiche arrivano agli schermi con la sincronizzazione.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Eye, RefreshCw, Save } from "lucide-react";
 import { api } from "../lib/api";
 import {
@@ -20,15 +21,72 @@ import { Avatar, Button, Card, ErrorBox, cx } from "./ui";
 
 const TODAY_ORDER: TodayColumn[] = ["due", "progress", "overdue", "stuck"];
 
+/** Configurazione predefinita: vale per tutti gli schermi che non ne hanno una propria. */
 export function DisplayConfigCard() {
+  const saved = parseDisplayConfig(useSettings().data?.display_config);
+  const save = useAction((c: DisplayConfig) => api.put("/settings", { display_config: JSON.stringify(c) }));
+  const apply = (c: DisplayConfig, message: string) =>
+    save.mutate(c, {
+      onSuccess: () => toast(message),
+      onError: (e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }),
+    });
+  return (
+    <Card
+      title="Configurazione predefinita degli schermi"
+      actions={<span className="text-body-sm text-muted">Per gli schermi senza impostazioni proprie, entro 30 secondi</span>}
+      bodyClass="p-4"
+    >
+      <DisplayConfigEditor
+        saved={saved}
+        scope="all"
+        saving={save.isPending}
+        error={save.error}
+        onSave={(c) => apply(c, "Configurazione salvata: gli schermi la applicano entro 30 secondi")}
+        extra={
+          <Button
+            variant="ghost"
+            disabled={save.isPending}
+            onClick={async () => {
+              if (
+                await ask({
+                  title: "Ricaricare tutti gli schermi?",
+                  message: "Ogni schermo acceso, anche quelli con impostazioni proprie, ricarica la pagina entro 30 secondi.",
+                  confirmLabel: "Ricarica",
+                })
+              )
+                apply({ ...saved, reload: Date.now() }, "Richiesta inviata: gli schermi si ricaricano entro 30 secondi");
+            }}
+          >
+            <RefreshCw size={14} /> Ricarica tutti gli schermi
+          </Button>
+        }
+      />
+    </Card>
+  );
+}
+
+/** Editor della configurazione (predefinita o di un singolo schermo): salva solo quando si preme «Salva». */
+export function DisplayConfigEditor({
+  saved,
+  onSave,
+  saving,
+  error,
+  extra,
+  scope,
+}: {
+  saved: DisplayConfig;
+  onSave: (c: DisplayConfig) => void;
+  saving: boolean;
+  error: unknown;
+  extra?: ReactNode;
+  scope: "all" | "one";
+}) {
   const L = useLookups();
-  const stored = useSettings().data?.display_config;
-  const saved = parseDisplayConfig(stored);
+  const savedKey = JSON.stringify(saved);
   const [cfg, setCfg] = useState<DisplayConfig>(saved);
   // Se un altro amministratore salva mentre la pagina è aperta, si riparte dalla versione nuova.
-  useEffect(() => setCfg(parseDisplayConfig(stored)), [stored]);
-  const dirty = JSON.stringify(cfg) !== JSON.stringify(saved);
-  const save = useAction((c: DisplayConfig) => api.put("/settings", { display_config: JSON.stringify(c) }));
+  useEffect(() => setCfg(JSON.parse(savedKey)), [savedKey]);
+  const dirty = JSON.stringify(cfg) !== savedKey;
 
   const set = <K extends keyof DisplayConfig>(k: K, v: DisplayConfig[K]) => setCfg((c) => ({ ...c, [k]: v }));
   const setWeek = (patch: Partial<DisplayConfig["week"]>) => setCfg((c) => ({ ...c, week: { ...c.week, ...patch } }));
@@ -51,21 +109,12 @@ export function DisplayConfigCard() {
     set("today", { columns: TODAY_ORDER.filter((c) => (c === col ? !on : cfg.today.columns.includes(c))) });
   };
 
-  const apply = (c: DisplayConfig, message: string) =>
-    save.mutate(c, {
-      onSuccess: () => toast(message),
-      onError: (e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }),
-    });
   const preview = () =>
     window.open(`${serverUrl() || location.origin}/schermo?config=${encodeURIComponent(JSON.stringify(cfg))}`, "_blank", "noopener");
   const noPages = !cfg.pages.some((p) => p.on);
 
   return (
-    <Card
-      title="Configurazione degli schermi"
-      actions={<span className="text-body-sm text-muted">Vale per tutti gli schermi, entro 30 secondi</span>}
-      bodyClass="p-4 space-y-6"
-    >
+    <div className="space-y-6">
       {/* Pagine */}
       <section>
         <h3 className="mb-2 font-medium">Pagine e durata</h3>
@@ -253,7 +302,7 @@ export function DisplayConfigCard() {
 
       {/* Avviso */}
       <section>
-        <h3 className="mb-1 font-medium">Avviso per tutti gli schermi</h3>
+        <h3 className="mb-1 font-medium">{scope === "all" ? "Avviso per tutti gli schermi" : "Avviso per questo schermo"}</h3>
         <input
           className="input"
           maxLength={200}
@@ -261,38 +310,22 @@ export function DisplayConfigCard() {
           value={cfg.message}
           onChange={(e) => set("message", e.target.value)}
         />
-        <p className="mt-1 text-label-sm text-muted">Una riga ben visibile in alto su ogni schermo. Lascia vuoto per toglierla.</p>
+        <p className="mt-1 text-label-sm text-muted">
+          {scope === "all"
+            ? "Una riga ben visibile in alto su ogni schermo, anche quelli con impostazioni proprie che non hanno un avviso loro. Lascia vuoto per toglierla."
+            : "Vuoto = mostra l'avviso predefinito (se c'è)."}
+        </p>
       </section>
 
-      <ErrorBox error={save.error} />
+      <ErrorBox error={error} />
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
-        <Button
-          variant="primary"
-          disabled={!dirty || save.isPending || noPages}
-          onClick={() => apply(cfg, "Configurazione salvata: gli schermi la applicano entro 30 secondi")}
-        >
+        <Button variant="primary" disabled={(scope === "all" && !dirty) || saving || noPages} onClick={() => onSave(cfg)}>
           <Save size={14} /> Salva e applica
         </Button>
         <Button onClick={preview} disabled={noPages}>
           <Eye size={14} /> Anteprima
         </Button>
-        <Button
-          variant="ghost"
-          disabled={save.isPending}
-          onClick={async () => {
-            if (
-              await ask({
-                title: "Ricaricare tutti gli schermi?",
-                message:
-                  "Ogni schermo acceso ricarica la pagina entro 30 secondi (utile se uno sembra bloccato). Vengono salvate anche le modifiche qui sopra.",
-                confirmLabel: "Ricarica",
-              })
-            )
-              apply({ ...cfg, reload: Date.now() }, "Richiesta inviata: gli schermi si ricaricano entro 30 secondi");
-          }}
-        >
-          <RefreshCw size={14} /> Ricarica tutti gli schermi
-        </Button>
+        {extra}
         {dirty && (
           <Button variant="ghost" onClick={() => setCfg(saved)}>
             Annulla modifiche
@@ -303,7 +336,7 @@ export function DisplayConfigCard() {
         </Button>
         {noPages && <p className="w-full text-body-sm text-danger">Attiva almeno una pagina.</p>}
       </div>
-    </Card>
+    </div>
   );
 }
 

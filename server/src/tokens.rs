@@ -117,13 +117,15 @@ pub struct Display {
     last_used_at: Option<String>,
     /// Amministratore che l'ha creato: se viene disattivato, lo schermo smette di funzionare.
     created_by: Option<String>,
+    /// Configurazione propria dello schermo (JSON); `None` = usa quella predefinita.
+    display_config: Option<String>,
 }
 
 pub async fn list_displays(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<Vec<Display>>> {
     admin_session(&u)?;
     Ok(Json(
         sqlx::query_as(
-            "SELECT t.id, t.name, t.prefix, t.created_at, t.last_used_at, u.name AS created_by
+            "SELECT t.id, t.name, t.prefix, t.created_at, t.last_used_at, u.name AS created_by, t.display_config
              FROM api_tokens t LEFT JOIN users u ON u.id = t.user_id WHERE t.display = 1 ORDER BY t.id DESC",
         )
         .fetch_all(&s.db)
@@ -161,6 +163,48 @@ pub async fn create_display(State(s): State<AppState>, u: CurrentUser, Json(b): 
 pub async fn delete_display(State(s): State<AppState>, u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
     admin_session(&u)?;
     let r = sqlx::query("DELETE FROM api_tokens WHERE id = ? AND display = 1").bind(id).execute(&s.db).await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct DisplaySettings {
+    /// Configurazione propria (testo JSON); `null` = torna a quella predefinita.
+    config: Option<String>,
+}
+
+/// Imposta (o toglie) la configurazione propria di uno schermo. Lo schermo la riceve alla sincronizzazione successiva.
+pub async fn set_display_config(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<i64>,
+    Json(b): Json<DisplaySettings>,
+) -> AppResult<Json<Value>> {
+    admin_session(&u)?;
+    let config = b.config.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
+    if let Some(c) = &config {
+        crate::api::check_display_config(c)?;
+    }
+    let r = sqlx::query("UPDATE api_tokens SET display_config = ? WHERE id = ? AND display = 1")
+        .bind(&config)
+        .bind(id)
+        .execute(&s.db)
+        .await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(Json(json!({ "ok": true, "display_config": config })))
+}
+
+/// Chiede a uno schermo di ricaricare la pagina (alla sincronizzazione successiva).
+pub async fn reload_display(State(s): State<AppState>, u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
+    admin_session(&u)?;
+    let r = sqlx::query("UPDATE api_tokens SET display_reload = display_reload + 1 WHERE id = ? AND display = 1")
+        .bind(id)
+        .execute(&s.db)
+        .await?;
     if r.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }

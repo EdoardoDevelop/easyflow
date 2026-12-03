@@ -60,6 +60,8 @@ pub fn routes() -> Router<AppState> {
         .route("/attachments/{id}", get(crate::attachments::download).delete(crate::attachments::delete))
         .route("/displays", get(crate::tokens::list_displays).post(crate::tokens::create_display))
         .route("/displays/{id}", axum::routing::delete(crate::tokens::delete_display))
+        .route("/displays/{id}/config", put(crate::tokens::set_display_config))
+        .route("/displays/{id}/reload", post(crate::tokens::reload_display))
 }
 
 // ---------------------------------------------------------------- helper
@@ -1460,7 +1462,7 @@ const SETTING_KEYS: &[&str] = &["team_name", "weekly_capacity", "billable_flag",
 /// Configurazione degli schermi in ufficio: oggetto JSON di al massimo 8000 caratteri. I singoli valori li
 /// normalizza lo schermo (`parseDisplayConfig` in web/src/lib/displayConfig.ts); stesso controllo di
 /// `displayConfigError` nel client.
-fn check_display_config(v: &str) -> AppResult<()> {
+pub(crate) fn check_display_config(v: &str) -> AppResult<()> {
     if v.chars().count() > 8000 {
         return Err(bad("La configurazione degli schermi è troppo grande"));
     }

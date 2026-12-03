@@ -128,6 +128,8 @@ pub struct CurrentUser {
     pub api_key: bool,
     /// Schermo in ufficio: chiave di sola lettura (le richieste diverse da GET sono rifiutate).
     pub display: bool,
+    /// Id della chiave dello schermo (solo per gli schermi in ufficio): serve a leggerne le impostazioni.
+    pub display_id: Option<i64>,
 }
 
 impl CurrentUser {
@@ -154,7 +156,7 @@ impl FromRequestParts<AppState> for CurrentUser {
         .fetch_optional(&state.db)
         .await?;
         if let Some((id, role)) = row {
-            return Ok(CurrentUser { id, role, api_key: false, display: false });
+            return Ok(CurrentUser { id, role, api_key: false, display: false, display_id: None });
         }
         if !token.starts_with(API_TOKEN_PREFIX) {
             return Err(AppError::Unauthorized);
@@ -180,6 +182,6 @@ impl FromRequestParts<AppState> for CurrentUser {
             .bind((now - Duration::minutes(5)).format("%Y-%m-%dT%H:%M:%SZ").to_string())
             .execute(&state.db)
             .await;
-        Ok(CurrentUser { id, role, api_key: true, display })
+        Ok(CurrentUser { id, role, api_key: true, display, display_id: display.then_some(token_id) })
     }
 }

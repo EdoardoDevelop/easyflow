@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { localGet, resolveTempId, useSyncStatus } from "./local/sync";
+import type { DisplayScreen } from "./local/replica";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
@@ -84,6 +85,8 @@ export const useActivity = (params: { limit?: number; project_id?: number; work_
   useQuery(local<Activity[]>(["activity", params], `/activity${qs(params)}`));
 
 export const useSettings = () => useQuery(local<Settings>(["settings"], "/settings"));
+/** Impostazioni proprie di questo schermo in ufficio (null se il dispositivo non è uno schermo). */
+export const useDisplayScreen = () => useQuery(local<DisplayScreen | null>(["display-screen"], "/display-screen"));
 
 /** Mutazione generica: al termine ricarica tutti i dati (il team è piccolo, i dati pochi). */
 export function useAction<TArgs, TResult = unknown>(fn: (args: TArgs) => Promise<TResult>) {
