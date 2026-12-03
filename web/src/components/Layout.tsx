@@ -62,13 +62,14 @@ const SECTIONS: [string, string, string][] = [
 ];
 
 function Breadcrumb() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const L = useLookups();
   if (pathname === "/") return <Crumb a="Dashboard" b="Panoramica operativa" />;
   const item = pathname.match(/^\/lavori\/(\d+)/);
   if (item) return <Crumb a="Tutti i lavori" to="/lavori" b={`TF-${item[1]}`} />;
   const proj = pathname.match(/^\/progetti\/(\d+)/);
   if (proj) return <Crumb a="Progetti" to="/progetti" b={L.project(Number(proj[1]))?.name ?? "…"} />;
+  if (pathname.startsWith("/clienti") && search.includes("vista=dafare")) return <Crumb a="Clienti" b="Da fare per cliente" />;
   const s = SECTIONS.find(([p]) => pathname.startsWith(p));
   return s ? <Crumb a={s[1]} b={s[2]} /> : null;
 }

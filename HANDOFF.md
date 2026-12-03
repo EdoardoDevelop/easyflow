@@ -1,14 +1,14 @@
 # TeamFlow: passaggio di consegne
 
-Aggiornato al 3 dicembre 2026, versione **0.4.7**, rilasciata sulla VPS il 3 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 3 dicembre 2026, versione **0.4.8**, rilasciata sulla VPS il 3 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
 | Cosa | Stato |
 |---|---|
 | Codice | GitHub privato `EdoardoDevelop/teamflow`, branch `main` (primo commit = 0.4.1) |
-| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.4.7 attiva (backup prima di ogni rilascio in `~/teamflow/backup`) |
-| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.7_x64-setup.exe` (lo installa Edoardo) |
+| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.4.8 attiva (backup prima di ogni rilascio in `~/teamflow/backup`) |
+| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.8_x64-setup.exe` (lo installa Edoardo) |
 | PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
 
 ## Cosa c'è già
@@ -61,6 +61,10 @@ Aggiornato al 3 dicembre 2026, versione **0.4.7**, rilasciata sulla VPS il 3 dic
 - **Impostazioni per singolo schermo** (0.4.7): ogni schermo può avere la sua configurazione (Impostazioni → Schermi
   in ufficio → «Impostazioni»), altrimenti usa quella predefinita; «Ricarica» del singolo schermo (migrazione `0012`,
   colonne `display_config` e `display_reload` in `api_tokens`, inviate allo schermo in `display_screen` della sync).
+
+- **Piccole cose per cliente** (0.4.8): «Cliente: testo» riconosce il cliente (`lib/customerPrefix.ts`) nel backlog,
+  in «Nuovo lavoro» e in *Clienti → Da fare*, la vista con le cose aperte raggruppate per cliente. Solo interfaccia:
+  sono lavori normali, nessuna migrazione.
 
 ## Da verificare
 

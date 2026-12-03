@@ -6,6 +6,7 @@ import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, tfId } from "../lib
 import { Button, ErrorBox, Field, Modal } from "./ui";
 import { toast } from "./toast";
 import { MarkdownHint } from "./Markdown";
+import { parseCustomerPrefix } from "../lib/customerPrefix";
 import { draftFromRecurrence, RecurrenceField, recurrenceFromDraft, type RecurrenceDraft } from "./RecurrenceField";
 
 export type WorkItemDraft = Partial<WorkItem> & { focusTitle?: string };
@@ -44,13 +45,21 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
   const recurrence = recurrenceFromDraft(rec, draft.recurrence, keepDay);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((s) => ({ ...s, [k]: v }));
 
+  // «Talenti: cambio telefono» nel titolo: se il cliente non è stato scelto, lo si prende da lì.
+  const prefix = !editing && !f.customer_id && !newCustomer.trim() ? parseCustomerPrefix(f.title, L.customers) : null;
   const save = useAction(async () => {
     let customer_id = f.customer_id;
+    let title = f.title;
+    if (prefix?.kind === "customer") {
+      customer_id = prefix.customer.id;
+      title = prefix.title;
+    }
     if (newCustomer.trim()) {
       customer_id = (await api.post<{ id: number }>("/customers", { name: newCustomer.trim() })).id;
     }
     const body = {
       ...f,
+      title,
       customer_id,
       start_date: f.start_date || null,
       due_date: f.due_date || null,
@@ -101,8 +110,13 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
             className="input"
             value={f.title}
             onChange={(e) => set("title", e.target.value)}
-            placeholder="Cosa bisogna fare?"
+            placeholder="Cosa bisogna fare? (es. «Talenti: cambio telefono interno 200»)"
           />
+          {prefix?.kind === "customer" && (
+            <span className="mt-1 block text-body-sm text-muted">
+              Cliente <span className="font-medium text-fg">{prefix.customer.name}</span> riconosciuto dal titolo, che diventa «{prefix.title}».
+            </span>
+          )}
         </Field>
         <Field label="Categoria">
           <select className="input" value={f.category} onChange={(e) => set("category", e.target.value as Category)}>

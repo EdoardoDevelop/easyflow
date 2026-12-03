@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { RepeatMark } from "../components/WorkRefs";
-import { Inbox, Plus } from "lucide-react";
+import { Inbox } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
+import { QuickAdd } from "../components/QuickAdd";
 import { Button, Card, CategoryBadge, Empty, FilterSelect, Loading, PageHeader, PriorityBadge } from "../components/ui";
-import { api, type Category, type Priority, type WorkItem } from "../lib/api";
+import { api, type Category, type Priority } from "../lib/api";
 import { fmtDate } from "../lib/dates";
 import { useAction, useItems, useLookups, useCategories } from "../lib/hooks";
 import { PRIORITIES, PRIORITY_LABEL, tfId } from "../lib/labels";
@@ -14,12 +15,10 @@ export function Backlog() {
   const L = useLookups();
   const items = useItems("active");
   const { openWorkItem } = useDialogs();
-  const [title, setTitle] = useState("");
   const [cat, setCat] = useState<Category | "all">("all");
   const [prio, setPrio] = useState<Priority | "all">("all");
   const [unassigned, setUnassigned] = useState(false);
 
-  const add = useAction((t: string) => api.post<WorkItem>("/work-items", { title: t, status: "inbox", category: cat === "all" ? cats.fallback : cat }));
   const assign = useAction(({ id, owner }: { id: number; owner: number }) => api.patch(`/work-items/${id}`, { owner_id: owner }));
 
   const backlog = (items.data ?? [])
@@ -36,24 +35,13 @@ export function Backlog() {
         description="Raccogli le richieste anche solo con un titolo. Responsabile, progetto, date e stima sono facoltativi finché il lavoro non viene pianificato."
       />
 
-      <form
-        className="card mb-4 flex items-center gap-2 p-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (title.trim()) add.mutate(title.trim(), { onSuccess: () => setTitle("") });
-        }}
-      >
-        <Plus size={18} className="ml-2 text-muted" />
-        <input
-          className="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-body-md outline-none"
-          placeholder="Scrivi una nuova richiesta e premi Invio…"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <Button variant="primary" disabled={!title.trim() || add.isPending}>
-          Salva nel backlog
-        </Button>
-      </form>
+      <QuickAdd
+        className="mb-4"
+        status="inbox"
+        category={cat === "all" ? cats.fallback : cat}
+        placeholder="Nuova richiesta e Invio (es. «Talenti: cambio telefono interno 200»)"
+        buttonLabel="Salva nel backlog"
+      />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <FilterSelect

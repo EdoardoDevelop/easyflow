@@ -239,6 +239,10 @@ Pensato per sistemisti che lo usano tutto il giorno, anche dal telefono:
 - **Conferme e annullamento**: messaggi brevi dopo il salvataggio; eliminazioni di lavori, attività e ore con
   «Annulla» per qualche secondo; le modifiche rifiutate dal server vengono segnalate subito.
 - **Tema scuro** (menu utente → Tema), anche automatico secondo il sistema.
+- **Piccole cose per cliente, senza progetto**: scrivendo `Talenti: cambio telefono interno 200` (nel backlog, nella
+  vista «Da fare» dei clienti o come titolo di un nuovo lavoro) il lavoro viene creato per il cliente Talenti; un
+  nome sconosciuto si può creare al volo. *Clienti → Da fare* raggruppa le cose aperte per cliente (di default solo i
+  lavori senza progetto), con la spunta per chiuderle (e «Annulla») e una riga per aggiungerne altre.
 
 ## Ruoli
 

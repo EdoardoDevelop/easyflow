@@ -1,0 +1,103 @@
+// Inserimento in una riga: «Talenti: cambio telefono interno 200» crea un lavoro per il cliente Talenti.
+// Mentre si scrive si vede quale cliente è stato riconosciuto; un nome sconosciuto si può creare al volo.
+
+import { useState } from "react";
+import { Building2, Plus } from "lucide-react";
+import { api, type Status, type WorkItem } from "../lib/api";
+import { useLookups } from "../lib/hooks";
+import { parseCustomerPrefix } from "../lib/customerPrefix";
+import { toast } from "./toast";
+import { Button, cx } from "./ui";
+
+export function QuickAdd({
+  status,
+  category,
+  customerId,
+  placeholder,
+  buttonLabel = "Aggiungi",
+  className,
+  compact,
+}: {
+  status: Status;
+  category: string;
+  /** Cliente già deciso (es. riga di un cliente): il prefisso «Cliente:» non serve. */
+  customerId?: number;
+  placeholder: string;
+  buttonLabel?: string;
+  className?: string;
+  compact?: boolean;
+}) {
+  const L = useLookups();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const match = customerId ? ({ kind: "none" } as const) : parseCustomerPrefix(text, L.customers);
+
+  const create = async (opts: { newCustomer?: string } = {}) => {
+    const t = text.trim();
+    if (!t || busy) return;
+    setBusy(true);
+    try {
+      let customer_id: number | null = customerId ?? null;
+      let title = t;
+      if (match.kind === "customer") {
+        customer_id = match.customer.id;
+        title = match.title;
+      } else if (match.kind === "unknown" && opts.newCustomer) {
+        customer_id = (await api.post<{ id: number }>("/customers", { name: opts.newCustomer })).id;
+        title = match.title;
+      }
+      const item = await api.post<WorkItem>("/work-items", { title, status, category, customer_id });
+      setText("");
+      const who = L.customer(customer_id)?.name ?? (opts.newCustomer || null);
+      toast(`«${item.title}» aggiunto${who ? ` per ${who}` : ""}`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), { tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={className}>
+      <form
+        className={cx("flex items-center gap-2", compact ? "" : "card p-2")}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void create();
+        }}
+      >
+        <Plus size={compact ? 16 : 18} className="ml-2 shrink-0 text-muted" />
+        <input
+          className="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-body-md outline-none"
+          placeholder={placeholder}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          aria-label={placeholder}
+        />
+        {!compact && (
+          <Button variant="primary" disabled={!text.trim() || busy}>
+            {buttonLabel}
+          </Button>
+        )}
+      </form>
+      {text.trim() && match.kind === "customer" && (
+        <p className="mt-1 flex items-center gap-1.5 px-2 text-body-sm text-muted">
+          <Building2 size={13} /> Cliente <span className="font-medium text-fg">{match.customer.name}</span> · titolo «{match.title}»
+        </p>
+      )}
+      {text.trim() && match.kind === "unknown" && (
+        <p className="mt-1 flex flex-wrap items-center gap-1.5 px-2 text-body-sm text-muted">
+          <Building2 size={13} /> «{match.name}» non è un cliente.
+          <button
+            type="button"
+            className="font-medium text-primary hover:underline"
+            onClick={() => void create({ newCustomer: match.name })}
+          >
+            Crea il cliente «{match.name}» e aggiungi
+          </button>
+          oppure premi Invio per salvare il testo così com'è.
+        </p>
+      )}
+    </div>
+  );
+}

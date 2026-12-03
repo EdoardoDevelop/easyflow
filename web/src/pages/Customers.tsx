@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ask } from "../components/confirm";
+import { CustomerTodos } from "../components/CustomerTodos";
 import { Link, useSearchParams } from "react-router";
 import { RepeatMark } from "../components/WorkRefs";
 import { Building2, Mail, Phone, Plus, Search, Trash2 } from "lucide-react";
@@ -22,6 +23,7 @@ export function CustomersPage() {
   const [edit, setEdit] = useState<Draft | null>(null);
   // Arrivando dalla ricerca (/clienti?cliente=ID) si apre la scheda del cliente.
   const [sp, setSp] = useSearchParams();
+  const todo = sp.get("vista") === "dafare";
   const wanted = Number(sp.get("cliente"));
   useEffect(() => {
     const c = wanted ? L.customer(wanted) : undefined;
@@ -59,13 +61,39 @@ export function CustomersPage() {
     <>
       <PageHeader
         title="Clienti"
-        description="Anagrafica dei clienti con contatti, progetti e lavori collegati."
+        description={
+          todo
+            ? "Le piccole cose da fare per ogni cliente, senza bisogno di un progetto."
+            : "Anagrafica dei clienti con contatti, progetti e lavori collegati."
+        }
         actions={
-          <Button variant="primary" onClick={() => setEdit({})}>
-            <Plus size={16} /> Nuovo cliente
-          </Button>
+          <>
+            <Tabs
+              value={todo ? "dafare" : "anagrafica"}
+              onChange={(v) => setSp(v === "dafare" ? { vista: "dafare" } : {}, { replace: true })}
+              options={[
+                { value: "anagrafica", label: "Anagrafica" },
+                { value: "dafare", label: "Da fare" },
+              ]}
+            />
+            <Button variant="primary" onClick={() => setEdit({})}>
+              <Plus size={16} /> Nuovo cliente
+            </Button>
+          </>
         }
       />
+      {todo ? (
+        <>
+          <div className="mb-4">
+            <label className="relative">
+              <Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
+              <input className="input-sm w-72 !pl-8" placeholder="Cerca cliente o attività…" value={text} onChange={(e) => setText(e.target.value)} />
+            </label>
+          </div>
+          <CustomerTodos text={text} />
+        </>
+      ) : (
+        <>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Tabs
           value={view}
@@ -78,7 +106,7 @@ export function CustomersPage() {
         />
         <label className="relative">
           <Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
-          <input className="input-sm w-72 pl-8" placeholder="Cerca per nome, referente, email…" value={text} onChange={(e) => setText(e.target.value)} />
+          <input className="input-sm w-72 !pl-8" placeholder="Cerca per nome, referente, email…" value={text} onChange={(e) => setText(e.target.value)} />
         </label>
       </div>
 
@@ -133,6 +161,8 @@ export function CustomersPage() {
           </table>
         )}
       </div>
+        </>
+      )}
       {edit && <CustomerModal draft={edit} onClose={() => setEdit(null)} />}
     </>
   );
