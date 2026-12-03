@@ -1,0 +1,68 @@
+# Rilascio: a ogni tag `vX.Y.Z` compila l'app desktop per Windows e pubblica una release GitHub con gli installer.
+# Il testo della release è il messaggio del tag annotato (`git tag -a v0.4.8 -m "..."`).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag già esistente da (ri)pubblicare, es. v0.4.8"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      # Il tag deve coincidere con la versione in Cargo.toml e tauri.conf.json (vanno aggiornati insieme).
+      - name: Controllo della versione
+        shell: pwsh
+        run: |
+          $cargo = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          $tauri = (Get-Content desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ("v$cargo" -ne $env:TAG -or "v$tauri" -ne $env:TAG) {
+            Write-Error "Tag $env:TAG, Cargo.toml $cargo, tauri.conf.json $tauri: devono coincidere"
+            exit 1
+          }
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          npm ci --prefix web
+          npm ci --prefix desktop
+          npm --prefix desktop run build
+
+      - name: Release GitHub
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Get-ChildItem target/release/bundle/nsis/*.exe, target/release/bundle/msi/*.msi | ForEach-Object FullName
+          if (-not $files) { Write-Error "Nessun installer trovato"; exit 1 }
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @files --clobber
+          } else {
+            gh release create $env:TAG @files --title "TeamFlow $($env:TAG.TrimStart('v'))" --notes-from-tag --verify-tag
+          }

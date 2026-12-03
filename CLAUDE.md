@@ -98,6 +98,10 @@ Prima di consegnare: `npm test` e `npm run build` in `web/` (test e tipi), `carg
 
 - La versione sta in **due posti**: `Cargo.toml` (workspace) e `desktop/src-tauri/tauri.conf.json`. Aggiornarli insieme.
 - Repository privato GitHub `EdoardoDevelop/teamflow`, branch `main`.
+- **Release GitHub**: un tag annotato `vX.Y.Z` (uguale alla versione) avvia `.github/workflows/release.yml`, che
+  compila gli installer su Windows e pubblica la release con il messaggio del tag come testo:
+  `git tag -a v0.4.8 -m "…novità…"` e poi `git push origin v0.4.8`. Il workflow si può rilanciare a mano su un tag
+  esistente (Actions → Release → Run workflow) e in quel caso sostituisce gli installer.
 - **Installer**: li esegue Edoardo, non Claude. Dopo `npm run build` in `desktop/` basta mostrare il file
   `target\release\bundle\nsis\TeamFlow_<versione>_x64-setup.exe`.
 
