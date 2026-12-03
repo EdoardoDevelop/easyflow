@@ -32,7 +32,7 @@ jobs:
           $cargo = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
           $tauri = (Get-Content desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           if ("v$cargo" -ne $env:TAG -or "v$tauri" -ne $env:TAG) {
-            Write-Error "Tag $env:TAG, Cargo.toml $cargo, tauri.conf.json $tauri: devono coincidere"
+            Write-Error "Tag $env:TAG, Cargo.toml ${cargo}, tauri.conf.json ${tauri}: devono coincidere"
             exit 1
           }
 
