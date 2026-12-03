@@ -1455,7 +1455,20 @@ async fn list_activity(
 
 // ---------------------------------------------------------------- settings
 
-const SETTING_KEYS: &[&str] = &["team_name", "weekly_capacity", "billable_flag", "timesheet_approval"];
+const SETTING_KEYS: &[&str] = &["team_name", "weekly_capacity", "billable_flag", "timesheet_approval", "display_config"];
+
+/// Configurazione degli schermi in ufficio: oggetto JSON di al massimo 8000 caratteri. I singoli valori li
+/// normalizza lo schermo (`parseDisplayConfig` in web/src/lib/displayConfig.ts); stesso controllo di
+/// `displayConfigError` nel client.
+fn check_display_config(v: &str) -> AppResult<()> {
+    if v.chars().count() > 8000 {
+        return Err(bad("La configurazione degli schermi è troppo grande"));
+    }
+    match serde_json::from_str::<Value>(v) {
+        Ok(Value::Object(_)) => Ok(()),
+        _ => Err(bad("Configurazione degli schermi non valida")),
+    }
+}
 
 async fn get_settings(State(s): State<AppState>, _u: CurrentUser) -> AppResult<Json<BTreeMap<String, String>>> {
     let rows: Vec<(String, String)> = sqlx::query_as("SELECT key, value FROM settings").fetch_all(&s.db).await?;
@@ -1470,6 +1483,9 @@ async fn put_settings(
     u.require_admin()?;
     for (k, v) in &body {
         one_of(k, SETTING_KEYS, "impostazione")?;
+        if k == "display_config" {
+            check_display_config(v.trim())?;
+        }
         sqlx::query("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
             .bind(k)
             .bind(v.trim())

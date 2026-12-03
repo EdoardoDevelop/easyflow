@@ -63,6 +63,8 @@ export interface SyncStatus {
   rejected: Rejected[];
   /** Questo dispositivo è uno schermo in ufficio: mostra solo la pagina /schermo. */
   display: boolean;
+  /** Lo schermo di questo dispositivo è stato revocato (la chiave non vale più). */
+  displayRevoked: boolean;
 }
 
 // ------------------------------------------------------------------ stato
@@ -85,6 +87,7 @@ let status: SyncStatus = {
   needsLogin: false,
   rejected: [],
   display: false,
+  displayRevoked: false,
 };
 
 const statusListeners = new Set<() => void>();
@@ -353,6 +356,7 @@ async function runSync() {
     setStatus({ online: true, error: null, needsLogin: false, syncedAt: base.synced_at });
   } catch (e) {
     if (e instanceof NetworkError) setStatus({ online: false, error: null });
+    else if (e instanceof ApiError && e.status === 401 && meta.display) await endDisplay(true);
     else if (e instanceof ApiError && e.status === 401) setStatus({ online: true, needsLogin: true, error: "Sessione scaduta: accedi di nuovo" });
     else setStatus({ online: true, error: e instanceof Error ? e.message : String(e) });
   } finally {
@@ -480,6 +484,19 @@ export async function checkServer() {
   }
 }
 
+/**
+ * Il dispositivo smette di essere uno schermo in ufficio: chiave e dati locali vengono cancellati e si torna
+ * all'accesso. Succede da solo quando la chiave è stata revocata, oppure a mano dalla pagina /schermo.
+ */
+async function endDisplay(revoked: boolean) {
+  setToken(null);
+  await wipeLocal();
+  dataChanged();
+  setStatus({ phase: "login", needsLogin: false, error: null, syncedAt: null, displayRevoked: revoked });
+}
+
+export const leaveDisplay = () => endDisplay(false);
+
 function toLogin() {
   setToken(null);
   setStatus({ phase: "login", needsLogin: false, error: null });
@@ -490,11 +507,12 @@ async function startSession(user: User, token: string) {
   if (meta.user_id !== null && meta.user_id !== user.id) await wipeLocal(); // altro utente su questo dispositivo
   setToken(token);
   meta.user_id = user.id;
+  meta.display = false;
   meta.server = serverKey();
   if (!base) base = emptyReplica();
   base.me = user;
   rebuild();
-  setStatus({ phase: "ready", needsLogin: false, error: null });
+  setStatus({ phase: "ready", needsLogin: false, error: null, displayRevoked: false });
   await syncNow({ full: outbox.length === 0 });
 }
 

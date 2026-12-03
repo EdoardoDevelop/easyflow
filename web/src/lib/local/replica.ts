@@ -16,6 +16,7 @@ import {
   type WorkItem,
 } from "../api";
 import { addDays, diffDays } from "../dates";
+import { displayConfigError } from "../displayConfig";
 import { normalizeRecurrence } from "../recurrence";
 
 type Rows<T> = Record<string, T>;
@@ -795,7 +796,14 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
   if (method === "PUT" && p === "/settings") {
     if (me.role !== "admin") throw forbidden();
     const next = { ...r.settings };
-    for (const [k, v] of Object.entries(b)) next[k] = String(v).trim();
+    for (const [k, v] of Object.entries(b)) {
+      // Stesse chiavi e stesso controllo del server (SETTING_KEYS e check_display_config in api.rs).
+      if (!SETTING_KEYS.includes(k)) throw bad(`Valore non valido per impostazione: ${k}`);
+      const value = String(v).trim();
+      const err = k === "display_config" ? displayConfigError(value) : null;
+      if (err) throw bad(err);
+      next[k] = value;
+    }
     r.settings = next;
     return { ...next };
   }
@@ -803,6 +811,7 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
   throw new ApiError(400, "Operazione non disponibile offline");
 }
 
+const SETTING_KEYS = ["team_name", "weekly_capacity", "billable_flag", "timesheet_approval", "display_config"];
 const STATUSES = ["inbox", "planned", "in_progress", "waiting", "blocked", "done", "cancelled"];
 const PRIORITIES = ["urgent", "high", "normal", "low"];
 

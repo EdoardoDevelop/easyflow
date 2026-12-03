@@ -10,33 +10,36 @@ import type { Task, User, WorkItem } from "../lib/api";
 import { addDays, diffDays, fmtHM, fmtShort, fmtWeekdayShort, isoWeek, isWeekend, parseDate, startOfWeek, toISO } from "../lib/dates";
 import { useItems, useLookups, useSettings, useTasks } from "../lib/hooks";
 import { STATUS_LABEL, involves, initials } from "../lib/labels";
-import { useSyncStatus } from "../lib/local/sync";
+import { leaveDisplay, useSyncStatus } from "../lib/local/sync";
+import { useNavigate } from "react-router";
+import { parseDisplayConfig, type DisplayConfig, type TodayColumn } from "../lib/displayConfig";
 import { dueKey, isOverdue } from "../lib/workload";
 
 // ------------------------------------------------------------------ impostazioni
 
-type PageKey = "settimana" | "oggi" | "scadenze";
-const ALL_PAGES: PageKey[] = ["settimana", "oggi", "scadenze"];
-/** Giorni mostrati nelle prossime scadenze (da domani). */
-const UPCOMING_DAYS = 14;
+// Pagine, durate, persone, tema e tutto il resto arrivano dalla configurazione centrale
+// (Impostazioni → Schermi in ufficio, lib/displayConfig.ts).
+
 /** Dati più vecchi di così: avviso ben visibile. */
 const STALE_MS = 5 * 60_000;
 /** Ogni quanto si controlla se sulla VPS c'è una versione nuova. */
 const VERSION_CHECK_MS = 5 * 60_000;
 
-function readOptions() {
-  const p = new URLSearchParams(location.search);
-  const secs = Number(p.get("secondi"));
-  const pages = (p.get("pagine") ?? "")
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter((s): s is PageKey => (ALL_PAGES as string[]).includes(s));
-  return { seconds: secs >= 5 && secs <= 600 ? secs : 30, pages: pages.length ? pages : ALL_PAGES };
+/** Anteprima dalle impostazioni: `/schermo?config=<JSON>` mostra una configurazione non ancora salvata. */
+function previewConfig(): unknown {
+  const raw = new URLSearchParams(location.search).get("config");
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
 }
 
-// ------------------------------------------------------------------ colori (tema scuro, contrasto alto)
+// ------------------------------------------------------------------ colori (contrasto alto, tema scuro o chiaro)
 
-const C = {
+const DARK = {
+  light: false,
   bg: "#0b1120",
   panel: "#111a2e",
   panel2: "#16223b",
@@ -45,14 +48,35 @@ const C = {
   muted: "#94a3b8",
   accent: "#60a5fa",
   today: "rgba(96,165,250,0.10)",
+  past: "rgba(0,0,0,0.18)",
   danger: "#f87171",
   warning: "#fbbf24",
   success: "#4ade80",
 };
+const LIGHT: typeof DARK = {
+  light: true,
+  bg: "#eef2f7",
+  panel: "#ffffff",
+  panel2: "#f1f5f9",
+  line: "#d5dde8",
+  fg: "#0f172a",
+  muted: "#526079",
+  accent: "#2563eb",
+  today: "rgba(37,99,235,0.08)",
+  past: "rgba(15,23,42,0.04)",
+  danger: "#dc2626",
+  warning: "#b45309",
+  success: "#16a34a",
+};
+/** Tavolozza attuale: la sceglie `Display` a ogni disegno secondo la configurazione. */
+let C = DARK;
 
 /** Stile di una barra: sfondo, bordo sinistro e testo. */
 function barStyle(i: WorkItem | null, overdue: boolean): CSSProperties {
-  if (!i) return { background: "#1e293b", borderLeft: `0.3em solid #64748b`, color: C.fg };
+  if (!i)
+    return C.light
+      ? { background: "#e2e8f0", borderLeft: "0.3em solid #64748b", color: C.fg }
+      : { background: "#1e293b", borderLeft: "0.3em solid #64748b", color: C.fg };
   if (overdue) return { background: "#991b1b", borderLeft: `0.3em solid #fca5a5`, color: "#fff" };
   switch (i.status) {
     case "in_progress":
@@ -62,16 +86,14 @@ function barStyle(i: WorkItem | null, overdue: boolean): CSSProperties {
     case "blocked":
       return { background: "#7f1d1d", borderLeft: `0.3em solid ${C.danger}`, color: "#fff" };
     default:
-      return { background: "#1e3a5f", borderLeft: `0.3em solid ${C.accent}`, color: C.fg };
+      return C.light
+        ? { background: "#dbeafe", borderLeft: `0.3em solid ${C.accent}`, color: "#1e3a8a" }
+        : { background: "#1e3a5f", borderLeft: `0.3em solid ${C.accent}`, color: C.fg };
   }
 }
 
-const STATUS_DOT: Partial<Record<WorkItem["status"], string>> = {
-  planned: C.accent,
-  in_progress: "#3b82f6",
-  waiting: C.warning,
-  blocked: C.danger,
-};
+const statusDot = (s: WorkItem["status"]): string | undefined =>
+  ({ planned: C.accent, in_progress: "#3b82f6", waiting: C.warning, blocked: C.danger })[s as "planned"];
 
 // ------------------------------------------------------------------ hook
 
@@ -97,7 +119,13 @@ function useViewport() {
 }
 
 /** Schermo sempre acceso, versione nuova caricata da sola, ricarica notturna. */
-function useKiosk(now: Date) {
+function useKiosk(now: Date, reload: number) {
+  // «Ricarica tutti gli schermi» dalle impostazioni: il numero cambia e lo schermo si ricarica.
+  const [firstReload] = useState(reload);
+  useEffect(() => {
+    if (reload !== firstReload) location.reload();
+  }, [reload, firstReload]);
+
   // Wake Lock: il PC non spegne lo schermo (va richiesto di nuovo quando la pagina torna visibile).
   useEffect(() => {
     type Sentinel = { release: () => Promise<void> };
@@ -151,48 +179,70 @@ interface Screen {
   title: string;
   subtitle?: string;
   body: ReactNode;
+  /** Durata in rotazione (secondi), dalla pagina a cui appartiene. */
+  seconds?: number;
 }
 
 export function Display() {
   const now = useNow();
   const vp = useViewport();
-  useKiosk(now);
-  const opts = useMemo(readOptions, []);
   const sync = useSyncStatus();
+  const navigate = useNavigate();
+  const [exitBar, setExitBar] = useState(false);
+  // La barra per uscire sparisce da sola: lo schermo torna pulito.
+  useEffect(() => {
+    if (!exitBar) return;
+    const t = setTimeout(() => setExitBar(false), 10_000);
+    return () => clearTimeout(t);
+  }, [exitBar]);
   const L = useLookups();
   const settings = useSettings().data;
   const items = useItems("active").data;
   const tasks = useTasks().data ?? [];
+  const preview = useMemo(previewConfig, []);
+  const cfg = useMemo(() => parseDisplayConfig(preview ?? settings?.display_config), [preview, settings?.display_config]);
+  C = cfg.look.theme === "light" ? LIGHT : DARK;
+  useKiosk(now, cfg.reload);
 
-  // Testo base: ~20px a 1920×1080, ~40px a 3840×2160, mai troppo piccolo.
-  const font = Math.max(12, Math.min(vp.w * 0.0105, vp.h * 0.0188));
+  // Testo base: ~20px a 1920×1080, ~40px a 3840×2160, mai troppo piccolo; la configurazione lo scala.
+  const font = Math.max(10, Math.min(vp.w * 0.0105, vp.h * 0.0188) * (cfg.look.scale / 100));
   // Spazio utile in em sotto intestazione e piè di pagina.
-  const bodyEm = vp.h / font - 7.2;
+  const bodyEm = vp.h / font - 7.2 - (cfg.message ? 2.4 : 0);
   const today = toISO(now);
 
   const screens: Screen[] = useMemo(() => {
     if (!items) return [];
-    const ctx: Ctx = { items, tasks, L, today, now, bodyEm, widthEm: vp.w / font };
-    return opts.pages.flatMap((p) => (p === "settimana" ? weekScreens(ctx) : p === "oggi" ? todayScreens(ctx) : upcomingScreens(ctx)));
+    const ctx: Ctx = { items, tasks, L, today, now, bodyEm, widthEm: vp.w / font, cfg };
+    return cfg.pages
+      .filter((p) => p.on)
+      .flatMap((p) =>
+        (p.key === "settimana" ? weekScreens(ctx) : p.key === "oggi" ? todayScreens(ctx) : upcomingScreens(ctx)).map((sc) => ({
+          ...sc,
+          seconds: p.seconds,
+        })),
+      );
     // `now` cambia ogni 15 s: basta `today` più l'ora, ricalcolata comunque a ogni render della rotazione.
-  }, [items, tasks, L, today, now, bodyEm, vp.w, font, opts.pages]);
+  }, [items, tasks, L, today, now, bodyEm, vp.w, font, cfg]);
 
+  // Rotazione: ogni schermata resta per la durata della sua pagina.
   const [idx, setIdx] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setIdx((i) => i + 1), opts.seconds * 1000);
-    return () => clearInterval(t);
-  }, [opts.seconds]);
   const cur = screens.length ? screens[idx % screens.length] : null;
+  const seconds = cur?.seconds ?? 30;
+  useEffect(() => {
+    const t = setTimeout(() => setIdx((i) => i + 1), seconds * 1000);
+    return () => clearTimeout(t);
+  }, [idx, seconds]);
 
   // Mai la barra di scorrimento o il cursore su uno schermo che nessuno tocca.
   useEffect(() => {
     const prev = document.body.style.cssText;
-    document.body.style.cssText = `overflow:hidden;cursor:none;background:${C.bg}`;
+    document.body.style.cssText = `overflow:hidden;cursor:none;background:${(cfg.look.theme === "light" ? LIGHT : DARK).bg}`;
     document.title = "TeamFlow · schermo";
     return () => {
       document.body.style.cssText = prev;
+      document.title = "TeamFlow";
     };
-  }, []);
+  }, [cfg.look.theme]);
 
   const age = sync.syncedAt ? Date.now() - new Date(sync.syncedAt).getTime() : Infinity;
   const stale = age > STALE_MS;
@@ -201,6 +251,7 @@ export function Display() {
     <div
       className="flex h-screen w-screen flex-col overflow-hidden select-none"
       style={{ fontSize: font, lineHeight: 1.3, background: C.bg, color: C.fg, padding: "0.9em 1.2em 0.6em" }}
+      onDoubleClick={() => setExitBar(true)}
     >
       {/* Intestazione */}
       <header className="flex items-center gap-[1.2em]" style={{ height: "3.6em" }}>
@@ -218,7 +269,7 @@ export function Display() {
             {[settings?.team_name, cur?.subtitle].filter(Boolean).join(" · ")}
           </div>
         </div>
-        <div className="text-right">
+        <div className="text-right" style={{ display: cfg.look.clock ? undefined : "none" }}>
           <div className="font-semibold tabular-nums" style={{ fontSize: "2.4em", lineHeight: 1 }}>
             {now.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}
           </div>
@@ -227,6 +278,20 @@ export function Display() {
           </div>
         </div>
       </header>
+
+      {cfg.message && (
+        <div
+          className="mt-[0.5em] truncate rounded-[0.3em] px-[0.8em] font-semibold"
+          style={{
+            background: C.light ? "#fef3c7" : "#3a2604",
+            color: C.light ? "#92400e" : "#fcd34d",
+            fontSize: "1.3em",
+            lineHeight: "1.6em",
+          }}
+        >
+          {cfg.message}
+        </div>
+      )}
 
       {stale && (
         <div
@@ -268,7 +333,7 @@ export function Display() {
             <div
               key={idx}
               className="absolute inset-y-0 left-0 rounded-full"
-              style={{ background: C.accent, animation: `tf-wall-progress ${opts.seconds}s linear forwards` }}
+              style={{ background: C.accent, animation: `tf-wall-progress ${seconds}s linear forwards` }}
             />
           )}
         </div>
@@ -279,6 +344,44 @@ export function Display() {
             : "non sincronizzato"}
         </span>
       </footer>
+      {exitBar && (
+        <div
+          className="fixed inset-x-0 bottom-0 flex flex-wrap items-center justify-center gap-[0.8em] p-[0.8em]"
+          style={{
+            background: C.light ? "rgba(255,255,255,0.97)" : "rgba(11,17,32,0.95)",
+            borderTop: `1px solid ${C.line}`,
+            cursor: "default",
+            fontSize: "1em",
+          }}
+        >
+          <span style={{ color: C.muted }}>
+            {sync.display ? "Questo dispositivo è collegato come schermo in ufficio." : "Anteprima della pagina schermo."}
+          </span>
+          {sync.display ? (
+            <button
+              onClick={async () => {
+                await leaveDisplay();
+                navigate("/");
+              }}
+              className="rounded-[0.3em] font-semibold"
+              style={{ padding: "0.4em 1em", background: "#b91c1c", color: "#fff", cursor: "pointer" }}
+            >
+              Scollega questo dispositivo
+            </button>
+          ) : (
+            <button
+              onClick={() => navigate("/")}
+              className="rounded-[0.3em] font-semibold"
+              style={{ padding: "0.4em 1em", background: "#2563eb", color: "#fff", cursor: "pointer" }}
+            >
+              Torna a TeamFlow
+            </button>
+          )}
+          <button onClick={() => setExitBar(false)} style={{ padding: "0.4em 1em", color: C.muted, cursor: "pointer" }}>
+            Annulla
+          </button>
+        </div>
+      )}
       <style>{`
         @keyframes tf-wall-progress { from { width: 0 } to { width: 100% } }
         @keyframes tf-wall-in { from { opacity: 0 } to { opacity: 1 } }
@@ -297,20 +400,28 @@ function Centered({ children }: { children: ReactNode }) {
 
 /** Schermata mostrata quando lo schermo non ha (più) un accesso valido. */
 export function DisplayNotConnected({ revoked }: { revoked?: boolean }) {
+  const navigate = useNavigate();
   const vp = useViewport();
   const font = Math.max(14, Math.min(vp.w * 0.0105, vp.h * 0.0188));
   return (
     <div
       className="flex h-screen w-screen items-center justify-center text-center"
-      style={{ background: C.bg, color: C.fg, fontSize: font, lineHeight: 1.3 }}
+      style={{ background: DARK.bg, color: DARK.fg, fontSize: font, lineHeight: 1.3 }}
     >
       <div style={{ maxWidth: "36em" }}>
         <div className="font-semibold" style={{ fontSize: "2em" }}>
           {revoked ? "Questo schermo è stato scollegato" : "Questo schermo non è collegato a TeamFlow"}
         </div>
-        <p style={{ color: C.muted, fontSize: "1.2em", marginTop: "0.8em", lineHeight: 1.5 }}>
+        <p style={{ color: DARK.muted, fontSize: "1.2em", marginTop: "0.8em", lineHeight: 1.5 }}>
           Un amministratore può creare il collegamento in TeamFlow da Impostazioni → Schermi in ufficio e aprirlo su questo PC.
         </p>
+        <button
+          onClick={() => navigate("/")}
+          className="rounded-[0.3em] font-semibold"
+          style={{ marginTop: "1.6em", padding: "0.5em 1.1em", background: "#2563eb", color: "#fff", fontSize: "1em", cursor: "pointer" }}
+        >
+          Accedi con il tuo utente
+        </button>
       </div>
     </div>
   );
@@ -328,6 +439,7 @@ interface Ctx {
   bodyEm: number;
   /** Larghezza della finestra in em. */
   widthEm: number;
+  cfg: DisplayConfig;
 }
 
 function ownerName(L: Ctx["L"], id: number | null) {
@@ -409,13 +521,14 @@ function weekScreens(ctx: Ctx): Screen[] {
     const { s, e } = span(i);
     return s <= sun && e >= mon;
   });
-  const weekTasks = tasks.filter((t) => !t.done && t.start_date && t.assignee_id);
+  const wc = ctx.cfg.week;
+  const weekTasks = wc.tasks ? tasks.filter((t) => !t.done && t.start_date && t.assignee_id) : [];
   const taskEnd = (t: Task) => addDays(t.start_date!, Math.max(0, (t.duration_days ?? 1) - 1));
   const itemById = new Map(items.map((i) => [i.id, i]));
 
   // Sabato e domenica solo se qualcosa inizia o scade nel fine settimana.
   const weekendUsed = inWeek.some((i) => [i.start_date, i.due_date].some((d) => d && d >= mon && d <= sun && isWeekend(d)));
-  const nDays = weekendUsed ? 7 : 5;
+  const nDays = wc.days === "7" ? 7 : wc.days === "5" ? 5 : weekendUsed ? 7 : 5;
   const lastDay = addDays(mon, nDays - 1);
   const days = Array.from({ length: nDays }, (_, k) => addDays(mon, k));
   const idxOf = (d: string) => Math.min(nDays - 1, Math.max(0, diffDays(d, mon)));
@@ -452,7 +565,8 @@ function weekScreens(ctx: Ctx): Screen[] {
     return lanes;
   };
 
-  const rows: PersonRow[] = L.activeUsers.map((u) => {
+  const people = wc.people.length ? L.activeUsers.filter((u) => wc.people.includes(u.id)) : L.activeUsers;
+  const rows: PersonRow[] = people.map((u) => {
     const mine = inWeek.filter((i) => involves(i, u.id));
     const bars = mine.map((i) => barOf(i, u.id)).filter((b): b is WeekBar => !!b);
     // Attività del Gantt assegnate a questa persona su lavori di altri.
@@ -480,7 +594,7 @@ function weekScreens(ctx: Ctx): Screen[] {
       lanes: pack(bars),
     };
   });
-  const free = inWeek.filter((i) => !i.owner_id);
+  const free = wc.unassigned ? inWeek.filter((i) => !i.owner_id) : [];
   if (free.length) {
     rows.push({
       key: "none",
@@ -515,16 +629,30 @@ function weekScreens(ctx: Ctx): Screen[] {
     key: `settimana-${k}`,
     title: pageTitle("Settimana del team", k, pages.length),
     subtitle,
-    body: <WeekGrid days={days} rows={p} maxLanes={maxLanes} today={today} now={ctx.now} />,
+    body: <WeekGrid days={days} rows={p} maxLanes={maxLanes} today={today} now={ctx.now} hours={[wc.dayStart, wc.dayEnd]} />,
   }));
 }
 
-function WeekGrid({ days, rows, maxLanes, today, now }: { days: string[]; rows: PersonRow[]; maxLanes: number; today: string; now: Date }) {
+function WeekGrid({
+  days,
+  rows,
+  maxLanes,
+  today,
+  now,
+  hours,
+}: {
+  days: string[];
+  rows: PersonRow[];
+  maxLanes: number;
+  today: string;
+  now: Date;
+  hours: [number, number];
+}) {
   const n = days.length;
   const todayIdx = days.indexOf(today);
-  // Linea di «adesso» dentro la colonna di oggi, sulla giornata lavorativa 8–19.
+  // Linea di «adesso» dentro la colonna di oggi, sulla giornata lavorativa scelta nelle impostazioni.
   const hour = now.getHours() + now.getMinutes() / 60;
-  const dayFrac = Math.min(1, Math.max(0, (hour - 8) / 11));
+  const dayFrac = Math.min(1, Math.max(0, (hour - hours[0]) / (hours[1] - hours[0])));
   const cols = `${NAME_COL}em repeat(${n}, minmax(0, 1fr))`;
 
   return (
@@ -539,7 +667,7 @@ function WeekGrid({ days, rows, maxLanes, today, now }: { days: string[]; rows: 
               className="flex items-center justify-center gap-[0.4em] font-semibold"
               style={{
                 borderLeft: `1px solid ${C.line}`,
-                background: isToday ? "#1d4ed8" : undefined,
+                background: isToday ? (C.light ? "#2563eb" : "#1d4ed8") : undefined,
                 color: isToday ? "#fff" : d < today ? C.muted : C.fg,
                 fontSize: "1.1em",
               }}
@@ -558,7 +686,7 @@ function WeekGrid({ days, rows, maxLanes, today, now }: { days: string[]; rows: 
             <div
               key={d}
               className="relative"
-              style={{ borderLeft: `1px solid ${C.line}`, background: d === today ? C.today : d < today ? "rgba(0,0,0,0.18)" : undefined }}
+              style={{ borderLeft: `1px solid ${C.line}`, background: d === today ? C.today : d < today ? C.past : undefined }}
             >
               {d === today && todayIdx >= 0 && (
                 <div
@@ -673,27 +801,31 @@ function todayScreens(ctx: Ctx): Screen[] {
     .sort((a, b) => dueKey(a).localeCompare(dueKey(b)));
 
   const capacity = Math.max(1, Math.floor((ctx.bodyEm - 3.2) / LIST_ROW));
-  const columns: { title: string; tone: string; list: WorkItem[]; empty: string; lead: (i: WorkItem) => ReactNode }[] = [
-    {
+  const all: Record<TodayColumn, { title: string; tone: string; list: WorkItem[]; empty: string; lead: (i: WorkItem) => ReactNode }> = {
+    due: {
       title: "Scadono oggi",
       tone: C.accent,
       list: dueToday,
       empty: "Nessuna scadenza oggi",
       lead: (i) => (i.due_time ? fmtHM(i.due_time) : "in giornata"),
     },
-    { title: "Scaduti", tone: C.danger, list: overdue, empty: "Nessun lavoro scaduto", lead: (i) => overdueText(i, today) },
-    { title: "Bloccati e in attesa", tone: C.warning, list: stuck, empty: "Nessun lavoro fermo", lead: (i) => STATUS_LABEL[i.status] },
-  ];
-  // Con abbastanza spazio in larghezza si aggiunge «In corso».
-  if (ctx.widthEm >= 85) {
-    columns.splice(1, 0, {
+    progress: {
       title: "In corso",
       tone: "#3b82f6",
       list: ongoing,
       empty: "Nessun lavoro in corso",
       lead: (i) => (i.due_date ? `entro ${fmtShort(i.due_date)}` : "senza scadenza"),
-    });
-  }
+    },
+    overdue: { title: "Scaduti", tone: C.danger, list: overdue, empty: "Nessun lavoro scaduto", lead: (i) => overdueText(i, today) },
+    stuck: {
+      title: "Bloccati e in attesa",
+      tone: C.warning,
+      list: stuck,
+      empty: "Nessun lavoro fermo",
+      lead: (i) => STATUS_LABEL[i.status],
+    },
+  };
+  const columns = ctx.cfg.today.columns.map((c) => all[c]);
 
   return [
     {
@@ -782,7 +914,8 @@ const ITEM_H = 2.5;
 function upcomingScreens(ctx: Ctx): Screen[] {
   const { items, L, today } = ctx;
   const from = addDays(today, 1);
-  const to = addDays(today, UPCOMING_DAYS);
+  const days = ctx.cfg.upcoming.days;
+  const to = addDays(today, days);
   const list = items
     .filter((i) => i.status !== "inbox" && i.due_date && i.due_date >= from && i.due_date <= to)
     .sort((a, b) => dueKey(a).localeCompare(dueKey(b)));
@@ -822,7 +955,7 @@ function upcomingScreens(ctx: Ctx): Screen[] {
     subtitle,
     body:
       list.length === 0 ? (
-        <Centered>Nessuna scadenza nelle prossime due settimane.</Centered>
+        <Centered>Nessuna scadenza nei prossimi {days} giorni.</Centered>
       ) : (
         <div className="grid h-full gap-[1.2em]" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
           {p.map((c, ci) => (
@@ -866,7 +999,7 @@ function UpcomingLine({ item: i, L }: { item: WorkItem; L: Ctx["L"] }) {
       <span className="shrink-0 text-right font-semibold tabular-nums" style={{ width: "3.2em", color: i.due_time ? C.fg : C.muted }}>
         {i.due_time ? fmtHM(i.due_time) : "—"}
       </span>
-      <span className="shrink-0 rounded-full" style={{ width: "0.6em", height: "0.6em", background: STATUS_DOT[i.status] ?? C.muted }} />
+      <span className="shrink-0 rounded-full" style={{ width: "0.6em", height: "0.6em", background: statusDot(i.status) ?? C.muted }} />
       <span className="min-w-0 flex-1 truncate" style={{ fontSize: "1.05em" }}>
         <span className="font-semibold">{i.title}</span>
       </span>

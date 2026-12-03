@@ -1,14 +1,14 @@
 # TeamFlow: passaggio di consegne
 
-Aggiornato al 3 dicembre 2026, versione **0.4.5**, rilasciata sulla VPS il 3 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 3 dicembre 2026, versione **0.4.6**, rilasciata sulla VPS il 3 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
 | Cosa | Stato |
 |---|---|
 | Codice | GitHub privato `EdoardoDevelop/teamflow`, branch `main` (primo commit = 0.4.1) |
-| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.4.5 attiva (backup prima di ogni rilascio in `~/teamflow/backup`) |
-| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.5_x64-setup.exe` (lo installa Edoardo) |
+| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.4.6 attiva (backup prima di ogni rilascio in `~/teamflow/backup`) |
+| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.6_x64-setup.exe` (lo installa Edoardo) |
 | PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
 
 ## Cosa c'è già
@@ -52,6 +52,11 @@ Aggiornato al 3 dicembre 2026, versione **0.4.5**, rilasciata sulla VPS il 3 dic
   completate (`web/src/lib/progress.ts`, dai campi `tasks_total`/`tasks_done` già presenti, nessuna migrazione), la
   fine del progetto mostrata come «Scadenza» con giorni mancanti o di ritardo, Timeline Settimana / Mese / Semestre /
   Anno (intestazione per mesi nelle viste lunghe) con colonne Scadenza e Avanzamento e filtro «Solo progetti».
+
+- **Schermi gestiti da remoto** (0.4.6): configurazione unica per tutti gli schermi in Impostazioni → Configurazione
+  degli schermi (pagine, durate, persone, colonne, periodo, tema, testo, orologio, avviso, ricarica), salvata nelle
+  impostazioni (`display_config`) e applicata dagli schermi con la sincronizzazione. Chiave revocata: il dispositivo
+  cancella chiave e dati e torna all'accesso (prima restava bloccato in modalità schermo).
 
 ## Da verificare
 

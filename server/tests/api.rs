@@ -557,3 +557,25 @@ async fn ricorrenza_crea_la_prossima_occorrenza() {
     let off = a.ok("PATCH", &format!("/api/work-items/{nid}"), Some(json!({ "recurrence": null }))).await;
     assert_eq!(off["recurrence"], Value::Null);
 }
+
+#[tokio::test]
+async fn configurazione_degli_schermi_solo_per_amministratori() {
+    let a = app().await;
+    let cfg = json!({ "message": "Manutenzione stasera", "pages": [{ "key": "oggi", "on": true, "seconds": 20 }] }).to_string();
+    a.ok("PUT", "/api/settings", Some(json!({ "display_config": cfg }))).await;
+    // Arriva a tutti i dispositivi, schermi compresi, con la sincronizzazione.
+    let d = a.ok("POST", "/api/displays", Some(json!({ "name": "TV" }))).await;
+    let (_, s) = call(&a.router, "GET", "/api/sync?since=0", d["token"].as_str(), None).await;
+    assert_eq!(s["settings"]["display_config"], cfg);
+
+    for bad in ["[]".to_string(), "{rotto".to_string(), json!({ "message": "x".repeat(8000) }).to_string()] {
+        let (st, _) = a.req("PUT", "/api/settings", Some(json!({ "display_config": bad }))).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+    let (_, member) = a.member("membro@prova.test").await;
+    let (st, _) = call(&a.router, "PUT", "/api/settings", Some(&member), Some(json!({ "display_config": "{}" }))).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    // Lo schermo stesso non può cambiarla (sola lettura).
+    let (st, _) = call(&a.router, "PUT", "/api/settings", d["token"].as_str(), Some(json!({ "display_config": "{}" }))).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+}

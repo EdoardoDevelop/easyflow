@@ -11,7 +11,7 @@ const full = (r: object) => normalizeRecurrence(r, "2026-01-01") as Recurrence;
 describe("ricorrenza (stessi casi del server)", () => {
   it.each(cases.next)("prossima data %#", (c) => {
     // Le regole dei casi sono già complete: le si usa così come sono, con i valori predefiniti.
-    const r = { interval: 1, weekdays: [], day: null, until: null, ...c.rule } as Recurrence;
+    const r = { interval: 1, weekdays: [], day: null, until: null, ...(c.rule as object) } as unknown as Recurrence;
     expect(nextOccurrence(c.anchor, r, c.today)).toBe(c.next);
   });
   it.each(cases.normalize.valid)("regola valida %#", (c) => {

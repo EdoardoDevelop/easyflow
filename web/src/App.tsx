@@ -26,10 +26,12 @@ import { Display, DisplayNotConnected } from "./pages/Display";
 export function App() {
   const sync = useSyncStatus();
   // Schermo in ufficio: la pagina /schermo, oppure un dispositivo collegato con una chiave «schermo».
-  const wall = useLocation().pathname.startsWith("/schermo") || sync.display;
+  const onWallPage = useLocation().pathname.startsWith("/schermo");
+  const wall = onWallPage || (sync.display && sync.phase === "ready");
 
-  if (wall && (sync.phase === "login" || (sync.phase === "ready" && sync.needsLogin))) {
-    return <DisplayNotConnected revoked={sync.needsLogin || sync.display} />;
+  // Sulla pagina /schermo senza accesso valido: spiegazione, non il modulo di accesso (lo schermo non ha tastiera).
+  if (onWallPage && (sync.phase === "login" || (sync.phase === "ready" && sync.needsLogin))) {
+    return <DisplayNotConnected revoked={sync.displayRevoked || sync.needsLogin} />;
   }
 
   switch (sync.phase) {

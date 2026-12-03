@@ -173,11 +173,24 @@ browser di non spegnere lo schermo (Wake Lock).
 lettura** (il server rifiuta ogni richiesta diversa da `GET`, l'endpoint MCP e il profilo), senza scadenza e
 revocabile; nel database resta solo il suo hash. Il collegamento ha la forma `https://<server>/schermo#k=<chiave>`:
 la chiave sta dopo il `#`, quindi non arriva nei log, e la pagina la toglie subito dall'indirizzo. Se lo schermo viene
-revocato mostra «Questo schermo è stato scollegato». La chiave è legata all'amministratore che l'ha creata: se viene
-disattivato, lo schermo va ricollegato.
+revocato, il dispositivo cancella chiave e dati locali: la pagina `/schermo` mostra «Questo schermo è stato
+scollegato» (con il pulsante per accedere con un utente), le altre pagine tornano all'accesso normale. La chiave è
+legata all'amministratore che l'ha creata: se viene disattivato, lo schermo va ricollegato. Per scollegare a mano un
+dispositivo: doppio clic sulla pagina schermo → «Scollega questo dispositivo».
 
-Opzioni nell'indirizzo (prima del `#`): `?secondi=45` per la durata di ogni schermata (5–600, predefinito 30),
-`?pagine=settimana,oggi,scadenze` per scegliere le viste e il loro ordine.
+**Configurazione da remoto** (*Impostazioni → Configurazione degli schermi*, per tutti gli amministratori): vale per
+tutti gli schermi e arriva con la sincronizzazione, quindi gli schermi la applicano entro 30 secondi senza toccarli.
+
+- Pagine attive, ordine di rotazione e durata di ciascuna.
+- Settimana: giorni (lun–ven, lun–dom o automatico), persone da mostrare, riga «Non assegnati», attività su lavori di
+  altri, giornata lavorativa per la linea di «adesso».
+- Oggi: colonne da mostrare. Prossime scadenze: periodo (7–90 giorni).
+- Aspetto: tema scuro o chiaro, dimensione del testo (70–160%), orologio.
+- Avviso per tutti gli schermi (una riga in alto) e «Ricarica tutti gli schermi».
+- «Anteprima» apre la pagina schermo con le modifiche non ancora salvate (`/schermo?config=…`).
+
+La configurazione sta nelle impostazioni del workspace (chiave `display_config`, JSON); la legge e la normalizza
+`web/src/lib/displayConfig.ts`.
 
 **PC dello schermo (Windows)**:
 

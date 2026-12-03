@@ -34,6 +34,8 @@ class FakeServer {
   offline = false;
   /** La prossima modifica viene eseguita ma la risposta si perde (rete caduta). */
   loseNextResponse = false;
+  /** Utenti le cui sessioni valgono come chiave di uno schermo in ufficio. */
+  displayUsers = new Set<number>();
 
   addItem(fields: Partial<WorkItem>) {
     const id = this.nextId++;
@@ -120,7 +122,7 @@ class FakeServer {
       full,
       server_time: "2026-12-03T08:00:00Z",
       me: this.users.find((u) => u.id === who),
-      display: false,
+      display: this.displayUsers.has(who),
       users: this.users,
       customers: [],
       categories: [],
@@ -333,5 +335,38 @@ describe("cambio utente sullo stesso dispositivo", () => {
     await sync.login("anna@prova.test", "password-di-prova");
     expect(server.titles()).toEqual(["Bozza di Anna"]);
     expect(sync.getStatus().pending).toBe(0);
+  });
+});
+
+describe("schermo in ufficio", () => {
+  it("se la chiave dello schermo viene revocata, il dispositivo torna all'accesso senza dati", async () => {
+    server.addItem({ title: "Visibile sullo schermo" });
+    server.displayUsers.add(1);
+    const sync = await loggedIn("anna@prova.test");
+    expect(sync.getStatus().display).toBe(true);
+
+    server.sessions.clear(); // chiave revocata
+    await sync.syncNow();
+
+    expect(sync.getStatus()).toMatchObject({ phase: "login", display: false, displayRevoked: true, needsLogin: false });
+    expect(localStorage.getItem("tf_token")).toBeNull();
+    expect(() => sync.localGet("/work-items")).toThrow();
+    expect(store.size).toBe(0);
+
+    // Riaprendo l'app non resta nulla della modalità schermo; un accesso normale funziona.
+    const reopened = await openApp();
+    expect(reopened.getStatus()).toMatchObject({ phase: "login", display: false });
+    server.displayUsers.clear();
+    await reopened.login("bruno@prova.test", "password-di-prova");
+    expect(reopened.getStatus()).toMatchObject({ phase: "ready", display: false });
+    expect(titles(reopened)).toEqual(["Visibile sullo schermo"]);
+  });
+
+  it("si può scollegare il dispositivo a mano", async () => {
+    server.displayUsers.add(1);
+    const sync = await loggedIn("anna@prova.test");
+    await sync.leaveDisplay();
+    expect(sync.getStatus()).toMatchObject({ phase: "login", display: false, displayRevoked: false });
+    expect(localStorage.getItem("tf_token")).toBeNull();
   });
 });

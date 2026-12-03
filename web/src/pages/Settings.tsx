@@ -12,6 +12,7 @@ import { Avatar, Button, Card, CategoryBadge, ErrorBox, Field, Modal, PageHeader
 import { api, type CategoryDef, type Role, type User } from "../lib/api";
 import { useAction, useCategories, useItems, useLookups, useMe, useSettings } from "../lib/hooks";
 import { CATEGORY_COLORS, ROLE_LABEL, categoryColor } from "../lib/labels";
+import { DisplayConfigCard } from "../components/DisplayConfigCard";
 
 export function SettingsPage() {
   const me = useMe().data!;
@@ -43,6 +44,7 @@ export function SettingsPage() {
         <ConnectionCard />
         <ClaudeCard />
         {admin && <DisplaysCard />}
+        {admin && <DisplayConfigCard />}
 
         <Card
           title={`Persone e ruoli (${L.users.length})`}
@@ -674,7 +676,12 @@ function DisplaysCard() {
                     {fmtDateTime(d.created_at)}
                     {d.created_by && <div className="text-label-sm">da {d.created_by}</div>}
                   </td>
-                  <td className="td text-muted">{d.last_used_at ? fmtAgo(d.last_used_at) : "mai"}</td>
+                  <td className="td text-muted">
+                    {d.last_used_at && Date.now() - new Date(d.last_used_at).getTime() < 12 * 60_000 && (
+                      <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-success" title="Acceso: ha contattato il server negli ultimi minuti" />
+                    )}
+                    {d.last_used_at ? fmtAgo(d.last_used_at) : "mai"}
+                  </td>
                   <td className="td text-right">
                     <Button
                       size="sm"
@@ -725,8 +732,8 @@ function DisplaysCard() {
             </ol>
             <CopyBox text={`"${EDGE_EXE}" --kiosk "${link(created.token)}" --edge-kiosk-type=fullscreen --no-first-run`} />
             <p className="text-body-sm text-muted">
-              Opzioni da aggiungere all'indirizzo prima del «#»: «?secondi=45» per la durata di ogni pagina, «?pagine=settimana,oggi,scadenze»
-              per scegliere quali pagine mostrare e in che ordine.
+              Pagine, durate, persone, tema e avvisi si gestiscono per tutti gli schermi da «Configurazione degli schermi», in queste
+              impostazioni: lo schermo applica le modifiche da solo.
             </p>
           </div>
         </Modal>
