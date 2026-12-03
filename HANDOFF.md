@@ -1,14 +1,14 @@
 # TeamFlow: passaggio di consegne
 
-Aggiornato al 3 dicembre 2026, versione **0.4.4**, rilasciata sulla VPS il 3 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 3 dicembre 2026, versione **0.4.5**, rilasciata sulla VPS il 3 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
 | Cosa | Stato |
 |---|---|
 | Codice | GitHub privato `EdoardoDevelop/teamflow`, branch `main` (primo commit = 0.4.1) |
-| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.4.4 attiva (backup prima di ogni rilascio in `~/teamflow/backup`) |
-| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.4_x64-setup.exe` (lo installa Edoardo) |
+| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.4.5 attiva (backup prima di ogni rilascio in `~/teamflow/backup`) |
+| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.5_x64-setup.exe` (lo installa Edoardo) |
 | PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
 
 ## Cosa c'è già
@@ -17,8 +17,8 @@ Aggiornato al 3 dicembre 2026, versione **0.4.4**, rilasciata sulla VPS il 3 dic
   (con Gantt), commenti, registro attività. Un **responsabile più collaboratori**, che contano ovunque (Dashboard, Team,
   Timeline/Gantt, filtri «Persona», Claude). **Ora facoltativa** su inizio e scadenza (0.4.1): senza ora vale tutto il
   giorno, con l'ora il lavoro è scaduto appena l'ora è passata.
-- **Viste**: Dashboard, Backlog, Tutti i lavori (tabella/kanban), Progetti, Clienti, Timeline (Settimana / 4 settimane
-  / 3 mesi; per portafoglio, per persona, Gantt dettagliato), Team e carico, Timesheet, Archivio, Impostazioni.
+- **Viste**: Dashboard, Backlog, Tutti i lavori (tabella/kanban), Progetti, Clienti, Timeline (Settimana / Mese
+  / Semestre / Anno; per portafoglio, per persona, Gantt dettagliato), Team e carico, Timesheet, Archivio, Impostazioni.
 - **Sincronizzazione e offline**: copia locale in IndexedDB, coda delle modifiche con id di idempotenza, download
   incrementale da `change_log`. Le modifiche rifiutate dal server compaiono nelle impostazioni.
 - **Claude (MCP)** su `/mcp`: 12 strumenti in italiano (`riferimenti`, `cerca_lavori`, `dettaglio_lavoro`,
@@ -47,6 +47,11 @@ Aggiornato al 3 dicembre 2026, versione **0.4.4**, rilasciata sulla VPS il 3 dic
   responsabile, collaboratori, tag e attività da rifare (migrazione `0011`: `recurrence`, `recurrence_prev_id`).
   Anche da Claude (campo `ricorrenza` di `crea_lavoro`/`aggiorna_lavoro`). Nasce dal confronto con Microsoft
   Planner: le altre mancanze principali sono sotto in «Prossimi passi».
+
+- **Avanzamento sulle attività e scadenze** (0.4.5): percentuale di lavori e progetti calcolata sulle attività
+  completate (`web/src/lib/progress.ts`, dai campi `tasks_total`/`tasks_done` già presenti, nessuna migrazione), la
+  fine del progetto mostrata come «Scadenza» con giorni mancanti o di ritardo, Timeline Settimana / Mese / Semestre /
+  Anno (intestazione per mesi nelle viste lunghe) con colonne Scadenza e Avanzamento e filtro «Solo progetti».
 
 ## Da verificare
 

@@ -2,6 +2,8 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { addDays, diffDays, fmtShort, fmtWeekdayShort, isWeekend, isoWeek, parseDate, todayISO } from "../lib/dates";
 import { cx } from "./ui";
 
+const fmtMonth = new Intl.DateTimeFormat("it-IT", { month: "short" });
+
 export interface Bar {
   start: string;
   end: string;
@@ -43,6 +45,8 @@ export function GanttGrid({
   labelWidth = 340,
   columns = [],
   dayGrid = false,
+  scale = "week",
+  dayWidth,
   links = [],
 }: {
   from: string;
@@ -51,6 +55,10 @@ export function GanttGrid({
   labelWidth?: number;
   columns?: { label: string; width: number }[];
   dayGrid?: boolean;
+  /** Intestazione per settimane (predefinita) o per mesi, per le viste di semestre e anno. */
+  scale?: "week" | "month";
+  /** Larghezza minima di un giorno in pixel. */
+  dayWidth?: number;
   links?: Link[];
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -100,12 +108,16 @@ export function GanttGrid({
   const pct = (d: string) => (diffDays(d, from) / days) * 100;
   const leftWidth = labelWidth + columns.reduce((s, c) => s + c.width, 0);
 
-  // Intestazione: settimane (e giorni se dayGrid)
+  // Intestazione: settimane o mesi (e giorni se dayGrid)
   const weeks: { start: string; len: number }[] = [];
   for (let i = 0; i < days;) {
     const d = addDays(from, i);
-    const dow = (parseDate(d).getDay() + 6) % 7;
-    const len = Math.min(7 - dow, days - i);
+    const pd = parseDate(d);
+    const left =
+      scale === "month"
+        ? new Date(pd.getFullYear(), pd.getMonth() + 1, 0).getDate() - pd.getDate() + 1
+        : 7 - ((pd.getDay() + 6) % 7);
+    const len = Math.min(left, days - i);
     weeks.push({ start: d, len });
     i += len;
   }
@@ -129,7 +141,7 @@ export function GanttGrid({
 
   return (
     <div className="card overflow-x-auto">
-      <div ref={wrapRef} className="relative" style={{ minWidth: leftWidth + Math.max(560, days * (dayGrid ? 26 : 12)) }}>
+      <div ref={wrapRef} className="relative" style={{ minWidth: leftWidth + Math.max(560, days * (dayWidth ?? (dayGrid ? 26 : 12))) }}>
         {paths.length > 0 && (
           <svg className="pointer-events-none absolute inset-0 z-[15] h-full w-full overflow-visible" aria-hidden>
             <defs>
@@ -177,9 +189,15 @@ export function GanttGrid({
                     )}
                     style={{ width: `${(w.len / days) * 100}%` }}
                   >
-                    S{isoWeek(w.start)} · {fmtShort(w.start)}
-                    {w.len > 3 && ` – ${fmtShort(end)}`}
-                    {isNow && " (oggi)"}
+                    {scale === "month" ? (
+                      <span className="capitalize">{fmtMonth.format(parseDate(w.start)).replace(".", "")}</span>
+                    ) : (
+                      <>
+                        S{isoWeek(w.start)} · {fmtShort(w.start)}
+                        {w.len > 3 && ` – ${fmtShort(end)}`}
+                        {isNow && " (oggi)"}
+                      </>
+                    )}
                   </div>
                 );
               })}

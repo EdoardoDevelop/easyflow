@@ -208,6 +208,13 @@ Pensato per sistemisti che lo usano tutto il giorno, anche dal telefono:
   ore, responsabile, collaboratori, tag e attività da rifare); se lo si chiude in ritardo il successivo non cade mai
   prima di oggi. Nella scheda ci sono i collegamenti all'occorrenza precedente e alla successiva, negli elenchi
   l'icona ↻. Offline il successivo compare alla sincronizzazione.
+- **Avanzamento e scadenze**: l'avanzamento di lavori e progetti si calcola sulle **attività** completate (un lavoro
+  con 3 attività fatte su 5 è al 60%; un progetto somma le attività dei suoi lavori, un lavoro senza attività conta
+  come una sola). La data di fine di un progetto è la sua **scadenza**: elenco progetti, scheda e Timeline mostrano
+  quanto manca o da quanto è scaduta.
+- **Timeline** in vista **Settimana, Mese, Semestre o Anno** (la scelta resta sul dispositivo), con colonne Scadenza e
+  Avanzamento, barra del progetto fino alla scadenza riempita con l'avanzamento e filtro «Solo progetti» per
+  vedere il portafoglio dell'anno a colpo d'occhio.
 - **Conferme e annullamento**: messaggi brevi dopo il salvataggio; eliminazioni di lavori, attività e ore con
   «Annulla» per qualche secondo; le modifiche rifiutate dal server vengono segnalate subito.
 - **Tema scuro** (menu utente → Tema), anche automatico secondo il sistema.

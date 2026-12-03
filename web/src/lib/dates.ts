@@ -126,3 +126,18 @@ export function greeting(): string {
   if (h < 18) return "Buon pomeriggio";
   return "Buonasera";
 }
+
+/** Vista della Timeline. */
+export type Zoom = "week" | "month" | "semester" | "year";
+
+/** Periodo della Timeline: settimana da lunedì, mese di calendario, semestre (gen–giu, lug–dic) o anno solare. */
+export function period(zoom: Zoom, offset: number, today: string): { from: string; days: number } {
+  if (zoom === "week") return { from: addDays(startOfWeek(today), offset * 7), days: 7 };
+  const t = parseDate(today);
+  const months = zoom === "month" ? 1 : zoom === "semester" ? 6 : 12;
+  const first = zoom === "month" ? t.getMonth() : zoom === "semester" ? (t.getMonth() < 6 ? 0 : 6) : 0;
+  const start = new Date(t.getFullYear(), first + offset * months, 1);
+  const end = new Date(start.getFullYear(), start.getMonth() + months, 0);
+  const from = toISO(start);
+  return { from, days: diffDays(toISO(end), from) + 1 };
+}

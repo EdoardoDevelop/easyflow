@@ -8,7 +8,8 @@ import { DueDate, RepeatMark } from "../components/WorkRefs";
 import { dueKey } from "../lib/workload";
 import { ActivityText } from "./Dashboard";
 import { MilestoneModal } from "./Gantt";
-import { ProjectForm, projectProgress } from "./Projects";
+import { ProjectDeadline, ProjectForm } from "./Projects";
+import { groupProgress, itemProgress, progressText } from "../lib/progress";
 import { api } from "../lib/api";
 import { fmtAgo, fmtDate, fmtHours, todayISO } from "../lib/dates";
 import { useAction, useActivity, useItems, useLookups, useMe, useProject, useResolvedId } from "../lib/hooks";
@@ -35,7 +36,8 @@ export function ProjectPage() {
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} />;
   const p = q.data!;
-  const pct = projectProgress(p);
+  const prog = groupProgress(items.data ?? []);
+  const pct = prog.pct;
   const list = [...(items.data ?? [])].sort((a, b) => Number(a.status === "done" || a.status === "cancelled") - Number(b.status === "done" || b.status === "cancelled") || dueKey(a).localeCompare(dueKey(b)));
 
   return (
@@ -74,8 +76,9 @@ export function ProjectPage() {
           </div>
         </div>
         <div className="card px-4 py-3">
-          <div className="text-label-sm text-muted">Periodo</div>
-          <div className="mt-1.5 font-medium">{p.start_date || p.end_date ? `${fmtDate(p.start_date)} – ${fmtDate(p.end_date)}` : "Da definire"}</div>
+          <div className="text-label-sm text-muted">Scadenza</div>
+          <ProjectDeadline p={p} className="mt-1.5 block font-medium" />
+          {p.start_date && <div className="text-label-sm text-muted">iniziato il {fmtDate(p.start_date)}</div>}
         </div>
         <div className="card px-4 py-3">
           <div className="text-label-sm text-muted">Ore (effettive / stimate)</div>
@@ -84,11 +87,14 @@ export function ProjectPage() {
           </div>
         </div>
         <div className="card px-4 py-3">
-          <div className="text-label-sm text-muted">Avanzamento</div>
+          <div className="text-label-sm text-muted">Avanzamento (attività)</div>
           <div className="mt-1.5 font-medium">
-            {pct}% <span className="text-body-sm font-normal text-muted">({p.open_items} aperti, {p.done_items} completati)</span>
+            {pct}%{" "}
+            <span className="text-body-sm font-normal text-muted">
+              {prog.done}/{prog.total} attività · {p.open_items} lavori aperti, {p.done_items} completati
+            </span>
           </div>
-          <Progress value={pct} className="mt-2" />
+          <Progress value={pct} tone={pct === 100 ? "bg-success" : "bg-primary"} className="mt-2" />
         </div>
       </div>
 
@@ -117,6 +123,7 @@ export function ProjectPage() {
                   <th className="th">Titolo</th>
                   <th className="th">Responsabile</th>
                   <th className="th">Stato</th>
+                  <th className="th w-40">Avanzamento</th>
                   <th className="th text-right">Scadenza</th>
                 </tr>
               </thead>
@@ -136,6 +143,9 @@ export function ProjectPage() {
                     </td>
                     <td className="td">
                       <StatusBadge s={i.status} />
+                    </td>
+                    <td className="td">
+                      <ItemProgressCell item={i} />
                     </td>
                     <td className="td text-right text-body-sm">
                       <DueDate item={i} />
@@ -216,5 +226,19 @@ export function ProjectPage() {
       {edit && <ProjectForm project={p} onClose={() => setEdit(false)} />}
       {ms && <MilestoneModal projectId={p.id} onClose={() => setMs(false)} />}
     </>
+  );
+}
+
+/** Barra di avanzamento di un lavoro con «3/5 attività». */
+export function ItemProgressCell({ item }: { item: Parameters<typeof itemProgress>[0] }) {
+  const pr = itemProgress(item);
+  return (
+    <div title={progressText(pr, item)}>
+      <div className="flex items-center gap-2">
+        <Progress value={pr.pct} tone={pr.pct === 100 ? "bg-success" : "bg-primary"} />
+        <span className="w-9 text-right text-body-sm tabular-nums">{pr.pct}%</span>
+      </div>
+      <div className="text-label-sm whitespace-nowrap text-muted">{progressText(pr, item)}</div>
+    </div>
   );
 }

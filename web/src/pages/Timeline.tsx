@@ -3,9 +3,10 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { RepeatMark } from "../components/WorkRefs";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { GanttGrid, type Row } from "../components/GanttGrid";
-import { Avatar, Button, Empty, FilterSelect, Loading, PageHeader, TabLinks, Tabs } from "../components/ui";
-import type { Task, WorkItem } from "../lib/api";
-import { addDays, fmtDate, fmtHM, fmtShort, fmtShortAt, startOfWeek, todayISO } from "../lib/dates";
+import { Avatar, Button, Empty, FilterSelect, Loading, PageHeader, TabLinks, Tabs, cx } from "../components/ui";
+import type { Project, Task, WorkItem } from "../lib/api";
+import { addDays, fmtDate, fmtHM, fmtShort, fmtShortAt, parseDate, period, todayISO, type Zoom } from "../lib/dates";
+import { groupProgress, itemProgress, progressText } from "../lib/progress";
 import { useItems, useLookups, useCategories, useTasks } from "../lib/hooks";
 import { STATUS_BAR, STATUS_LABEL, involves } from "../lib/labels";
 import { isOverdue } from "../lib/workload";
@@ -29,20 +30,23 @@ export function Timeline() {
   const [params] = useSearchParams();
   const byPerson = params.get("per") === "persone";
   const itemsQ = useItems("active");
+  const everything = useItems("all").data ?? [];
   const tasksQ = useTasks();
-  const [zoom, setZoom] = useState<"1week" | "week" | "month">("week");
+  const [zoom, setZoomState] = useState<Zoom>(() => {
+    const z = localStorage.getItem(ZOOM_KEY);
+    return ZOOMS.some((o) => o.value === z) ? (z as Zoom) : "month";
+  });
+  const setZoom = (z: Zoom) => {
+    localStorage.setItem(ZOOM_KEY, z);
+    setZoomState(z);
+  };
   const [offset, setOffset] = useState(0);
   const [owner, setOwner] = useState("all");
   const [cat, setCat] = useState("all");
   const [project, setProject] = useState("all");
+  const [onlyProjects, setOnlyProjects] = useState(false);
 
-  const weeks = zoom === "1week" ? 1 : zoom === "week" ? 4 : 12;
-  // Una settimana: da lunedì a domenica di quella corrente; le altre viste partono dalla settimana scorsa.
-  const from =
-    zoom === "1week"
-      ? addDays(startOfWeek(todayISO()), offset * 7)
-      : addDays(startOfWeek(todayISO()), -7 + offset * 7 * (zoom === "week" ? 2 : 4));
-  const days = weeks * 7;
+  const { from, days } = period(zoom, offset, todayISO());
   const to = addDays(from, days - 1);
 
   const all = itemsQ.data ?? [];
@@ -64,14 +68,14 @@ export function Timeline() {
     const st = i.start_date ? i.start_time : i.due_time;
     const et = i.due_date ? i.due_time : i.start_time;
     const late = isOverdue(i);
-    const pct = i.estimate_hours ? Math.min(100, Math.round((i.actual_hours / i.estimate_hours) * 100)) : undefined;
+    const pr = itemProgress(i);
     return {
       start: s,
       end: late ? todayISO() : e,
       className: late ? "bg-danger" : STATUS_BAR[i.status],
-      progress: pct,
-      label: `${STATUS_LABEL[i.status]}${late ? " · scaduto" : ""} · ${when(s, e, st, et)}`,
-      title: `${i.title}\n${fmtDate(s)}${st ? ` ${fmtHM(st)}` : ""} → ${fmtDate(e)}${et ? ` ${fmtHM(et)}` : ""}${pct !== undefined ? `\n${pct}% delle ore stimate` : ""}`,
+      progress: pr.pct,
+      label: `${i.tasks_total ? `${pr.pct}% · ` : ""}${STATUS_LABEL[i.status]}${late ? " · scaduto" : ""} · ${when(s, e, st, et)}`,
+      title: `${i.title}\n${fmtDate(s)}${st ? ` ${fmtHM(st)}` : ""} → ${fmtDate(e)}${et ? ` ${fmtHM(et)}` : ""}\nAvanzamento ${pr.pct}% (${progressText(pr, i)})`,
       onClick: () => navigate(`/lavori/${i.id}`),
     };
   };
@@ -97,6 +101,7 @@ export function Timeline() {
       </div>
     ),
     bars: [bar(i)],
+    cells: [<DueCell date={i.due_date} late={isOverdue(i)} />, <PctCell pct={itemProgress(i).pct} hint={progressText(itemProgress(i), i)} />],
   });
 
   const byStart = (a: WorkItem, b: WorkItem) => (a.start_date ?? a.due_date!).localeCompare(b.start_date ?? b.due_date!);
@@ -148,6 +153,7 @@ export function Timeline() {
         const end = taskEnd(t);
         out.push({
           key: `t${t.id}`,
+          cells: [<DueCell date={end} />, <PctCell pct={t.done ? 100 : t.progress} hint="avanzamento dell'attività" />],
           label: (
             <div className="min-w-0 pl-2">
               <Link to={`/lavori/${it.id}`} className="block truncate text-body-sm hover:text-primary">
@@ -195,10 +201,44 @@ export function Timeline() {
     return out;
   };
 
+  /** Barra del progetto: dall'inizio (o dal primo lavoro) alla scadenza (o all'ultimo lavoro), riempita con l'avanzamento. */
+  const projectBars = (p: Project) => {
+    const mine = everything.filter((i) => i.project_id === p.id && i.status !== "cancelled");
+    const starts = mine.map((i) => i.start_date ?? i.due_date).filter((d): d is string => !!d);
+    const ends = mine.map((i) => i.due_date ?? i.start_date).filter((d): d is string => !!d);
+    const s = p.start_date ?? (starts.length ? starts.reduce((a, b) => (a < b ? a : b)) : p.end_date);
+    const e = p.end_date ?? (ends.length ? ends.reduce((a, b) => (a > b ? a : b)) : p.start_date);
+    const pr = groupProgress(mine);
+    const late = !!p.end_date && p.end_date < todayISO() && p.status !== "done";
+    if (!s || !e) return { bars: [], pr, late };
+    const bars = [
+      {
+        start: s < e ? s : e,
+        end: late ? todayISO() : e,
+        className: late ? "bg-danger/80" : "bg-fg/55",
+        progress: pr.pct,
+        label: `${pr.pct}%${p.end_date ? ` · scadenza ${fmtShort(p.end_date)}` : ""}${late ? " · scaduto" : ""}`,
+        title: `${p.name}\n${fmtDate(s)} → ${p.end_date ? `scadenza ${fmtDate(p.end_date)}` : fmtDate(e)}\nAvanzamento ${pr.pct}% (${pr.done}/${pr.total} attività)`,
+        onClick: () => navigate(`/progetti/${p.id}`),
+      },
+    ];
+    return { bars, pr, late };
+  };
+
   const projectRows = (): Row[] => {
     const rows: Row[] = [];
-    const groups = L.projects.filter((p) => items.some((i) => i.project_id === p.id));
+    const groups = onlyProjects
+      ? L.projects.filter(
+          (p) =>
+            (project === "all" || p.id === Number(project)) &&
+            (owner === "all" || p.owner_id === Number(owner) || items.some((i) => i.project_id === p.id)) &&
+            (p.status !== "done" || (p.end_date ?? "") >= from) &&
+            !!(p.start_date || p.end_date || items.some((i) => i.project_id === p.id)),
+        )
+      : L.projects.filter((p) => items.some((i) => i.project_id === p.id));
     for (const p of groups) {
+      const pb = projectBars(p);
+      if (onlyProjects && !pb.bars.some((b) => b.end >= from && b.start <= to)) continue;
       rows.push({
         key: `p${p.id}`,
         group: true,
@@ -208,23 +248,25 @@ export function Timeline() {
               {p.name}
             </Link>
             <div className="truncate text-label-sm text-muted">
-              {[L.customer(p.customer_id)?.name, p.end_date && `fine ${fmtDate(p.end_date)}`, L.user(p.owner_id)?.name]
+              {[L.customer(p.customer_id)?.name, pb.pr.total && `${pb.pr.done}/${pb.pr.total} attività`, L.user(p.owner_id)?.name]
                 .filter(Boolean)
                 .join(" · ")}
             </div>
           </div>
         ),
-        bars:
-          p.start_date && p.end_date
-            ? [{ start: p.start_date, end: p.end_date, className: "bg-fg/15 !h-2 !text-transparent shadow-none", title: p.name }]
-            : [],
+        bars: pb.bars,
+        cells: [
+          <DueCell date={p.end_date} late={pb.late} strong />,
+          <PctCell pct={pb.pr.pct} hint={`${pb.pr.done}/${pb.pr.total} attività`} strong />,
+        ],
       });
+      if (onlyProjects) continue;
       items
         .filter((i) => i.project_id === p.id)
         .sort((a, b) => (a.start_date ?? a.due_date!).localeCompare(b.start_date ?? b.due_date!))
         .forEach((i) => rows.push(itemRow(i)));
     }
-    const standalone = items.filter((i) => !i.project_id);
+    const standalone = onlyProjects ? [] : items.filter((i) => !i.project_id);
     if (standalone.length) {
       rows.push({
         key: "standalone",
@@ -267,12 +309,18 @@ export function Timeline() {
             setZoom(z);
             setOffset(0);
           }}
-          options={[
-            { value: "1week", label: "Settimana" },
-            { value: "week", label: "4 settimane" },
-            { value: "month", label: "3 mesi" },
-          ]}
+          options={ZOOMS}
         />
+        {!byPerson && (
+          <Tabs
+            value={onlyProjects ? "p" : "all"}
+            onChange={(v) => setOnlyProjects(v === "p")}
+            options={[
+              { value: "all", label: "Progetti e lavori" },
+              { value: "p", label: "Solo progetti" },
+            ]}
+          />
+        )}
         <FilterSelect
           label="Persona"
           value={owner}
@@ -303,19 +351,35 @@ export function Timeline() {
           <Button size="sm" variant="ghost" onClick={() => setOffset((o) => o + 1)} aria-label="Avanti">
             <ChevronRight size={16} />
           </Button>
-          <span className="ml-2 text-body-sm text-muted">
-            {fmtShort(from)} – {fmtDate(to)}
-          </span>
+          <span className="ml-2 text-body-sm text-muted first-letter:uppercase">{periodLabel(zoom, from, to)}</span>
         </div>
       </div>
       {itemsQ.isLoading ? (
         <Loading />
       ) : rows.length === 0 ? (
         <div className="card">
-          <Empty>{byPerson ? "Nessuna persona attiva." : "Nessun lavoro pianificato corrisponde ai filtri."}</Empty>
+          <Empty>
+            {byPerson
+              ? "Nessuna persona attiva."
+              : onlyProjects
+                ? "Nessun progetto con date in questo periodo."
+                : "Nessun lavoro pianificato corrisponde ai filtri."}
+          </Empty>
         </div>
       ) : (
-        <GanttGrid from={from} days={days} rows={rows} dayGrid={zoom === "1week"} />
+        <GanttGrid
+          from={from}
+          days={days}
+          rows={rows}
+          labelWidth={300}
+          columns={[
+            { label: "Scadenza", width: 84 },
+            { label: "Avanz.", width: 64 },
+          ]}
+          dayGrid={zoom === "week" || zoom === "month"}
+          dayWidth={zoom === "week" ? 90 : zoom === "month" ? 20 : zoom === "semester" ? 3 : 1.5}
+          scale={zoom === "semester" || zoom === "year" ? "month" : "week"}
+        />
       )}
       <Legend />
     </>
@@ -336,7 +400,39 @@ function Legend() {
       <span className="flex items-center gap-1.5">
         <span className="h-3 w-0.5 bg-danger/70" /> Oggi
       </span>
-      <span>La parte più scura della barra indica le ore già registrate rispetto alla stima.</span>
+      <span className="flex items-center gap-1.5">
+        <span className="h-2.5 w-4 rounded-sm bg-fg/55" /> Progetto (fino alla scadenza)
+      </span>
+      <span>La parte più scura della barra indica le attività completate.</span>
     </div>
+  );
+}
+
+const ZOOM_KEY = "tf_timeline_zoom";
+const ZOOMS: { value: Zoom; label: string }[] = [
+  { value: "week", label: "Settimana" },
+  { value: "month", label: "Mese" },
+  { value: "semester", label: "Semestre" },
+  { value: "year", label: "Anno" },
+];
+
+function periodLabel(zoom: Zoom, from: string, to: string): string {
+  const d = parseDate(from);
+  if (zoom === "month") return new Intl.DateTimeFormat("it-IT", { month: "long", year: "numeric" }).format(d);
+  if (zoom === "semester") return `${d.getMonth() < 6 ? "1°" : "2°"} semestre ${d.getFullYear()} (${d.getMonth() < 6 ? "gen–giu" : "lug–dic"})`;
+  if (zoom === "year") return `Anno ${d.getFullYear()}`;
+  return `${fmtShort(from)} – ${fmtDate(to)}`;
+}
+
+function DueCell({ date, late, strong }: { date: string | null | undefined; late?: boolean; strong?: boolean }) {
+  if (!date) return <span className="text-muted">—</span>;
+  return <span className={cx("tabular-nums", late ? "font-medium text-danger" : strong && "font-medium text-fg")}>{fmtShort(date)}</span>;
+}
+
+function PctCell({ pct, hint, strong }: { pct: number; hint: string; strong?: boolean }) {
+  return (
+    <span title={hint} className={cx("tabular-nums", pct === 100 ? "text-success" : strong && "font-medium text-fg")}>
+      {pct}%
+    </span>
   );
 }

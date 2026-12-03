@@ -1,17 +1,34 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { FolderPlus } from "lucide-react";
-import { Button, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Person, Progress, ProjectStatusBadge } from "../components/ui";
+import { Button, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Person, Progress, ProjectStatusBadge, cx } from "../components/ui";
 import { api, type Project, type ProjectStatus } from "../lib/api";
-import { fmtDate, fmtShort } from "../lib/dates";
-import { useAction, useLookups, useProjects } from "../lib/hooks";
+import { fmtDate } from "../lib/dates";
+import { useAction, useItems, useLookups, useProjects } from "../lib/hooks";
 import { PROJECT_STATUS_LABEL } from "../lib/labels";
+import { deadlineText, groupProgress } from "../lib/progress";
 
-export const projectProgress = (p: Project) => (p.total_items ? Math.round((p.done_items / p.total_items) * 100) : 0);
+/** Scadenza del progetto con quanto manca («tra 5 giorni», in rosso se è passata e il progetto non è completato). */
+export function ProjectDeadline({ p, className }: { p: Pick<Project, "end_date" | "status">; className?: string }) {
+  if (!p.end_date) return <span className={cx("text-muted", className)}>Nessuna scadenza</span>;
+  const closed = p.status === "done";
+  const d = deadlineText(p.end_date);
+  return (
+    <span className={className}>
+      {fmtDate(p.end_date)}
+      {!closed && (
+        <span className={cx("ml-1.5 text-body-sm", d.late ? "font-medium text-danger" : d.soon ? "font-medium text-warning-text" : "text-muted")}>
+          {d.text}
+        </span>
+      )}
+    </span>
+  );
+}
 
 export function Projects() {
   const L = useLookups();
   const q = useProjects();
+  const all = useItems("all").data ?? [];
   const [open, setOpen] = useState(false);
   const projects = q.data ?? [];
   return (
@@ -40,14 +57,15 @@ export function Projects() {
                   <th className="th">Cliente</th>
                   <th className="th">Responsabile</th>
                   <th className="th">Stato</th>
-                  <th className="th">Date</th>
-                  <th className="th text-right">Aperti</th>
-                  <th className="th w-44">Avanzamento</th>
+                  <th className="th">Scadenza</th>
+                  <th className="th text-right">Lavori aperti</th>
+                  <th className="th w-48">Avanzamento (attività)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {projects.map((p) => {
-                  const pct = projectProgress(p);
+                  const prog = groupProgress(all.filter((i) => i.project_id === p.id));
+                  const pct = prog.pct;
                   return (
                     <tr key={p.id} className="hover:bg-bg">
                       <td className="td max-w-[360px]">
@@ -64,18 +82,19 @@ export function Projects() {
                         <ProjectStatusBadge s={p.status} />
                       </td>
                       <td className="td text-body-sm whitespace-nowrap">
-                        {p.start_date || p.end_date ? (
-                          `${fmtShort(p.start_date)} – ${fmtDate(p.end_date)}`
-                        ) : (
-                          <span className="text-muted">Date da definire</span>
-                        )}
+                        <ProjectDeadline p={p} />
                       </td>
                       <td className="td text-right tabular-nums">{p.open_items}</td>
                       <td className="td">
-                        {p.total_items ? (
-                          <div className="flex items-center gap-2">
-                            <Progress value={pct} tone={pct === 100 ? "bg-success" : "bg-primary"} />
-                            <span className="w-9 text-right text-body-sm tabular-nums">{pct}%</span>
+                        {prog.total ? (
+                          <div title={`${prog.done} attività completate su ${prog.total}`}>
+                            <div className="flex items-center gap-2">
+                              <Progress value={pct} tone={pct === 100 ? "bg-success" : "bg-primary"} />
+                              <span className="w-9 text-right text-body-sm tabular-nums">{pct}%</span>
+                            </div>
+                            <div className="text-label-sm text-muted">
+                              {prog.done}/{prog.total} attività
+                            </div>
                           </div>
                         ) : (
                           <span className="text-body-sm text-muted">Non iniziato</span>
@@ -187,7 +206,7 @@ export function ProjectForm({ project, onClose }: { project?: Project; onClose: 
         <Field label="Inizio">
           <input type="date" className="input" value={f.start_date} onChange={(e) => set("start_date", e.target.value)} />
         </Field>
-        <Field label="Fine prevista">
+        <Field label="Scadenza">
           <input type="date" className="input" value={f.end_date} min={f.start_date || undefined} onChange={(e) => set("end_date", e.target.value)} />
         </Field>
         <div className="col-span-2">

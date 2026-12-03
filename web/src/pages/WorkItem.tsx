@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from "react-router";
 import { RepeatMark } from "../components/WorkRefs";
 import { CheckCircle2, ExternalLink, Pencil, Play, Plus, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
-import { Avatar, Button, Card, CategoryBadge, Empty, ErrorBox, Loading, PriorityBadge, StatusBadge, cx } from "../components/ui";
+import { Avatar, Button, Card, CategoryBadge, Empty, ErrorBox, Loading, PriorityBadge, Progress, StatusBadge, cx } from "../components/ui";
+import { deadlineText, itemProgress, progressText } from "../lib/progress";
 import { ActivityText } from "./Dashboard";
 import { Markdown, MarkdownHint } from "../components/Markdown";
 import { toast, undoable } from "../components/toast";
@@ -141,6 +142,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
             <RepeatMark item={item} className="ml-2 align-middle [&_svg]:size-5" />
           </h1>
           <RecurrenceInfo item={item} closed={closed} />
+          <ItemProgressLine item={item} closed={closed} />
           <ErrorBox error={patch.error} />
 
           <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-4 border-t border-line pt-4 sm:grid-cols-2 min-[1700px]:grid-cols-4">
@@ -737,5 +739,29 @@ function TimeList({ item }: { item: WorkItemDetail }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Avanzamento sulle attività e quanto manca alla scadenza, sotto il titolo. */
+function ItemProgressLine({ item, closed }: { item: WorkItemDetail; closed: boolean }) {
+  const pr = itemProgress(item);
+  const due = item.due_date && !closed ? deadlineText(item.due_date) : null;
+  if (!item.tasks_total && !due) return null;
+  return (
+    <div className="mt-2 flex max-w-xl flex-wrap items-center gap-x-3 gap-y-1 text-body-sm">
+      {item.tasks_total > 0 && (
+        <>
+          <Progress value={pr.pct} tone={pr.pct === 100 ? "bg-success" : "bg-primary"} className="w-40" />
+          <span className="tabular-nums">
+            <span className="font-medium">{pr.pct}%</span> <span className="text-muted">· {progressText(pr, item)} completate</span>
+          </span>
+        </>
+      )}
+      {due && (
+        <span className={cx(due.late ? "font-medium text-danger" : due.soon ? "font-medium text-warning-text" : "text-muted")}>
+          {/^scad/.test(due.text) ? due.text[0].toUpperCase() + due.text.slice(1) : `Scade ${due.text}`}
+        </span>
+      )}
+    </div>
   );
 }
