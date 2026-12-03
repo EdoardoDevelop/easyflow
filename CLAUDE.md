@@ -56,7 +56,7 @@ Panoramica per l'utente in `README.md`; stato attuale e prossimi passi in `HANDO
 - **Permessi**: ruoli `admin`, `planner`, `member`. Le chiavi API e i token OAuth agiscono come l'utente ma non possono
   gestire altre chiavi (`/tokens` è solo per sessioni di login). Le chiavi «schermo» (`api_tokens.display = 1`) sono di sola
   lettura: `CurrentUser` rifiuta ogni metodo diverso da GET, quindi una API nuova è protetta senza fare nulla.
-- **MCP** (`mcp.rs`): gli strumenti chiamano l'API interna con l'header dell'utente, quindi rispettano gli stessi
+- **MCP** (`mcp.rs`, strumenti di riepilogo e prompt in `mcp/extra.rs`): gli strumenti chiamano l'API interna con l'header dell'utente, quindi rispettano gli stessi
   permessi. Nomi di strumenti e campi in italiano (`crea_lavoro`, `scadenza`, `ora_scadenza`…); quando si aggiunge un
   campo ai lavori va aggiunto anche a `ITEM_MAP`, allo schema e a `item_summary`.
 - **Un lavoro** ha un responsabile (`owner_id`) più collaboratori (tabella `collaborators`); per «lavori di una persona»

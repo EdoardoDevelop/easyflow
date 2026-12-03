@@ -622,3 +622,128 @@ async fn impostazioni_e_ricarica_del_singolo_schermo() {
     // Un utente normale non riceve impostazioni di schermo.
     assert_eq!(a.sync(0).await["display_screen"], Value::Null);
 }
+
+// ------------------------------------------------------------------ Claude (MCP)
+
+impl App {
+    /// Chiama uno strumento MCP come farebbe Claude e restituisce il risultato (il testo JSON già letto).
+    async fn tool(&self, name: &str, args: Value) -> Result<Value, String> {
+        let msg = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+        let (st, v) = call(&self.router, "POST", "/mcp", Some(&self.admin), Some(msg)).await;
+        assert_eq!(st, StatusCode::OK, "{name}: {v}");
+        let text = v["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string();
+        if v["result"]["isError"] == json!(true) {
+            return Err(text);
+        }
+        Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
+    }
+}
+
+#[tokio::test]
+async fn strumenti_di_claude_per_clienti_ore_e_progetti() {
+    let a = app().await;
+    let talenti = a.ok("POST", "/api/customers", Some(json!({ "name": "Talenti Srl" }))).await["id"].as_i64().unwrap();
+    a.ok("POST", "/api/customers", Some(json!({ "name": "Studio Rossi" }))).await;
+
+    // Elenco tools e prompt.
+    let (_, list) = call(&a.router, "POST", "/mcp", Some(&a.admin), Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))).await;
+    let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+    for n in ["panoramica", "agenda", "riepilogo_cliente", "ore_per_cliente", "carico_team", "crea_lavori", "aggiorna_lavori", "modifica_ore"] {
+        assert!(names.contains(&n), "manca {n}");
+    }
+    let (_, pl) = call(&a.router, "POST", "/mcp", Some(&a.admin), Some(json!({ "jsonrpc": "2.0", "id": 2, "method": "prompts/list" }))).await;
+    assert!(pl["result"]["prompts"].as_array().unwrap().len() >= 5);
+    let get = json!({ "jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": { "name": "rapporto_cliente", "arguments": { "cliente": "Talenti" } } });
+    let (_, pg) = call(&a.router, "POST", "/mcp", Some(&a.admin), Some(get)).await;
+    assert!(pg["result"]["messages"][0]["content"]["text"].as_str().unwrap().contains("Talenti"));
+    let bad = json!({ "jsonrpc": "2.0", "id": 4, "method": "prompts/get", "params": { "name": "rapporto_cliente" } });
+    let (_, pe) = call(&a.router, "POST", "/mcp", Some(&a.admin), Some(bad)).await;
+    assert!(pe["error"].is_object(), "argomento obbligatorio mancante");
+
+    // Più lavori in una volta, con «Cliente: testo» e cliente per nome; gli errori riga per riga.
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let r = a
+        .tool(
+            "crea_lavori",
+            json!({ "lavori": [
+                { "titolo": "talenti: cambio telefono interno 200", "scadenza": today },
+                { "titolo": "Backup NAS", "cliente": "rossi", "responsabile": "Admin" },
+                { "titolo": "Data sbagliata", "scadenza": "2026-02-30" },
+            ] }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r["creati"], 2, "{r}");
+    assert_eq!(r["lavori"][0]["titolo"], "Cambio telefono interno 200");
+    assert_eq!(r["lavori"][0]["cliente"], "Talenti Srl");
+    assert_eq!(r["lavori"][1]["cliente"], "Studio Rossi");
+    assert_eq!(r["lavori"][1]["responsabile"], "Admin Prova");
+    assert_eq!(r["errori"][0]["riga"], 3);
+    let id1: i64 = r["lavori"][0]["codice"].as_str().unwrap()[3..].parse().unwrap();
+    let id2: i64 = r["lavori"][1]["codice"].as_str().unwrap()[3..].parse().unwrap();
+
+    // Cliente ambiguo o inesistente: errore chiaro.
+    assert!(a.tool("crea_lavoro", json!({ "titolo": "x", "cliente": "Nessuno" })).await.unwrap_err().contains("Nessun cliente"));
+
+    // Panoramica e ricerca delle piccole cose senza progetto.
+    let p = a.tool("panoramica", json!({})).await.unwrap();
+    assert_eq!(p["scadono_oggi"]["totale"], 1, "{p}");
+    assert_eq!(p["senza_responsabile"]["totale"], 1);
+    let s = a.tool("cerca_lavori", json!({ "cliente": "Talenti", "senza_progetto": true })).await.unwrap();
+    assert_eq!(s["trovati"], 1);
+    assert_eq!(a.tool("cerca_lavori", json!({ "fermi_da_giorni": 3 })).await.unwrap()["trovati"], 0);
+
+    // Ore, riepilogo del cliente, ore per cliente e correzione.
+    a.tool("registra_ore", json!({ "lavoro_id": id1, "ore": 1.5, "nota": "Sostituito apparecchio" })).await.unwrap();
+    a.tool("registra_ore", json!({ "lavoro_id": id2, "ore": 2 })).await.unwrap();
+    let c = a.tool("riepilogo_cliente", json!({ "cliente": "talenti" })).await.unwrap();
+    assert_eq!(c["cliente"]["id"], talenti);
+    assert_eq!(c["ore"]["totale"], 1.5);
+    assert_eq!(c["aperti"]["totale"], 1);
+    let entry = c["ore"]["dettaglio"][0]["id"].as_i64().unwrap();
+    let o = a.tool("ore_per_cliente", json!({})).await.unwrap();
+    assert_eq!(o["totale_ore"], 3.5);
+    assert_eq!(o["clienti"][0]["cliente"], "Studio Rossi");
+    a.tool("modifica_ore", json!({ "id": entry, "ore": 0.5 })).await.unwrap();
+    assert_eq!(a.tool("riepilogo_cliente", json!({ "cliente_id": talenti })).await.unwrap()["ore"]["totale"], 0.5);
+    a.tool("modifica_ore", json!({ "id": entry, "elimina": true })).await.unwrap();
+    assert_eq!(a.tool("ore_per_cliente", json!({})).await.unwrap()["totale_ore"], 2.0);
+
+    // Più lavori aggiornati insieme: chiusi, e il riepilogo li conta come completati.
+    let u = a.tool("aggiorna_lavori", json!({ "ids": [id1, id2, 9999], "stato": "done" })).await.unwrap();
+    assert_eq!(u["aggiornati"], 2);
+    assert_eq!(u["errori"][0]["lavoro"], "TF-9999");
+    assert_eq!(a.tool("riepilogo_cliente", json!({ "cliente": "Talenti" })).await.unwrap()["completati_nel_periodo"]["totale"], 1);
+
+    // Progetto con traguardo, lavoro e attività in dipendenza; dettaglio con avanzamento.
+    let pr = a.tool("crea_progetto", json!({ "nome": "Nuovo server", "cliente": "Talenti", "fine": today })).await.unwrap();
+    let pid = pr["progetto_creato"]["id"].as_i64().unwrap();
+    assert_eq!(pr["progetto_creato"]["cliente"], "Talenti Srl");
+    a.tool("aggiungi_traguardo", json!({ "progetto_id": pid, "titolo": "Consegna", "data": today })).await.unwrap();
+    let w = a.tool("crea_lavoro", json!({ "titolo": "Installazione", "progetto_id": pid })).await.unwrap();
+    let wid = w["creato"]["id"].as_i64().unwrap();
+    let t1 = a.tool("aggiungi_attivita", json!({ "lavoro_id": wid, "titolo": "Montaggio", "inizio": today, "durata_giorni": 2 })).await.unwrap();
+    let t1 = t1["attivita_creata"]["id"].as_i64().unwrap();
+    let t2 = a.tool("aggiungi_attivita", json!({ "lavoro_id": wid, "titolo": "Configurazione", "dopo_attivita_id": t1 })).await.unwrap();
+    let t2 = t2["attivita_creata"]["id"].as_i64().unwrap();
+    a.tool("aggiorna_attivita", json!({ "id": t1, "fatta": true })).await.unwrap();
+    let d = a.tool("dettaglio_progetto", json!({ "id": pid })).await.unwrap();
+    assert_eq!(d["avanzamento_percento"], 50, "{d}");
+    assert_eq!(d["traguardi"][0]["titolo"], "Consegna");
+    assert_eq!(d["scadenza"], "oggi");
+    a.tool("aggiorna_attivita", json!({ "id": t2, "elimina": true })).await.unwrap();
+    assert_eq!(a.tool("dettaglio_progetto", json!({ "id": pid })).await.unwrap()["avanzamento_percento"], 100);
+    let up = a.tool("aggiorna_progetto", json!({ "id": pid, "stato": "active" })).await.unwrap();
+    assert_eq!(up["progetto"]["stato"], "Attivo");
+
+    // Agenda e carico del team.
+    let ag = a.tool("agenda", json!({})).await.unwrap();
+    assert!(!ag["attivita_del_gantt_in_corso"].as_array().unwrap().is_empty() || ag["giorni"].is_array());
+    let load = a.tool("carico_team", json!({})).await.unwrap();
+    assert_eq!(load["persone"][0]["persona"], "Admin Prova");
+    assert!(a.tool("agenda", json!({ "dal": "2026-05-10", "al": "2026-05-01" })).await.is_err());
+
+    // Anagrafica del cliente.
+    let cu = a.tool("aggiorna_cliente", json!({ "cliente": "Talenti", "referente": "Mario" })).await.unwrap();
+    assert_eq!(cu["cliente"]["referente"], "Mario");
+}

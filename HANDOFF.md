@@ -1,14 +1,14 @@
 # TeamFlow: passaggio di consegne
 
-Aggiornato al 3 dicembre 2026, versione **0.4.8**, rilasciata sulla VPS il 3 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 3 dicembre 2026, versione **0.4.9**, rilasciata sulla VPS il 3 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
 | Cosa | Stato |
 |---|---|
 | Codice | GitHub privato `EdoardoDevelop/teamflow`, branch `main` (primo commit = 0.4.1) |
-| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.4.8 attiva (backup prima di ogni rilascio in `~/teamflow/backup`) |
-| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.8_x64-setup.exe` (lo installa Edoardo) |
+| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.4.9 attiva (backup prima di ogni rilascio in `~/teamflow/backup`) |
+| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.9_x64-setup.exe` (lo installa Edoardo) |
 | PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
 
 ## Cosa c'è già
@@ -21,9 +21,10 @@ Aggiornato al 3 dicembre 2026, versione **0.4.8**, rilasciata sulla VPS il 3 dic
   / Semestre / Anno; per portafoglio, per persona, Gantt dettagliato), Team e carico, Timesheet, Archivio, Impostazioni.
 - **Sincronizzazione e offline**: copia locale in IndexedDB, coda delle modifiche con id di idempotenza, download
   incrementale da `change_log`. Le modifiche rifiutate dal server compaiono nelle impostazioni.
-- **Claude (MCP)** su `/mcp`: 12 strumenti in italiano (`riferimenti`, `cerca_lavori`, `dettaglio_lavoro`,
-  `crea_lavoro`, `aggiorna_lavoro`, `aggiungi_commento`, `aggiungi_attivita`, `aggiorna_attivita`, `registra_ore`,
-  `ore_registrate`, `attivita_recenti`, `crea_cliente`).
+- **Claude (MCP)** su `/mcp`: 26 strumenti in italiano e 6 prompt pronti (elenco nel README). Dalla 0.4.9
+  riepiloghi (`panoramica`, `agenda`, `carico_team`, `riepilogo_cliente`, `ore_per_cliente`, `dettaglio_progetto`),
+  modifiche a più lavori (`crea_lavori`, `aggiorna_lavori`), progetti e traguardi, correzione delle ore, clienti e
+  persone indicati per nome e «Cliente: testo» nel titolo. Gli strumenti nuovi sono in `server/src/mcp/extra.rs`.
   - Claude Code: chiave personale creata in Impostazioni → Collegamento a Claude (verificato con la CLI vera).
   - claude.ai / app Claude su telefono: connettore personalizzato con login OAuth 2.1 (registrazione dinamica, PKCE,
     token da 1 ora con rinnovo a rotazione). Flusso completo provato in locale; metadati e 401 verificati sulla VPS.

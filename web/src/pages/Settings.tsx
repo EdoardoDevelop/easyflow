@@ -460,9 +460,26 @@ function ClaudeCard() {
   return (
     <Card title="Collegamento a Claude" bodyClass="p-4 space-y-4">
       <p className="text-body-md">
-        Collega Claude (Claude Code o l'app Claude) a TeamFlow: potrà cercare e leggere i lavori, crearli e aggiornarli, commentare,
-        aggiungere attività e registrare ore <strong>a nome tuo</strong>, con i tuoi stessi permessi.
+        Collega Claude (Claude Code o l'app Claude) a TeamFlow: potrà leggere e riassumere lavori, clienti, progetti e ore, crearli e
+        aggiornarli, commentare, gestire attività e traguardi e registrare ore <strong>a nome tuo</strong>, con i tuoi stessi permessi.
       </p>
+      <details className="rounded-md border border-line p-3 text-body-sm">
+        <summary className="cursor-pointer font-medium">Cosa puoi chiedere</summary>
+        <ul className="mt-2 list-disc space-y-0.5 pl-5 text-muted">
+          <li>«Cosa devo fare oggi?» · «Com'è messo il team questa settimana?» · «Cosa è fermo da più di due settimane?»</li>
+          <li>«Agenda della settimana di Marco» · «Chi è più carico?»</li>
+          <li>«Talenti: cambio telefono interno 200, entro venerdì, a Luca»</li>
+          <li>«Trasforma questa email in lavori» (incolla il testo) · «Chiudi TF-12, TF-15 e TF-18»</li>
+          <li>«Rapporto di novembre per Talenti da mandare al cliente» · «Ore per cliente del mese scorso»</li>
+          <li>«Registra 1,5 ore su TF-40: sostituito switch» · «Correggi le ore di ieri su TF-40: erano 2»</li>
+          <li>«Crea il progetto Nuovo server per Talenti con consegna il 20 gennaio» · «A che punto è il progetto?»</li>
+        </ul>
+        <p className="mt-2 text-muted">
+          Ci sono anche richieste pronte (rapporto per un cliente, riepilogo della settimana, pianifica la giornata, da email a lavori,
+          chiusura della giornata, controllo delle scadenze): in Claude Code si richiamano con <span className="font-mono">/</span>, su
+          claude.ai dal menu «+» del connettore.
+        </p>
+      </details>
       <div>
         <span className="label">Indirizzo MCP</span>
         <CopyBox text={mcpUrl} />

@@ -19,6 +19,8 @@ use chrono::Local;
 use serde_json::{json, Map, Value};
 use tower::ServiceExt;
 
+mod extra;
+
 /// Le API interne (lo stesso router montato sotto `/api`).
 #[derive(Clone)]
 pub struct Api(pub Router);
@@ -115,7 +117,11 @@ async fn handle(ctx: &Ctx, me: &Value, m: Value) -> Option<Value> {
         "tools/list" => json!({ "tools": tools() }),
         "tools/call" => call_tool(ctx, &params).await,
         "resources/list" => json!({ "resources": [] }),
-        "prompts/list" => json!({ "prompts": [] }),
+        "prompts/list" => json!({ "prompts": extra::prompts() }),
+        "prompts/get" => match extra::prompt_get(&params) {
+            Ok(v) => v,
+            Err(e) => return Some(rpc_error(id, -32602, &e)),
+        },
         _ => return Some(rpc_error(id, -32601, &format!("Metodo non supportato: {method}"))),
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
@@ -127,13 +133,18 @@ fn initialize(params: &Value, me: &Value) -> Value {
     let name = me["name"].as_str().unwrap_or("utente");
     json!({
         "protocolVersion": version,
-        "capabilities": { "tools": { "listChanged": false } },
+        "capabilities": { "tools": { "listChanged": false }, "prompts": { "listChanged": false } },
         "serverInfo": { "name": "teamflow", "title": "TeamFlow", "version": env!("CARGO_PKG_VERSION") },
         "instructions": format!(
             "TeamFlow è il gestionale dei lavori del team: lavori (codice TF-<id>) con stato, priorità, \
              categoria, responsabile, cliente, progetto, scadenze, attività, commenti e ore registrate. \
              Sei collegato come {name} (id {}): le modifiche risultano fatte da questa persona. \
-             Un lavoro ha un responsabile e può avere più collaboratori.              Un lavoro può essere ricorrente (campo `ricorrenza`): completandolo TeamFlow crea da solo il successivo, quindi non crearlo a mano. Prima di creare o assegnare usa `riferimenti` per trovare gli id di persone, clienti, progetti e categorie. \
+             Un lavoro ha un responsabile e può avere più collaboratori. \
+             Un lavoro può essere ricorrente (campo `ricorrenza`): completandolo TeamFlow crea da solo il successivo, quindi non crearlo a mano. \
+             Clienti e persone si possono indicare per nome (`cliente`, `responsabile`, `persona`) oltre che per id; per progetti e categorie usa `riferimenti`. \
+             Le piccole cose per un cliente si scrivono come «Cliente: testo» (es. «Talenti: cambio telefono interno 200»): il cliente viene riconosciuto. \
+             Per domande generali parti da `panoramica` (oggi, scaduti, fermi), `agenda`, `carico_team`, `riepilogo_cliente` e `ore_per_cliente`. \
+             Per creare o modificare molti lavori usa `crea_lavori` e `aggiorna_lavori`; prima di modifiche a più lavori o di eliminazioni riassumi cosa farai e chiedi conferma. \
              Rispondi in italiano e cita i lavori come TF-<id>. Le date sono nel formato AAAA-MM-GG.",
             me["id"]
         ),
@@ -360,7 +371,9 @@ fn tools() -> Value {
         "stato": { "type": "string", "enum": status, "description": status_doc },
         "priorita": { "type": "string", "enum": prio, "description": prio_doc },
         "responsabile_id": nid("Id della persona responsabile"),
+        "responsabile": { "type": "string", "description": "Nome della persona responsabile, in alternativa a responsabile_id" },
         "cliente_id": nid("Id del cliente"),
+        "cliente": { "type": "string", "description": "Nome del cliente (anche parziale), in alternativa a cliente_id" },
         "progetto_id": nid("Id del progetto"),
         "inizio": { "type": ["string", "null"], "description": "Data di inizio (AAAA-MM-GG)" },
         "scadenza": { "type": ["string", "null"], "description": "Scadenza (AAAA-MM-GG)" },
@@ -393,7 +406,7 @@ fn tools() -> Value {
     update_fields["id"] = id("Id del lavoro");
     let mut create_fields = item_fields.clone();
     create_fields["stato"]["description"] = json!(format!("Predefinito inbox. {status_doc}"));
-    json!([
+    let mut list = json!([
         {
             "name": "riferimenti",
             "title": "Persone, clienti, progetti e categorie",
@@ -415,7 +428,11 @@ fn tools() -> Value {
                 "persona_id": id("Solo i lavori in cui questa persona è coinvolta: responsabile o collaboratore"),
                 "responsabile_id": id("Solo i lavori di cui questa persona è responsabile"),
                 "cliente_id": id("Solo i lavori di questo cliente"),
+                "cliente": { "type": "string", "description": "Nome del cliente, in alternativa a cliente_id" },
                 "progetto_id": id("Solo i lavori di questo progetto"),
+                "senza_progetto": { "type": "boolean", "description": "Solo i lavori non collegati a un progetto (le piccole cose per cliente)" },
+                "senza_responsabile": { "type": "boolean", "description": "Solo i lavori senza responsabile" },
+                "fermi_da_giorni": { "type": "integer", "description": "Solo i lavori non modificati da almeno questi giorni" },
                 "categoria": { "type": "string", "description": "Chiave o nome della categoria" },
                 "scadenza_entro": date("Solo i lavori con scadenza entro questa data"),
                 "in_ritardo": { "type": "boolean", "description": "Solo i lavori aperti con scadenza passata" },
@@ -433,7 +450,7 @@ fn tools() -> Value {
         {
             "name": "crea_lavoro",
             "title": "Crea un lavoro",
-            "description": "Crea un nuovo lavoro. Solo il titolo è obbligatorio; se c'è il progetto, il cliente viene preso dal progetto.",
+            "description": "Crea un nuovo lavoro. Solo il titolo è obbligatorio; se c'è il progetto, il cliente viene preso dal progetto. Con un titolo «Cliente: testo» e nessun cliente indicato, il cliente viene riconosciuto dal nome (es. «Talenti: cambio telefono interno 200»).",
             "inputSchema": { "type": "object", "properties": create_fields, "required": ["titolo"] },
             "annotations": rw,
         },
@@ -463,14 +480,16 @@ fn tools() -> Value {
                 "titolo": { "type": "string" },
                 "assegnata_a": id("Id della persona"),
                 "inizio": date("Data di inizio"),
-                "durata_giorni": { "type": "integer" }
+                "durata_giorni": { "type": "integer" },
+                "dopo_attivita_id": id("Dipendenza: inizia dopo la fine di questa attività (stesso lavoro o stesso progetto)"),
+                "traguardo": { "type": "boolean", "description": "È un traguardo (un punto, non una durata)" }
             }, "required": ["lavoro_id", "titolo"] },
             "annotations": rw,
         },
         {
             "name": "aggiorna_attivita",
             "title": "Aggiorna un'attività",
-            "description": "Spunta un'attività come fatta (o la riapre) e ne modifica titolo, persona, date o avanzamento.",
+            "description": "Spunta un'attività come fatta (o la riapre), ne modifica titolo, persona, date, avanzamento o dipendenza, oppure la elimina (elimina=true). Spostandone la fine si spostano anche le attività che dipendono da lei.",
             "inputSchema": { "type": "object", "properties": {
                 "id": id("Id dell'attività (vedi dettaglio_lavoro)"),
                 "fatta": { "type": "boolean" },
@@ -478,9 +497,11 @@ fn tools() -> Value {
                 "assegnata_a": nid("Id della persona"),
                 "inizio": { "type": ["string", "null"], "description": "Data di inizio (AAAA-MM-GG)" },
                 "durata_giorni": { "type": ["integer", "null"] },
-                "avanzamento": { "type": "integer", "description": "Percentuale 0-100" }
+                "avanzamento": { "type": "integer", "description": "Percentuale 0-100" },
+                "dopo_attivita_id": nid("Dipendenza: inizia dopo la fine di questa attività"),
+                "elimina": { "type": "boolean", "description": "Elimina l'attività" }
             }, "required": ["id"] },
-            "annotations": rw,
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false },
         },
         {
             "name": "registra_ore",
@@ -503,8 +524,9 @@ fn tools() -> Value {
                 "dal": date("Dal giorno"),
                 "al": date("Al giorno"),
                 "persona_id": id("Solo questa persona"),
+                "persona": { "type": "string", "description": "Nome della persona, in alternativa a persona_id" },
                 "lavoro_id": id("Solo questo lavoro"),
-                "dettaglio": { "type": "boolean", "description": "Includi le singole registrazioni (predefinito sì fino a 200)" }
+                "dettaglio": { "type": "boolean", "description": "Includi le singole registrazioni con il loro id (predefinito sì fino a 200)" }
             } },
             "annotations": ro,
         },
@@ -532,7 +554,11 @@ fn tools() -> Value {
             }, "required": ["nome"] },
             "annotations": rw,
         }
-    ])
+    ]);
+    if let Some(v) = list.as_array_mut() {
+        v.extend(extra::tools());
+    }
+    list
 }
 
 async fn call_tool(ctx: &Ctx, params: &Value) -> Value {
@@ -603,9 +629,32 @@ fn collab_arg(a: &Args) -> Result<Option<Value>, String> {
     }
 }
 
-async fn item_body(ctx: &Ctx, a: &Args) -> Result<(Map<String, Value>, Refs), String> {
+async fn item_body(ctx: &Ctx, a: &Args, create: bool) -> Result<(Map<String, Value>, Refs), String> {
     let refs = Refs::load(ctx).await?;
+    let body = item_fields(a, &refs, create)?;
+    Ok((body, refs))
+}
+
+/// Campi di un lavoro per le API: nomi in inglese, cliente e responsabile anche per nome, ora separata dalla
+/// data, categoria per nome, ricorrenza. Alla creazione, «Cliente: testo» nel titolo indica il cliente.
+fn item_fields(a: &Args, refs: &Refs, create: bool) -> Result<Map<String, Value>, String> {
     let mut body = rename(a, ITEM_MAP);
+    if !a.contains_key("cliente_id") {
+        if let Some(n) = arg_str(a, "cliente") {
+            body.insert("customer_id".into(), json!(extra::customer_id_by_name(refs, n)?));
+        }
+    }
+    if !a.contains_key("responsabile_id") {
+        if let Some(n) = arg_str(a, "responsabile") {
+            body.insert("owner_id".into(), json!(extra::user_id_by_name(refs, n)?));
+        }
+    }
+    if create && !body.contains_key("customer_id") && body.get("project_id").is_none_or(Value::is_null) {
+        if let Some((cid, title)) = body.get("title").and_then(Value::as_str).and_then(|t| extra::customer_prefix(refs, t)) {
+            body.insert("customer_id".into(), json!(cid));
+            body.insert("title".into(), json!(title));
+        }
+    }
     // "AAAA-MM-GG HH:MM" (o con la T) nella data: si separa l'ora, se non è già indicata a parte.
     for (date, time) in [("start_date", "start_time"), ("due_date", "due_time")] {
         let split = body.get(date).and_then(Value::as_str).and_then(|d| {
@@ -623,10 +672,13 @@ async fn item_body(ctx: &Ctx, a: &Args) -> Result<(Map<String, Value>, Refs), St
     if let Some(rv) = a.get("ricorrenza") {
         body.insert("recurrence".into(), recurrence_arg(rv)?);
     }
-    Ok((body, refs))
+    Ok(body)
 }
 
 async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
+    if let Some(r) = extra::run(ctx, name, a).await {
+        return r;
+    }
     match name {
         "riferimenti" => {
             let all = a.get("includi_archiviati").and_then(Value::as_bool).unwrap_or(false);
@@ -667,6 +719,13 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                 _ => "active",
             };
             let r = Refs::load(ctx).await?;
+            let customer = match (arg_i64(a, "cliente_id"), arg_str(a, "cliente")) {
+                (None, Some(n)) => Some(extra::customer_id_by_name(&r, n)?),
+                (c, _) => c,
+            };
+            let flag = |k: &str| a.get(k).and_then(Value::as_bool).unwrap_or(false);
+            let stale = arg_i64(a, "fermi_da_giorni");
+            let today_day = chrono::NaiveDate::parse_from_str(&today(), "%Y-%m-%d").unwrap_or_default();
             let items = ctx.get(&format!("/work-items?scope={scope}")).await?;
             let category = arg_str(a, "categoria").map(|c| r.category_key(c)).transpose()?;
             let text = arg_str(a, "testo").map(|t| t.trim().to_lowercase());
@@ -691,8 +750,16 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                             w["owner_id"].as_i64() == Some(p)
                                 || w["collaborators"].as_array().is_some_and(|c| c.iter().any(|u| u.as_i64() == Some(p)))
                         })
-                        && eq(w, "customer_id", "cliente_id")
+                        && customer.is_none_or(|c| w["customer_id"].as_i64() == Some(c))
                         && eq(w, "project_id", "progetto_id")
+                        && (!flag("senza_progetto") || w["project_id"].is_null())
+                        && (!flag("senza_responsabile") || w["owner_id"].is_null())
+                        && stale.is_none_or(|n| {
+                            w["updated_at"]
+                                .as_str()
+                                .and_then(|s| chrono::NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok())
+                                .is_some_and(|d| (today_day - d).num_days() >= n)
+                        })
                         && category.as_ref().is_none_or(|c| w["category"].as_str() == Some(c))
                         && arg_str(a, "scadenza_entro")
                             .is_none_or(|d| w["due_date"].as_str().is_some_and(|due| due <= d))
@@ -749,7 +816,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                 return Err("Manca il titolo".into());
             }
             let collab = collab_arg(a)?;
-            let (body, r) = item_body(ctx, a).await?;
+            let (body, r) = item_body(ctx, a, true).await?;
             let mut w = ctx.call(Method::POST, "/work-items", Some(Value::Object(body))).await?;
             if let Some(c) = collab {
                 let id = w["id"].as_i64().unwrap_or_default();
@@ -762,7 +829,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
         "aggiorna_lavoro" => {
             let id = need_i64(a, "id")?;
             let collab = collab_arg(a)?;
-            let (body, r) = item_body(ctx, a).await?;
+            let (body, r) = item_body(ctx, a, false).await?;
             if body.is_empty() && collab.is_none() {
                 return Err("Indica almeno un campo da modificare".into());
             }
@@ -796,7 +863,14 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
             arg_str(a, "titolo").ok_or("Manca il titolo dell'attività")?;
             let body = rename(
                 a,
-                &[("titolo", "title"), ("assegnata_a", "assignee_id"), ("inizio", "start_date"), ("durata_giorni", "duration_days")],
+                &[
+                    ("titolo", "title"),
+                    ("assegnata_a", "assignee_id"),
+                    ("inizio", "start_date"),
+                    ("durata_giorni", "duration_days"),
+                    ("dopo_attivita_id", "predecessor_id"),
+                    ("traguardo", "is_milestone"),
+                ],
             );
             let t = ctx.call(Method::POST, &format!("/work-items/{id}/tasks"), Some(Value::Object(body))).await?;
             Ok(json!({ "attivita_creata": { "id": t["id"], "titolo": t["title"], "lavoro": format!("TF-{id}") } }))
@@ -804,6 +878,10 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
 
         "aggiorna_attivita" => {
             let id = need_i64(a, "id")?;
+            if a.get("elimina").and_then(Value::as_bool).unwrap_or(false) {
+                ctx.call(Method::DELETE, &format!("/tasks/{id}"), None).await?;
+                return Ok(json!(format!("Attività {id} eliminata")));
+            }
             let body = rename(
                 a,
                 &[
@@ -813,6 +891,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                     ("inizio", "start_date"),
                     ("durata_giorni", "duration_days"),
                     ("avanzamento", "progress"),
+                    ("dopo_attivita_id", "predecessor_id"),
                 ],
             );
             if body.is_empty() {
@@ -842,6 +921,12 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
         }
 
         "ore_registrate" => {
+            let r = Refs::load(ctx).await?;
+            let mut a = a.clone();
+            if let (None, Some(n)) = (arg_i64(&a, "persona_id"), arg_str(&a, "persona").map(String::from)) {
+                a.insert("persona_id".into(), json!(extra::user_id_by_name(&r, &n)?));
+            }
+            let a = &a;
             let mut q = Vec::new();
             for (arg, key) in [("persona_id", "user_id"), ("lavoro_id", "work_item_id")] {
                 if let Some(v) = arg_i64(a, arg) {
@@ -856,7 +941,6 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                     q.push(format!("{key}={v}"));
                 }
             }
-            let r = Refs::load(ctx).await?;
             let list = ctx.get(&format!("/time-entries?{}", q.join("&"))).await?;
             let entries = list.as_array().cloned().unwrap_or_default();
             let titles: BTreeMap<i64, String> = if entries.is_empty() {
@@ -896,7 +980,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                 out["dettaglio"] = json!(entries
                     .iter()
                     .map(|e| json!({
-                        "data": e["date"], "persona": r.user(&e["user_id"]),
+                        "id": e["id"], "data": e["date"], "persona": r.user(&e["user_id"]),
                         "lavoro": format!("TF-{}", e["work_item_id"]), "ore": e["hours"], "nota": e["note"],
                     }))
                     .collect::<Vec<_>>());

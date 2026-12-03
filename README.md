@@ -149,8 +149,25 @@ data): senza ora il lavoro vale per tutta la giornata, con l'ora risulta scaduto
 Un lavoro può essere ricorrente (`ricorrenza`: `frequenza` giornaliera/feriali/settimanale/mensile/annuale, `ogni`,
 `giorni`, `giorno_del_mese`, `fino_al`): chiudendolo, `aggiorna_lavoro` restituisce anche la `prossima_occorrenza`.
 
-Strumenti: `riferimenti`, `cerca_lavori`, `dettaglio_lavoro`, `crea_lavoro`, `aggiorna_lavoro`, `aggiungi_commento`,
-`aggiungi_attivita`, `aggiorna_attivita`, `registra_ore`, `ore_registrate`, `attivita_recenti`, `crea_cliente`.
+Strumenti (26):
+
+- **Riepiloghi**: `panoramica` (oggi, scaduti, in scadenza, in corso, bloccati, fermi, da smistare, senza
+  responsabile, ore di oggi; per il team o una persona), `agenda` (giorno per giorno, con le ore e le attività del
+  Gantt), `carico_team`, `riepilogo_cliente` (anagrafica, progetti, aperti, completati e ore con le note in un
+  periodo), `ore_per_cliente`, `dettaglio_progetto` (avanzamento, scadenza, ore, traguardi, attività in ritardo).
+- **Lavori**: `riferimenti`, `cerca_lavori` (anche per cliente, senza progetto, senza responsabile, fermi da N
+  giorni), `dettaglio_lavoro`, `crea_lavoro`, `crea_lavori` (fino a 50, errori riga per riga), `aggiorna_lavoro`,
+  `aggiorna_lavori` (stesse modifiche fino a 100 lavori), `aggiungi_commento`, `attivita_recenti`.
+- **Attività e progetti**: `aggiungi_attivita` / `aggiorna_attivita` (dipendenze, traguardi, eliminazione),
+  `crea_progetto`, `aggiorna_progetto`, `aggiungi_traguardo`, `aggiorna_traguardo`.
+- **Ore e clienti**: `registra_ore`, `ore_registrate`, `modifica_ore` (correzione o eliminazione), `crea_cliente`,
+  `aggiorna_cliente`.
+
+Clienti e persone si possono indicare per nome (`cliente`, `responsabile`, `persona`: maiuscole, accenti e «Srl» non
+contano, basta una parte del nome se è unica) e un titolo «Cliente: testo» indica il cliente come nell'app.
+
+Prompt pronti (in Claude Code con `/`, su claude.ai dal menu del connettore): `rapporto_cliente`,
+`riepilogo_settimana`, `pianifica_giornata`, `da_testo_a_lavori`, `chiusura_giornata`, `controllo_scadenze`.
 
 ## Schermo in ufficio
 
