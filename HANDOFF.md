@@ -8,7 +8,7 @@ Aggiornato al 3 dicembre 2026, versione **0.4.2**, rilasciata sulla VPS il 3 dic
 |---|---|
 | Codice | GitHub privato `EdoardoDevelop/teamflow`, branch `main` (primo commit = 0.4.1) |
 | Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.4.2 attiva (backup prima del rilascio in `~/teamflow/backup`) |
-| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.1_x64-setup.exe` (lo installa Edoardo) |
+| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.2_x64-setup.exe` (lo installa Edoardo) |
 | PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
 
 ## Cosa c'è già
