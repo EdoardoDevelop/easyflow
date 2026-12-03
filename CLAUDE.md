@@ -95,6 +95,11 @@ con il certificato Let's Encrypt già presente sull'host, in sola lettura).
 - **Non cancellare e non toccare nulla di ciò che c'è già sulla VPS** oltre ai container del progetto `teamflow` e alla
   cartella `~/teamflow`. Niente modifiche a nginx/aaPanel, firewall o altri servizi.
 - Docker richiede `sudo -n` (l'utente `ubuntu` non è nel gruppo docker).
+- **Fine riga LF**: sqlx confronta la firma delle migrazioni già applicate con i file; con fine riga CRLF il server
+  non parte («migration 1 was previously applied but has been modified»). Su Windows impacchettare con
+  `git -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o teamflow.tar.gz HEAD` (non con `tar` della
+  cartella di lavoro, che ha i CRLF) e controllare prima dell'avvio con `sha384sum server/migrations/*.sql`.
+- Prima dell'aggiornamento: backup del database in `~/teamflow/backup` (comando nel README).
 - Aggiornamento: impacchettare i sorgenti (senza `target`, `node_modules`, `web/dist`, `data`, `.git`,
   `desktop/src-tauri/gen`), copiarli in `/tmp` via `scp`, estrarli in `~/teamflow` e poi:
   `sudo -n env TEAMFLOW_DOMAIN=localvps.ddns.net TEAMFLOW_PORT=18443 docker compose -p teamflow -f deploy/docker-compose.porta.yml up -d --build`
