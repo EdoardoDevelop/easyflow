@@ -142,6 +142,8 @@ pub async fn pull(State(s): State<AppState>, u: CurrentUser, Query(q): Query<Syn
         "full": full,
         "server_time": api::now(),
         "me": api::load_user(db, u.id).await?,
+        // Collegato come schermo in ufficio (sola lettura).
+        "display": u.display,
         "users": users,
         "customers": customers,
         "categories": crate::categories::all(db).await?,

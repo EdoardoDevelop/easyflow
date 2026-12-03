@@ -40,6 +40,8 @@ interface Meta {
   /** id temporaneo → id reale assegnato dal server */
   id_map: Record<string, number>;
   rejected: Rejected[];
+  /** Collegato come schermo in ufficio (chiave di sola lettura). */
+  display?: boolean;
 }
 
 export type Phase = "loading" | "connect" | "unreachable" | "setup" | "login" | "ready";
@@ -59,6 +61,8 @@ export interface SyncStatus {
   /** La sessione non è più valida: serve un nuovo accesso (i dati in coda restano). */
   needsLogin: boolean;
   rejected: Rejected[];
+  /** Questo dispositivo è uno schermo in ufficio: mostra solo la pagina /schermo. */
+  display: boolean;
 }
 
 // ------------------------------------------------------------------ stato
@@ -80,6 +84,7 @@ let status: SyncStatus = {
   error: null,
   needsLogin: false,
   rejected: [],
+  display: false,
 };
 
 const statusListeners = new Set<() => void>();
@@ -94,7 +99,7 @@ function serverKey() {
 }
 
 function setStatus(patch: Partial<SyncStatus>) {
-  status = { ...status, ...patch, pending: outbox.length, rejected: meta.rejected };
+  status = { ...status, ...patch, pending: outbox.length, rejected: meta.rejected, display: !!meta.display };
   statusListeners.forEach((l) => l());
 }
 
@@ -394,6 +399,7 @@ async function pull() {
   mergeSync(base, data);
   forceFull = false;
   meta.user_id = data.me.id;
+  meta.display = !!data.display;
   const changed = JSON.stringify({ ...base, synced_at: null }) !== before;
   if (changed) rebuild();
   await persist();
@@ -408,6 +414,7 @@ let started = false;
 export async function initSession() {
   if (serverUrl() === null) return setStatus({ phase: "connect" });
   setStatus({ phase: "loading" });
+  const displayKey = takeDisplayKey();
 
   try {
     const [b, o, m] = await Promise.all([idbGet<Replica>("base"), idbGet<Op[]>("outbox"), idbGet<Meta>("meta")]);
@@ -422,6 +429,12 @@ export async function initSession() {
     console.warn("TeamFlow: archivio locale non disponibile", e);
   }
 
+  // Collegamento di uno schermo in ufficio («/schermo#k=…»): se la chiave è nuova, si riparte da zero.
+  if (displayKey && displayKey !== getToken()) {
+    await wipeLocal();
+    setToken(displayKey);
+  }
+
   startTimers();
   if (getToken() && base?.me) {
     rebuild();
@@ -430,6 +443,15 @@ export async function initSession() {
     return;
   }
   await checkServer();
+}
+
+/** Legge la chiave di uno schermo dall'indirizzo e la toglie subito (resta solo nell'archivio locale). */
+function takeDisplayKey(): string | null {
+  if (typeof location === "undefined") return null;
+  const m = location.hash.match(/(?:^#|&)k=(tfk_[A-Za-z0-9]+)/);
+  if (!m) return null;
+  history.replaceState(null, "", location.pathname + location.search);
+  return m[1];
 }
 
 /** Primo contatto col server: serve la configurazione iniziale o l'accesso? */

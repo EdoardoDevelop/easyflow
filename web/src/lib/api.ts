@@ -161,7 +161,7 @@ export class ApiError extends Error {
 
 /** Rotte che parlano sempre col server (accesso e account): non vanno mai in coda offline. */
 function networkOnly(method: string, path: string) {
-  if (path.startsWith("/auth/") || path.startsWith("/setup") || path.startsWith("/tokens")) return true;
+  if (path.startsWith("/auth/") || path.startsWith("/setup") || path.startsWith("/tokens") || path.startsWith("/displays")) return true;
   return method !== "GET" && /^\/(users|categories)(\/|$|\?)/.test(path);
 }
 

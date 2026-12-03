@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Check, CloudDownload, Copy, KeyRound, Plus, RefreshCw, Server, Trash2, UserPlus } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Check, CloudDownload, Copy, KeyRound, Monitor, Plus, RefreshCw, Server, Trash2, UserPlus } from "lucide-react";
 import { describeSync, syncAgo } from "../components/SyncIndicator";
 import { useQuery } from "@tanstack/react-query";
 import { isDesktop, serverLabel, serverUrl } from "../lib/config";
@@ -41,6 +41,7 @@ export function SettingsPage() {
         <ErrorBox error={saveSettings.error ?? updUser.error} />
         <ConnectionCard />
         <ClaudeCard />
+        {admin && <DisplaysCard />}
 
         <Card
           title={`Persone e ruoli (${L.users.length})`}
@@ -588,6 +589,142 @@ function NewTokenModal({ token, name, mcpUrl, onClose }: { token: string; name: 
         </div>
       </div>
     </Modal>
+  );
+}
+
+const EDGE_EXE = String.raw`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`;
+
+type DisplayKey = {
+  id: number;
+  name: string;
+  prefix: string;
+  created_at: string;
+  last_used_at?: string | null;
+  created_by?: string | null;
+  token?: string;
+};
+
+/** Schermi in ufficio: accessi di sola lettura per la pagina /schermo, senza scadenza. */
+function DisplaysCard() {
+  const displays = useQuery({ queryKey: ["displays"], queryFn: () => api.get<DisplayKey[]>("/displays"), staleTime: 0, retry: false });
+  const [name, setName] = useState("");
+  const [created, setCreated] = useState<DisplayKey | null>(null);
+  const add = useAction(() => api.post<DisplayKey>("/displays", { name: name.trim() }));
+  const del = useAction((id: number) => api.del(`/displays/${id}`));
+  const list = displays.data ?? [];
+  // La chiave va dopo «#»: il browser non la manda al server, quindi non finisce nei log.
+  const link = (token: string) => `${serverUrl() || location.origin}/schermo#k=${token}`;
+
+  return (
+    <Card title="Schermi in ufficio" bodyClass="p-4 space-y-4">
+      <p className="text-body-md">
+        Un televisore o un monitor sempre acceso che mostra a rotazione la settimana del team, i lavori di oggi e gli scaduti, le prossime
+        scadenze. Lo schermo può solo <strong>leggere</strong>: non modifica nulla e il suo accesso non scade. Se un dispositivo non serve più,
+        revocalo da qui.
+      </p>
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          add.mutate(undefined, {
+            onSuccess: (t) => {
+              setCreated(t);
+              setName("");
+            },
+          });
+        }}
+      >
+        <Field label="Nuovo schermo" className="min-w-0 flex-1 sm:max-w-sm">
+          <input className="input" placeholder="es. TV open space" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Button variant="primary" type="submit" disabled={!name.trim() || add.isPending}>
+          <Monitor size={14} /> Crea collegamento
+        </Button>
+      </form>
+      <ErrorBox error={add.error ?? del.error} />
+      {displays.isError ? (
+        <p className="text-body-sm text-muted">Gli schermi si gestiscono solo con il server raggiungibile.</p>
+      ) : list.length === 0 ? (
+        <p className="text-body-sm text-muted">{displays.isLoading ? "Caricamento…" : "Nessuno schermo collegato."}</p>
+      ) : (
+        <div className="overflow-x-auto rounded-md border border-line">
+          <table className="w-full text-body-md">
+            <thead className="border-b border-line bg-bg">
+              <tr>
+                <th className="th">Schermo</th>
+                <th className="th">Creato</th>
+                <th className="th">Ultimo contatto</th>
+                <th className="th" />
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((d) => (
+                <tr key={d.id} className="border-b border-line last:border-0">
+                  <td className="td">
+                    <div className="font-medium">{d.name}</div>
+                    <div className="font-mono text-label-sm text-muted">{d.prefix}…</div>
+                  </td>
+                  <td className="td text-muted">
+                    {fmtDateTime(d.created_at)}
+                    {d.created_by && <div className="text-label-sm">da {d.created_by}</div>}
+                  </td>
+                  <td className="td text-muted">{d.last_used_at ? fmtAgo(d.last_used_at) : "mai"}</td>
+                  <td className="td text-right">
+                    <Button
+                      size="sm"
+                      disabled={del.isPending}
+                      onClick={() => {
+                        if (confirm(`Revocare lo schermo «${d.name}»? Smetterà subito di mostrare i dati.`)) del.mutate(d.id);
+                      }}
+                    >
+                      <Trash2 size={14} /> Revoca
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-body-sm text-muted">
+        L'accesso di uno schermo è legato all'amministratore che l'ha creato: se quella persona viene disattivata, lo schermo va ricollegato.
+      </p>
+      {created?.token && (
+        <Modal
+          title={`Schermo «${created.name}» creato`}
+          onClose={() => setCreated(null)}
+          width="max-w-2xl"
+          footer={
+            <Button variant="primary" onClick={() => setCreated(null)}>
+              Ho copiato il collegamento
+            </Button>
+          }
+        >
+          <div className="space-y-4 text-body-md">
+            <p className="rounded-md border border-warning bg-warning-bg p-3 text-warning-text">
+              Copialo adesso: per sicurezza non verrà più mostrato. Chi ha questo collegamento vede tutti i lavori del team (senza poterli
+              modificare).
+            </p>
+            <div>
+              <span className="label">Collegamento da aprire sullo schermo</span>
+              <CopyBox text={link(created.token)} />
+            </div>
+            <ol className="list-decimal space-y-1 pl-5 text-body-sm text-muted">
+              <li>Sul PC collegato allo schermo apri il collegamento in Edge o Chrome: lo schermo si collega da solo.</li>
+              <li>
+                Per l'avvio automatico a tutto schermo crea un collegamento in «Esecuzione automatica» di Windows con questo comando (la
+                modalità kiosk di Edge non conserva i dati alla chiusura, per questo il comando contiene il collegamento completo):
+              </li>
+            </ol>
+            <CopyBox text={`"${EDGE_EXE}" --kiosk "${link(created.token)}" --edge-kiosk-type=fullscreen --no-first-run`} />
+            <p className="text-body-sm text-muted">
+              Opzioni da aggiungere all'indirizzo prima del «#»: «?secondi=45» per la durata di ogni pagina, «?pagine=settimana,oggi,scadenze»
+              per scegliere quali pagine mostrare e in che ordine.
+            </p>
+          </div>
+        </Modal>
+      )}
+    </Card>
   );
 }
 

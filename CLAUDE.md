@@ -17,6 +17,8 @@ Panoramica per l'utente in `README.md`; stato attuale e prossimi passi in `HANDO
   - `src/lib/local/`: copia locale in IndexedDB (`replica.ts`), coda delle modifiche e sincronizzazione (`sync.ts`).
     Le letture e quasi tutte le modifiche passano dalla copia locale; quelle «solo online» sono in `networkOnly()` di
     `src/lib/api.ts` (accesso, setup, chiavi, gestione persone e categorie).
+  - `src/pages/Display.tsx`: pagina `/schermo` per il televisore in ufficio (fuori dal `Layout`, misure in `em`
+    che scalano con la finestra). Un dispositivo collegato con una chiave «schermo» vede solo questa pagina.
 - **`desktop/`**: app Windows Tauri 2 che include `web/` e si collega alla VPS scelta al primo avvio.
 
 ## Regole importanti quando si modifica il codice
@@ -34,7 +36,8 @@ Panoramica per l'utente in `README.md`; stato attuale e prossimi passi in `HANDO
 - **Date** come stringhe `AAAA-MM-GG`, **ore** facoltative `HH:MM` in campi separati (`start_time`, `due_time`); il fuso
   è quello italiano (`TZ=Europe/Rome` nel container). Timestamp di sistema in UTC (`...Z`).
 - **Permessi**: ruoli `admin`, `planner`, `member`. Le chiavi API e i token OAuth agiscono come l'utente ma non possono
-  gestire altre chiavi (`/tokens` è solo per sessioni di login).
+  gestire altre chiavi (`/tokens` è solo per sessioni di login). Le chiavi «schermo» (`api_tokens.display = 1`) sono di sola
+  lettura: `CurrentUser` rifiuta ogni metodo diverso da GET, quindi una API nuova è protetta senza fare nulla.
 - **MCP** (`mcp.rs`): gli strumenti chiamano l'API interna con l'header dell'utente, quindi rispettano gli stessi
   permessi. Nomi di strumenti e campi in italiano (`crea_lavoro`, `scadenza`, `ora_scadenza`…); quando si aggiunge un
   campo ai lavori va aggiunto anche a `ITEM_MAP`, allo schema e a `item_summary`.

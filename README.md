@@ -140,6 +140,42 @@ data): senza ora il lavoro vale per tutta la giornata, con l'ora risulta scaduto
 Strumenti: `riferimenti`, `cerca_lavori`, `dettaglio_lavoro`, `crea_lavoro`, `aggiorna_lavoro`, `aggiungi_commento`,
 `aggiungi_attivita`, `aggiorna_attivita`, `registra_ore`, `ore_registrate`, `attivita_recenti`, `crea_cliente`.
 
+## Schermo in ufficio
+
+La pagina **`/schermo`** è pensata per un televisore o un monitor sempre acceso (es. 40" in open space), senza
+nessuno che lo usa. Ruota da sola tra tre viste, con testo grande che si adatta alla risoluzione (1080p o 4K), tema
+scuro e senza cursore:
+
+- **Settimana del team**: da lunedì a venerdì (sabato e domenica solo se qualcosa inizia o scade nel fine settimana),
+  una riga per persona con i lavori di cui è responsabile o collaboratore e le attività del Gantt sui lavori di altri;
+  gli scaduti arrivano fino a oggi in rosso, c'è la linea di «adesso».
+- **Oggi**: scadono oggi (in ordine di ora), in corso, scaduti, bloccati e in attesa.
+- **Prossime scadenze**: i 14 giorni successivi, raggruppati per giorno.
+
+Se una vista non entra in uno schermo viene divisa in più schermate (niente scorrimento). In alto ci sono orologio e
+data; se i dati non arrivano da più di 5 minuti compare un avviso rosso. La pagina ricalcola «oggi» e gli scaduti ogni
+15 secondi, si ricarica da sola quando sulla VPS c'è una versione nuova (e una volta a notte, alle 4) e chiede al
+browser di non spegnere lo schermo (Wake Lock).
+
+**Accesso**: un amministratore crea il collegamento in *Impostazioni → Schermi in ufficio*. È una chiave di **sola
+lettura** (il server rifiuta ogni richiesta diversa da `GET`, l'endpoint MCP e il profilo), senza scadenza e
+revocabile; nel database resta solo il suo hash. Il collegamento ha la forma `https://<server>/schermo#k=<chiave>`:
+la chiave sta dopo il `#`, quindi non arriva nei log, e la pagina la toglie subito dall'indirizzo. Se lo schermo viene
+revocato mostra «Questo schermo è stato scollegato». La chiave è legata all'amministratore che l'ha creata: se viene
+disattivato, lo schermo va ricollegato.
+
+Opzioni nell'indirizzo (prima del `#`): `?secondi=45` per la durata di ogni schermata (5–600, predefinito 30),
+`?pagine=settimana,oggi,scadenze` per scegliere le viste e il loro ordine.
+
+**PC dello schermo (Windows)**:
+
+1. Accesso automatico a Windows con un utente locale dedicato e risparmio energetico con «Spegni lo schermo» e
+   «Sospensione» su *Mai*.
+2. Un collegamento in `shell:startup` con il comando mostrato alla creazione dello schermo:
+   `msedge.exe --kiosk "https://<server>/schermo#k=<chiave>" --edge-kiosk-type=fullscreen --no-first-run`.
+   La modalità kiosk di Edge non conserva i dati alla chiusura, per questo il comando contiene il collegamento completo.
+3. Per uscire dalla modalità kiosk: `Alt+F4`.
+
 ## Ruoli
 
 - **Amministratore**: gestisce persone, password e impostazioni.

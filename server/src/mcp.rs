@@ -71,7 +71,8 @@ pub async fn post(Extension(api): Extension<Api>, headers: HeaderMap, body: Byte
     let ctx = Ctx { api: api.0, auth };
     let me = match ctx.call(Method::GET, "/auth/me", None).await {
         Ok(v) => v,
-        Err(e) if e.status == 401 => return unauthorized(&headers),
+        // 403: chiave di uno schermo in ufficio, che non può usare Claude.
+        Err(e) if e.status == 401 || e.status == 403 => return unauthorized(&headers),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.message).into_response(),
     };
     let msg: Value = match serde_json::from_slice(&body) {

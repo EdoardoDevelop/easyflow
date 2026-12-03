@@ -54,6 +54,8 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  // Controllo della versione pubblicata (schermi in ufficio): sempre dalla rete, mai in cache.
+  if (url.searchParams.has("versione")) return;
 
   // Pagine dell'app: prima la rete (versione aggiornata), poi la copia salvata.
   if (req.mode === "navigate") {

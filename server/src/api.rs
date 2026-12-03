@@ -51,6 +51,8 @@ pub fn routes() -> Router<AppState> {
         .route("/sync", get(crate::sync::pull))
         .route("/tokens", get(crate::tokens::list).post(crate::tokens::create))
         .route("/tokens/{id}", axum::routing::delete(crate::tokens::delete))
+        .route("/displays", get(crate::tokens::list_displays).post(crate::tokens::create_display))
+        .route("/displays/{id}", axum::routing::delete(crate::tokens::delete_display))
 }
 
 // ---------------------------------------------------------------- helper
@@ -259,6 +261,10 @@ async fn logout(State(s): State<AppState>, headers: HeaderMap) -> AppResult<impl
 }
 
 async fn me(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<User>> {
+    // Gli schermi in ufficio non sono persone: niente profilo (e quindi niente collegamento MCP).
+    if u.display {
+        return Err(AppError::Forbidden);
+    }
     Ok(Json(load_user(&s.db, u.id).await?))
 }
 

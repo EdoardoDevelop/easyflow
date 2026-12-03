@@ -4,7 +4,7 @@ use argon2::{
 };
 use axum::{
     extract::FromRequestParts,
-    http::{header, request::Parts, HeaderMap},
+    http::{header, request::Parts, HeaderMap, Method},
 };
 use chrono::{Duration, Utc};
 use sha2::{Digest, Sha256};
@@ -98,6 +98,8 @@ pub struct CurrentUser {
     pub role: String,
     /// Collegato con una chiave API (non con una sessione di accesso).
     pub api_key: bool,
+    /// Schermo in ufficio: chiave di sola lettura (le richieste diverse da GET sono rifiutate).
+    pub display: bool,
 }
 
 impl CurrentUser {
@@ -124,20 +126,24 @@ impl FromRequestParts<AppState> for CurrentUser {
         .fetch_optional(&state.db)
         .await?;
         if let Some((id, role)) = row {
-            return Ok(CurrentUser { id, role, api_key: false });
+            return Ok(CurrentUser { id, role, api_key: false, display: false });
         }
         if !token.starts_with(API_TOKEN_PREFIX) {
             return Err(AppError::Unauthorized);
         }
-        let row: Option<(i64, i64, String)> = sqlx::query_as(
-            "SELECT t.id, u.id, u.role FROM api_tokens t JOIN users u ON u.id = t.user_id
+        let row: Option<(i64, i64, String, bool)> = sqlx::query_as(
+            "SELECT t.id, u.id, u.role, t.display FROM api_tokens t JOIN users u ON u.id = t.user_id
              WHERE t.token_hash = ? AND u.active = 1 AND (t.expires_at IS NULL OR t.expires_at > ?)",
         )
         .bind(hash_token(&token))
         .bind(Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string())
         .fetch_optional(&state.db)
         .await?;
-        let (token_id, id, role) = row.ok_or(AppError::Unauthorized)?;
+        let (token_id, id, role, display) = row.ok_or(AppError::Unauthorized)?;
+        // Gli schermi in ufficio leggono soltanto: il controllo sta qui, quindi vale per ogni API.
+        if display && parts.method != Method::GET {
+            return Err(AppError::Forbidden);
+        }
         // Ultimo utilizzo, aggiornato al massimo ogni 5 minuti.
         let now = Utc::now();
         let _ = sqlx::query("UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)")
@@ -146,6 +152,6 @@ impl FromRequestParts<AppState> for CurrentUser {
             .bind((now - Duration::minutes(5)).format("%Y-%m-%dT%H:%M:%SZ").to_string())
             .execute(&state.db)
             .await;
-        Ok(CurrentUser { id, role, api_key: true })
+        Ok(CurrentUser { id, role, api_key: true, display })
     }
 }

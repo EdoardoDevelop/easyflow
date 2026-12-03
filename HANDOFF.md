@@ -1,6 +1,6 @@
 # TeamFlow: passaggio di consegne
 
-Aggiornato al 2 dicembre 2026, versione **0.4.1**. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 3 dicembre 2026, versione **0.4.2** (branch `feat/schermo-ufficio`, non ancora sulla VPS). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
@@ -28,11 +28,17 @@ Aggiornato al 2 dicembre 2026, versione **0.4.1**. Regole di lavoro e comandi in
   - claude.ai / app Claude su telefono: connettore personalizzato con login OAuth 2.1 (registrazione dinamica, PKCE,
     token da 1 ora con rinnovo a rotazione). Flusso completo provato in locale; metadati e 401 verificati sulla VPS.
 
+- **Schermo in ufficio** (0.4.2): pagina `/schermo` a rotazione (settimana per persona, oggi/scaduti/bloccati,
+  prossime scadenze) per un televisore senza interazione. Accesso con chiavi «schermo» di sola lettura create in
+  Impostazioni → Schermi in ufficio (colonna `api_tokens.display`, migrazione `0008`). Dettagli nel README.
+
 ## Da verificare
 
 - **Connettore di claude.ai sulla VPS**: non ancora provato da claude.ai con la porta non standard 18443. Se dà errore,
   guardare i log del container durante «Connetti» (`/.well-known/...`, `/oauth/register`, `/oauth/authorize`,
   `/oauth/token`). I connettori personalizzati dipendono dal piano Claude dell'account.
+- Schermo in ufficio: provato nel browser a 1920×1080 e 3840×2160 con un database di prova (collegamento, sola
+  lettura, revoca, suddivisione in più schermate). Da provare sul mini PC vero con Edge in modalità kiosk.
 - La PWA e l'app desktop 0.4.1 con l'ora nei lavori sono state provate nel browser in locale, non ancora sul telefono.
 
 ## Prossimi passi possibili

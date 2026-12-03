@@ -75,6 +75,8 @@ export interface SyncResponse {
   full: boolean;
   server_time: string;
   me: User;
+  /** Collegato come schermo in ufficio (sola lettura). */
+  display?: boolean;
   users: User[];
   customers: Customer[];
   categories: CategoryDef[];
