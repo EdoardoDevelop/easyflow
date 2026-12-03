@@ -1,0 +1,7 @@
+{
+  // Tipi dei test (npm test): a parte dalla build perché leggono i casi comuni in ../server/tests/fixtures,
+  // che nella build Docker dell'interfaccia non c'è.
+  "extends": "./tsconfig.json",
+  "include": ["src"],
+  "exclude": []
+}
