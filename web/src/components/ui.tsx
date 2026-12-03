@@ -1,4 +1,4 @@
-import { useEffect, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router";
 import { X, AlertCircle, CalendarClock, Circle, CircleDot, Hourglass, Ban, CheckCircle2, XCircle, Inbox } from "lucide-react";
 import type { Category, Priority, ProjectStatus, Status, User } from "../lib/api";
@@ -20,12 +20,13 @@ export function cx(...c: (string | false | null | undefined)[]) {
 
 // ---------------------------------------------------------------- bottoni
 
-type Variant = "primary" | "secondary" | "ghost" | "danger";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "destructive";
 const VARIANT: Record<Variant, string> = {
   primary: "bg-primary text-white hover:bg-primary-hover border border-primary",
   secondary: "bg-surface text-fg border border-line hover:bg-subtle",
   ghost: "text-subtle-fg hover:bg-subtle hover:text-fg border border-transparent",
   danger: "bg-surface text-danger border border-line hover:bg-danger-bg",
+  destructive: "bg-danger text-white border border-danger hover:brightness-95",
 };
 
 export function Button({
@@ -340,14 +341,33 @@ export function Modal({
   footer?: ReactNode;
   width?: string;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      // Ctrl+Invio (Cmd+Invio sul Mac) conferma: invia il modulo o preme il pulsante principale.
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && ref.current) {
+        e.preventDefault();
+        const form = ref.current.querySelector("form");
+        if (form) form.requestSubmit();
+        else ref.current.querySelector<HTMLButtonElement>("[data-submit]:not(:disabled)")?.click();
+      }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-fg/40 p-4 pt-[8vh]" onMouseDown={onClose}>
-      <div className={cx("w-full rounded-xl bg-surface shadow-xl", width)} onMouseDown={(e) => e.stopPropagation()} role="dialog">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/50 sm:items-start sm:p-4 sm:pt-[8vh]"
+      onMouseDown={onClose}
+    >
+      <div
+        ref={ref}
+        className={cx("w-full rounded-t-xl bg-surface shadow-xl sm:rounded-xl", width)}
+        onMouseDown={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+      >
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
           <h2 className="text-headline-md font-semibold">{title}</h2>
           <button onClick={onClose} className="rounded p-1 text-muted hover:bg-subtle hover:text-fg" aria-label="Chiudi">
@@ -355,16 +375,23 @@ export function Modal({
           </button>
         </div>
         <div className="px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-line bg-bg/60 px-5 py-3 rounded-b-xl">{footer}</div>}
+        {footer && (
+          <div className="flex flex-wrap justify-end gap-2 rounded-b-xl border-t border-line bg-bg/60 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-export function Field({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+export function Field({ label, children, className, hint }: { label: string; children: ReactNode; className?: string; hint?: ReactNode }) {
   return (
     <label className={cx("block", className)}>
-      <span className="label">{label}</span>
+      <span className="label flex items-baseline justify-between gap-2">
+        {label}
+        {hint && <span className="text-label-sm font-normal text-muted">{hint}</span>}
+      </span>
       {children}
     </label>
   );

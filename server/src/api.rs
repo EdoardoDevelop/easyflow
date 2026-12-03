@@ -51,6 +51,13 @@ pub fn routes() -> Router<AppState> {
         .route("/sync", get(crate::sync::pull))
         .route("/tokens", get(crate::tokens::list).post(crate::tokens::create))
         .route("/tokens/{id}", axum::routing::delete(crate::tokens::delete))
+        .route(
+            "/work-items/{id}/attachments",
+            get(crate::attachments::list)
+                .post(crate::attachments::upload)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::attachments::MAX_BYTES + 1024)),
+        )
+        .route("/attachments/{id}", get(crate::attachments::download).delete(crate::attachments::delete))
         .route("/displays", get(crate::tokens::list_displays).post(crate::tokens::create_display))
         .route("/displays/{id}", axum::routing::delete(crate::tokens::delete_display))
 }
@@ -114,6 +121,16 @@ fn norm_time(t: Option<String>, field: &str) -> AppResult<Option<String>> {
         return Ok(None);
     };
     parse_time(&t).map(Some).ok_or_else(|| bad(format!("Ora di {field} non valida")))
+}
+
+/// Testo breve facoltativo (host, riferimenti): spazi tolti, vuoto = nessuno, al massimo 200 caratteri.
+/// Stessa regola di `shortText` nel client.
+fn short_text(v: Option<String>, field: &str) -> AppResult<Option<String>> {
+    let v = v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    if v.as_ref().is_some_and(|s| s.chars().count() > 200) {
+        return Err(bad(format!("Il campo {field} è troppo lungo (max 200 caratteri)")));
+    }
+    Ok(v)
 }
 
 fn check_range(start: &Option<String>, end: &Option<String>) -> AppResult<()> {
@@ -640,6 +657,8 @@ pub(crate) struct WorkItem {
     due_date: Option<String>,
     start_time: Option<String>,
     due_time: Option<String>,
+    host: Option<String>,
+    external_ref: Option<String>,
     estimate_hours: Option<f64>,
     tags: sqlx::types::Json<Vec<String>>,
     created_by: Option<i64>,
@@ -717,6 +736,10 @@ struct WorkItemFields {
     start_time: Option<String>,
     #[serde(default)]
     due_time: Option<String>,
+    #[serde(default)]
+    host: Option<String>,
+    #[serde(default)]
+    external_ref: Option<String>,
     estimate_hours: Option<f64>,
     #[serde(default)]
     tags: Vec<String>,
@@ -752,6 +775,8 @@ fn validate_item(f: &mut WorkItemFields) -> AppResult<()> {
             return Err(bad("Stima ore non valida"));
         }
     }
+    f.host = short_text(f.host.take(), "host / asset")?;
+    f.external_ref = short_text(f.external_ref.take(), "riferimento esterno")?;
     f.tags = f
         .tags
         .iter()
@@ -788,8 +813,8 @@ async fn create_work_item(
     let completed = matches!(f.status.as_str(), "done" | "cancelled").then(|| ts.clone());
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO work_items (title, description, category, status, priority, owner_id, project_id, customer_id,
-            start_date, due_date, start_time, due_time, estimate_hours, tags, created_by, created_at, updated_at, completed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            start_date, due_date, start_time, due_time, host, external_ref, estimate_hours, tags, created_by, created_at, updated_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(f.title.trim())
     .bind(f.description.trim())
@@ -803,6 +828,8 @@ async fn create_work_item(
     .bind(&f.due_date)
     .bind(&f.start_time)
     .bind(&f.due_time)
+    .bind(&f.host)
+    .bind(&f.external_ref)
     .bind(f.estimate_hours)
     .bind(sqlx::types::Json(&f.tags))
     .bind(u.id)
@@ -837,7 +864,7 @@ async fn update_work_item(
     sqlx::query(
         "UPDATE work_items SET title = ?, description = ?, category = ?, status = ?, priority = ?, owner_id = ?,
             project_id = ?, customer_id = ?, start_date = ?, due_date = ?, start_time = ?, due_time = ?,
-            estimate_hours = ?, tags = ?,
+            host = ?, external_ref = ?, estimate_hours = ?, tags = ?,
             updated_at = ?, completed_at = ? WHERE id = ?",
     )
     .bind(f.title.trim())
@@ -852,6 +879,8 @@ async fn update_work_item(
     .bind(&f.due_date)
     .bind(&f.start_time)
     .bind(&f.due_time)
+    .bind(&f.host)
+    .bind(&f.external_ref)
     .bind(f.estimate_hours)
     .bind(sqlx::types::Json(&f.tags))
     .bind(now())
@@ -884,7 +913,9 @@ async fn delete_work_item(State(s): State<AppState>, u: CurrentUser, Path(id): P
     if u.role == "member" && creator != Some(u.id) {
         return Err(AppError::Forbidden);
     }
+    let files = crate::attachments::files_of_item(&s, id).await?;
     sqlx::query("DELETE FROM work_items WHERE id = ?").bind(id).execute(&s.db).await?;
+    crate::attachments::remove_files(&s, files).await;
     Ok(Json(json!({ "ok": true })))
 }
 

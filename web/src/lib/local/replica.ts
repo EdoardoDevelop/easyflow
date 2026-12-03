@@ -359,6 +359,14 @@ function normTime(v: unknown, what: string): string | null {
   if (!t) throw bad(`Ora di ${what} non valida`);
   return t;
 }
+/** Testo breve facoltativo: spazi tolti, vuoto = nessuno, al massimo 200 caratteri (come `short_text` nel server). */
+function shortText(v: unknown, what: string): string | null {
+  const t = typeof v === "string" ? v.trim() : "";
+  if (!t) return null;
+  if ([...t].length > 200) throw bad(`Il campo ${what} è troppo lungo (max 200 caratteri)`);
+  return t;
+}
+
 function checkRange(a: string | null, b: string | null) {
   if (a && b && b < a) throw bad("La data di fine è precedente all'inizio");
 }
@@ -611,6 +619,8 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
         due_date: null,
         start_time: null,
         due_time: null,
+        host: null,
+        external_ref: null,
         estimate_hours: null,
         tags: [],
         created_by: me.id,
@@ -635,7 +645,7 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
     const cur = need(r.work_items, m[1]);
     if (method === "PATCH") {
       // Le righe scaricate prima dell'aggiornamento non hanno ancora i campi dell'ora.
-      const w = overlay({ start_time: null, due_time: null, ...cur }, b);
+      const w = overlay({ start_time: null, due_time: null, host: null, external_ref: null, ...cur }, b);
       validateItem(w, r);
       if (w.project_id !== cur.project_id && w.project_id !== null && w.customer_id === null)
         w.customer_id = r.projects[w.project_id]?.customer_id ?? null;
@@ -802,6 +812,8 @@ function validateItem(w: WorkItem, r: Replica) {
   if (w.start_date && w.start_date === w.due_date && w.start_time && w.due_time && w.due_time < w.start_time)
     throw bad("L'ora di scadenza non può precedere quella di inizio");
   if (w.estimate_hours !== null && (w.estimate_hours < 0 || w.estimate_hours > 10000)) throw bad("Stima ore non valida");
+  w.host = shortText(w.host, "host / asset");
+  w.external_ref = shortText(w.external_ref, "riferimento esterno");
   w.title = w.title.trim();
   w.description = (w.description ?? "").trim();
   w.tags = normTags(w.tags);

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { getStatus, logout } from "../lib/local/sync";
+import { getStatus, logout, onRejected } from "../lib/local/sync";
 import { SyncIndicator } from "./SyncIndicator";
+import { TimerPill } from "./TimerPill";
 import {
   Archive,
   Building2,
@@ -13,16 +14,25 @@ import {
   Layers,
   LayoutDashboard,
   ListTodo,
+  Keyboard,
   LogOut,
+  Menu,
+  Moon,
   Plus,
   Search,
   Settings,
+  Sun,
   Users,
+  X,
 } from "lucide-react";
 import { useItems, useLookups, useMe, useSettings } from "../lib/hooks";
 import { ROLE_LABEL } from "../lib/labels";
 import { useDialogs } from "./dialogs";
 import { Avatar, Button, cx } from "./ui";
+import { ask, ConfirmHost } from "./confirm";
+import { toast, Toaster } from "./toast";
+import { SearchPalette, ShortcutHelp, Shortcuts } from "./command";
+import { setTheme, useTheme } from "../lib/theme";
 
 const NAV = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
@@ -67,63 +77,45 @@ function Crumb({ a, b, to }: { a: string; b: string; to?: string }) {
   return (
     <div className="flex min-w-0 items-center gap-2 text-body-md">
       {to ? (
-        <Link to={to} className="font-medium text-fg hover:text-primary">
+        <Link to={to} className="truncate font-medium text-fg hover:text-primary">
           {a}
         </Link>
       ) : (
-        <span className="font-medium text-fg">{a}</span>
+        <span className="truncate font-medium text-fg">{a}</span>
       )}
-      <span className="text-line-strong">/</span>
-      <span className="truncate text-muted">{b}</span>
+      <span className="hidden text-line-strong sm:inline">/</span>
+      <span className="hidden truncate text-muted sm:inline">{b}</span>
     </div>
   );
 }
 
-function SearchBox() {
-  const navigate = useNavigate();
-  const ref = useRef<HTMLInputElement>(null);
-  const [q, setQ] = useState("");
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        ref.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+/** Casella di ricerca nella barra in alto: apre la ricerca immediata (anche con Ctrl+K o «/»). */
+function SearchButton({ onClick }: { onClick: () => void }) {
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        const t = q.trim();
-        const id = t.match(/^(?:tf-?)?(\d+)$/i);
-        navigate(id ? `/lavori/${id[1]}` : `/lavori?stato=all&q=${encodeURIComponent(t)}`);
-        setQ("");
-        ref.current?.blur();
-      }}
-      className="relative hidden md:block"
-    >
-      <Search size={16} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
-      <input
-        ref={ref}
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder="Cerca lavori, progetti, clienti"
-        className="w-72 rounded-md border border-line bg-bg py-1.5 pr-12 pl-8 text-body-sm outline-none focus:border-primary focus:bg-surface"
-      />
-      <kbd className="absolute top-1/2 right-2 -translate-y-1/2 rounded border border-line bg-surface px-1 font-mono text-[11px] text-muted">
-        Ctrl K
-      </kbd>
-    </form>
+    <>
+      <button
+        onClick={onClick}
+        className="relative hidden w-72 items-center rounded-md border border-line bg-bg py-1.5 pr-12 pl-8 text-left text-body-sm text-muted hover:border-line-strong lg:flex"
+      >
+        <Search size={16} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2" />
+        Cerca lavori, host, progetti, clienti
+        <kbd className="absolute top-1/2 right-2 -translate-y-1/2 rounded border border-line bg-surface px-1 font-mono text-[11px]">
+          Ctrl K
+        </kbd>
+      </button>
+      <button onClick={onClick} className="rounded-md p-2 text-subtle-fg hover:bg-subtle lg:hidden" aria-label="Cerca">
+        <Search size={20} />
+      </button>
+    </>
   );
 }
 
 function UserMenu() {
   const me = useMe().data;
   const qc = useQueryClient();
+  const theme = useTheme();
   const [open, setOpen] = useState(false);
+  const [help, setHelp] = useState(false);
   if (!me) return null;
   return (
     <div className="relative">
@@ -147,17 +139,43 @@ function UserMenu() {
             >
               <Settings size={16} /> Profilo e password
             </Link>
+            <div className="flex items-center gap-2 px-3 py-2 text-body-md">
+              {theme === "dark" ? <Moon size={16} /> : <Sun size={16} />}
+              <span className="flex-1">Tema</span>
+              <select
+                className="input-sm"
+                value={theme === "system" ? "system" : theme}
+                onChange={(e) => setTheme(e.target.value as "light" | "dark" | "system")}
+                aria-label="Tema"
+              >
+                <option value="system">Come il sistema</option>
+                <option value="light">Chiaro</option>
+                <option value="dark">Scuro</option>
+              </select>
+            </div>
+            <button
+              onClick={() => {
+                setOpen(false);
+                setHelp(true);
+              }}
+              className="hidden w-full items-center gap-2 rounded px-3 py-2 text-left text-body-md hover:bg-subtle md:flex"
+            >
+              <Keyboard size={16} /> Scorciatoie da tastiera <kbd className="ml-auto font-mono text-label-sm text-muted">?</kbd>
+            </button>
             <button
               onClick={async () => {
                 const pending = getStatus().pending;
+                setOpen(false);
                 if (
                   pending > 0 &&
-                  !confirm(
-                    `Ci sono ${pending} modifiche non ancora inviate al server. Uscendo andranno perse. Uscire comunque?`,
-                  )
+                  !(await ask({
+                    title: "Uscire con modifiche non inviate?",
+                    message: `Ci sono ${pending} modifiche non ancora arrivate al server: uscendo da questo dispositivo andranno perse.`,
+                    confirmLabel: "Esci e scarta",
+                    danger: true,
+                  }))
                 )
                   return;
-                setOpen(false);
                 await logout();
                 qc.clear();
               }}
@@ -168,6 +186,7 @@ function UserMenu() {
           </div>
         </>
       )}
+      {help && <ShortcutHelp onClose={() => setHelp(false)} />}
     </div>
   );
 }
@@ -177,65 +196,122 @@ export function Layout() {
   const backlog = (useItems("active").data ?? []).filter((i) => i.status === "inbox").length;
   const team = useSettings().data?.team_name;
   const { openWorkItem } = useDialogs();
+  const [menu, setMenu] = useState(false);
+  const [search, setSearch] = useState(false);
+  const openSearch = useCallback(() => setSearch(true), []);
+  // Il menu a scomparsa (telefono) si chiude cambiando pagina.
+  useEffect(() => setMenu(false), [pathname]);
+  const navigate = useNavigate();
+  // Una modifica fatta (anche offline) e poi rifiutata dal server si segnala subito.
+  useEffect(() => {
+    const off = onRejected((r) =>
+      toast(`Modifica non accettata dal server: ${r.message}`, {
+        tone: "error",
+        ttl: 12000,
+        action: { label: "Dettagli", onClick: () => navigate("/impostazioni#connessione") },
+      }),
+    );
+    return () => void off();
+  }, [navigate]);
+
+  const nav = (
+    <nav className="flex flex-col gap-0.5 overflow-y-auto p-3" aria-label="Navigazione principale">
+      {NAV.map(({ to, label, icon: Icon, end, also }) => {
+        const extra = also?.some((p) => pathname.startsWith(p));
+        return (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            className={({ isActive }) =>
+              cx(
+                "flex items-center justify-between gap-2 rounded-md px-3 py-2.5 text-body-md font-medium transition-colors md:py-2",
+                isActive || extra ? "bg-primary-container text-on-primary-container" : "text-muted hover:bg-subtle hover:text-fg",
+              )
+            }
+          >
+            <span className="flex items-center gap-2.5">
+              <Icon size={18} strokeWidth={1.9} />
+              {label}
+            </span>
+            {to === "/backlog" && backlog > 0 && (
+              <span className="rounded-full bg-subtle px-2 py-0.5 text-label-sm text-subtle-fg tabular-nums">{backlog}</span>
+            )}
+          </NavLink>
+        );
+      })}
+    </nav>
+  );
+  const brand = (
+    <div className="flex h-topbar items-center gap-2 border-b border-line px-4">
+      <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-white">
+        <Layers size={17} />
+      </div>
+      <span className="text-title-md font-semibold">TeamFlow</span>
+      {team && <span className="ml-auto rounded-sm bg-subtle px-1.5 py-0.5 text-label-sm font-medium text-subtle-fg">{team}</span>}
+    </div>
+  );
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-sidebar shrink-0 flex-col border-r border-line bg-surface">
-        <div className="flex h-topbar items-center gap-2 border-b border-line px-4">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-white">
-            <Layers size={17} />
-          </div>
-          <span className="text-title-md font-semibold">TeamFlow</span>
-          {team && <span className="ml-auto rounded-sm bg-subtle px-1.5 py-0.5 text-label-sm font-medium text-subtle-fg">{team}</span>}
-        </div>
-        <nav className="flex flex-col gap-0.5 overflow-y-auto p-3" aria-label="Navigazione principale">
-          {NAV.map(({ to, label, icon: Icon, end, also }) => {
-            const extra = also?.some((p) => pathname.startsWith(p));
-            return (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                className={({ isActive }) =>
-                  cx(
-                    "flex items-center justify-between gap-2 rounded-md px-3 py-2 text-body-md font-medium transition-colors",
-                    isActive || extra
-                      ? "bg-primary-container text-on-primary-container"
-                      : "text-muted hover:bg-subtle hover:text-fg",
-                  )
-                }
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon size={18} strokeWidth={1.9} />
-                  {label}
-                </span>
-                {to === "/backlog" && backlog > 0 && (
-                  <span className="rounded-full bg-subtle px-2 py-0.5 text-label-sm text-subtle-fg tabular-nums">{backlog}</span>
-                )}
-              </NavLink>
-            );
-          })}
-        </nav>
+      {/* Barra laterale fissa da tablet in su */}
+      <aside className="hidden w-sidebar shrink-0 flex-col border-r border-line bg-surface md:flex">
+        {brand}
+        {nav}
       </aside>
 
+      {/* Telefono: menu a scomparsa */}
+      {menu && (
+        <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+          <div className="absolute inset-0 bg-black/50" onClick={() => setMenu(false)} />
+          <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-surface shadow-xl">
+            <div className="relative">
+              {brand}
+              <button
+                onClick={() => setMenu(false)}
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-2 text-muted hover:bg-subtle"
+                aria-label="Chiudi menu"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            {nav}
+          </aside>
+        </div>
+      )}
+
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-topbar shrink-0 items-center justify-between gap-4 border-b border-line bg-surface px-6">
-          <Breadcrumb />
-          <div className="flex items-center gap-3">
+        <header className="flex h-topbar shrink-0 items-center justify-between gap-2 border-b border-line bg-surface pr-3 pl-1 md:gap-4 md:px-6">
+          <div className="flex min-w-0 items-center gap-1">
+            <button
+              onClick={() => setMenu(true)}
+              className="rounded-md p-2 text-subtle-fg hover:bg-subtle md:hidden"
+              aria-label="Apri menu"
+            >
+              <Menu size={20} />
+            </button>
+            <Breadcrumb />
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5 md:gap-3">
+            <TimerPill />
             <SyncIndicator />
-            <SearchBox />
-            <Button variant="primary" onClick={() => openWorkItem()}>
-              <Plus size={16} /> Aggiungi lavoro
+            <SearchButton onClick={openSearch} />
+            <Button variant="primary" onClick={() => openWorkItem()} aria-label="Aggiungi lavoro" title="Aggiungi lavoro (N)">
+              <Plus size={16} /> <span className="hidden sm:inline">Aggiungi lavoro</span>
             </Button>
             <UserMenu />
           </div>
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-[1440px] p-6">
+          <div className="mx-auto max-w-[1440px] p-4 pb-24 md:p-6">
             <Outlet />
           </div>
         </main>
       </div>
+      <Shortcuts onSearch={openSearch} />
+      {search && <SearchPalette onClose={() => setSearch(false)} />}
+      <ConfirmHost />
+      <Toaster />
     </div>
   );
 }

@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, type Category, type Priority, type Status, type WorkItem } from "../lib/api";
-import { useAction, useLookups, useCategories } from "../lib/hooks";
+import { useAction, useLookups, useCategories, useMe } from "../lib/hooks";
 import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, tfId } from "../lib/labels";
 import { Button, ErrorBox, Field, Modal } from "./ui";
+import { toast } from "./toast";
+import { MarkdownHint } from "./Markdown";
 
 export type WorkItemDraft = Partial<WorkItem> & { focusTitle?: string };
 
@@ -14,6 +16,7 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
   const L = useLookups();
   const cats = useCategories();
   const navigate = useNavigate();
+  const me = useMe().data;
   const [f, setF] = useState({
     title: draft.title ?? "",
     description: draft.description ?? "",
@@ -27,6 +30,8 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
     due_date: draft.due_date ?? "",
     start_time: draft.start_time ?? "",
     due_time: draft.due_time ?? "",
+    host: draft.host ?? "",
+    external_ref: draft.external_ref ?? "",
     estimate_hours: draft.estimate_hours ?? null,
     tags: (draft.tags ?? []).join(", "),
   });
@@ -45,6 +50,8 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
       due_date: f.due_date || null,
       start_time: (f.start_date && f.start_time) || null,
       due_time: (f.due_date && f.due_time) || null,
+      host: f.host.trim() || null,
+      external_ref: f.external_ref.trim() || null,
       tags: f.tags
         .split(",")
         .map((t) => t.trim())
@@ -58,6 +65,7 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
     save.mutate(undefined, {
       onSuccess: (item) => {
         onClose();
+        toast(editing ? "Modifiche salvate" : `${tfId(item.id)} creato`);
         if (!editing) navigate(`/lavori/${item.id}`);
       },
     });
@@ -73,13 +81,13 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
           <Button type="button" onClick={onClose}>
             Annulla
           </Button>
-          <Button variant="primary" type="submit" form="work-form" disabled={save.isPending || !f.title.trim()}>
+          <Button variant="primary" type="submit" form="work-form" disabled={save.isPending || !f.title.trim()} title="Ctrl+Invio">
             {editing ? "Salva modifiche" : "Crea lavoro"}
           </Button>
         </>
       }
     >
-      <form id="work-form" onSubmit={submit} className="grid grid-cols-2 gap-4">
+      <form id="work-form" onSubmit={submit} className="form-grid">
         <Field label="Titolo *" className="col-span-2">
           <input
             autoFocus
@@ -118,7 +126,16 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
             ))}
           </select>
         </Field>
-        <Field label="Responsabile">
+        <Field
+          label="Responsabile"
+          hint={
+            me && f.owner_id !== me.id ? (
+              <button type="button" className="text-primary hover:underline" onClick={() => set("owner_id", me.id)}>
+                Assegna a me
+              </button>
+            ) : undefined
+          }
+        >
           <select className="input" value={f.owner_id ?? ""} onChange={(e) => set("owner_id", num(e.target.value))}>
             <option value="">Non assegnato</option>
             {L.activeUsers.map((u) => (
@@ -205,6 +222,24 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
             />
           </div>
         </Field>
+        <Field label="Host / asset (facoltativo)">
+          <input
+            className="input font-mono"
+            value={f.host}
+            maxLength={200}
+            onChange={(e) => set("host", e.target.value)}
+            placeholder="srv-fs01, 10.0.1.12, fw-milano"
+          />
+        </Field>
+        <Field label="Riferimento esterno (facoltativo)">
+          <input
+            className="input"
+            value={f.external_ref}
+            maxLength={200}
+            onChange={(e) => set("external_ref", e.target.value)}
+            placeholder="Ticket del cliente o del fornitore, o un indirizzo"
+          />
+        </Field>
         <Field label="Stima (ore)">
           <input
             type="number"
@@ -219,8 +254,8 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
         <Field label="Tag (separati da virgola)">
           <input className="input" value={f.tags} onChange={(e) => set("tags", e.target.value)} placeholder="vpn, cliente" />
         </Field>
-        <Field label="Descrizione" className="col-span-2">
-          <textarea className="input min-h-24" value={f.description} onChange={(e) => set("description", e.target.value)} />
+        <Field label="Descrizione" className="col-span-2" hint={<MarkdownHint />}>
+          <textarea className="input min-h-28 font-[inherit]" value={f.description} onChange={(e) => set("description", e.target.value)} />
         </Field>
         <div className="col-span-2">
           <ErrorBox error={save.error} />

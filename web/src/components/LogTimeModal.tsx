@@ -4,6 +4,7 @@ import { api, type TimeEntry, type WorkItemDetail } from "../lib/api";
 import { todayISO } from "../lib/dates";
 import { useAction, useItems, useLookups, useMe } from "../lib/hooks";
 import { tfId, involves } from "../lib/labels";
+import { toast } from "./toast";
 import { Button, ErrorBox, Field, Modal } from "./ui";
 
 export interface TimeDraft {
@@ -11,6 +12,9 @@ export interface TimeDraft {
   task_id?: number | null;
   user_id?: number;
   date?: string;
+  /** Ore già compilate (es. dal timer). */
+  hours?: number;
+  note?: string;
 }
 
 export function LogTimeModal({ draft, onClose }: { draft: TimeDraft; onClose: () => void }) {
@@ -22,8 +26,8 @@ export function LogTimeModal({ draft, onClose }: { draft: TimeDraft; onClose: ()
     task_id: draft.task_id ?? null as number | null,
     user_id: draft.user_id ?? me?.id ?? null as number | null,
     date: draft.date ?? todayISO(),
-    hours: "",
-    note: "",
+    hours: draft.hours ? String(draft.hours) : "",
+    note: draft.note ?? "",
   });
   const detail = useQuery({
     queryKey: ["item", f.work_item_id],
@@ -61,10 +65,16 @@ export function LogTimeModal({ draft, onClose }: { draft: TimeDraft; onClose: ()
     >
       <form
         id="time-form"
-        className="grid grid-cols-2 gap-4"
+        className="form-grid"
         onSubmit={(e) => {
           e.preventDefault();
-          if (valid) save.mutate(undefined, { onSuccess: onClose });
+          if (valid)
+            save.mutate(undefined, {
+              onSuccess: () => {
+                onClose();
+                toast("Ore registrate");
+              },
+            });
         }}
       >
         <Field label="Lavoro *" className="col-span-2">

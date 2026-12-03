@@ -138,7 +138,7 @@ export function ProjectForm({ project, onClose }: { project?: Project; onClose: 
         </>
       }
     >
-      <div className="grid grid-cols-2 gap-4">
+      <div className="form-grid">
         <Field label="Nome" className="col-span-2">
           <input autoFocus className="input" value={f.name} onChange={(e) => set("name", e.target.value)} />
         </Field>

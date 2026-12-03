@@ -60,6 +60,16 @@ describe("validazione di date e ore (stessi casi del server)", () => {
   });
 });
 
+describe("host e riferimento esterno (come il server)", () => {
+  it("toglie gli spazi, vuoto diventa null, oltre 200 caratteri è rifiutato", () => {
+    const r = replica();
+    const w = apply(r, "POST", "/work-items", { title: "x", host: "  srv-fs01, 10.0.1.12 ", external_ref: "   " }, ctx()) as { id: number; host: string | null; external_ref: string | null };
+    expect([w.host, w.external_ref]).toEqual(["srv-fs01, 10.0.1.12", null]);
+    expect(statusOf(() => apply(r, "PATCH", `/work-items/${w.id}`, { external_ref: "x".repeat(201) }, ctx()))).toBe(400);
+    expect(statusOf(() => apply(r, "PATCH", `/work-items/${w.id}`, { external_ref: "è".repeat(200) }, ctx()))).toBe(0);
+  });
+});
+
 describe("dipendenze del Gantt (stesso scenario del server)", () => {
   function plan() {
     const r = replica();

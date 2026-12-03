@@ -2,6 +2,7 @@
 //! Gira sulla VPS: l'app desktop e la PWA sono client che si sincronizzano con lui.
 
 pub mod api;
+pub mod attachments;
 pub mod auth;
 pub mod categories;
 pub mod customers;
@@ -31,6 +32,8 @@ use sqlx::{
 pub struct AppState {
     pub db: SqlitePool,
     pub secure_cookies: bool,
+    /// Cartella degli allegati (accanto al database).
+    pub files_dir: PathBuf,
 }
 
 #[derive(Debug, Clone)]
@@ -79,7 +82,7 @@ pub fn router(state: AppState, cors_origins: &[String]) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::PUT, Method::DELETE])
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, HeaderName::from_static("x-mutation-id")])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, HeaderName::from_static("x-mutation-id"), HeaderName::from_static("x-file-name")])
         .max_age(std::time::Duration::from_secs(86400));
     let api: Router = api::routes()
         .layer(middleware::from_fn_with_state(state.clone(), sync::idempotency))
@@ -108,7 +111,8 @@ pub fn router(state: AppState, cors_origins: &[String]) -> Router {
 /// Avvia il server e restituisce l'indirizzo effettivo e il task in esecuzione.
 pub async fn start(cfg: Config) -> anyhow::Result<(SocketAddr, tokio::task::JoinHandle<()>)> {
     let db = open_db(&cfg.db_path).await?;
-    let state = AppState { db, secure_cookies: cfg.secure_cookies };
+    let files_dir = cfg.db_path.parent().map(|p| p.join("attachments")).unwrap_or_else(|| PathBuf::from("attachments"));
+    let state = AppState { db, secure_cookies: cfg.secure_cookies, files_dir };
     let listener = tokio::net::TcpListener::bind(cfg.addr).await?;
     let addr = listener.local_addr()?;
     let app = router(state, &cfg.cors_origins);

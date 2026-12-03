@@ -2,7 +2,8 @@ import { Route, Routes, useLocation } from "react-router";
 import { useSyncStatus, checkServer } from "./lib/local/sync";
 import { Layout } from "./components/Layout";
 import { DialogsProvider } from "./components/dialogs";
-import { Loading } from "./components/ui";
+import { Button, Loading } from "./components/ui";
+import { useEffect, useState } from "react";
 import { useMe } from "./lib/hooks";
 import type { ReactNode } from "react";
 import { ConnectServer, Login, Setup, Unreachable } from "./pages/Auth";
@@ -33,7 +34,7 @@ export function App() {
 
   switch (sync.phase) {
     case "loading":
-      return <Loading />;
+      return <Starting />;
     case "connect":
       return <ConnectServer />;
     case "unreachable":
@@ -84,4 +85,26 @@ export function App() {
 /** Le pagine danno per scontato il profilo: al primo download dei dati si aspetta che arrivi. */
 function WhenProfileLoaded({ children }: { children: ReactNode }) {
   return useMe().data ? children : <Loading />;
+}
+
+/** Avvio: se dopo qualche secondo è ancora fermo (archivio del browser bloccato da un'altra scheda, rete lenta) si offre di ricaricare. */
+function Starting() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 10_000);
+    return () => clearTimeout(t);
+  }, []);
+  if (!slow) return <Loading />;
+  return (
+    <div className="mx-auto max-w-md px-6 py-16 text-center">
+      <p className="text-title-md font-semibold">L'avvio sta impiegando più del solito</p>
+      <p className="mt-2 text-body-md text-muted">
+        Di solito dipende da un'altra scheda di TeamFlow aperta che tiene occupati i dati del browser, oppure da una connessione lenta.
+        Chiudi le altre schede di TeamFlow e ricarica.
+      </p>
+      <Button className="mt-4" variant="primary" onClick={() => location.reload()}>
+        Ricarica
+      </Button>
+    </div>
+  );
 }

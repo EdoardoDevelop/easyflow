@@ -273,6 +273,8 @@ fn item_summary(w: &Value, r: &Refs) -> Value {
         "scadenza": w["due_date"],
         "ora_inizio": w["start_time"],
         "ora_scadenza": w["due_time"],
+        "host": w["host"],
+        "riferimento_esterno": w["external_ref"],
         "stima_ore": w["estimate_hours"],
         "ore_registrate": w["actual_hours"],
         "attivita_fatte": format!("{}/{}", w["tasks_done"], w["tasks_total"]),
@@ -319,6 +321,8 @@ fn tools() -> Value {
         "scadenza": { "type": ["string", "null"], "description": "Scadenza (AAAA-MM-GG)" },
         "ora_inizio": { "type": ["string", "null"], "description": "Ora di inizio (HH:MM), facoltativa: per appuntamenti e interventi a orario. Richiede la data di inizio; null per togliere" },
         "ora_scadenza": { "type": ["string", "null"], "description": "Ora della scadenza (HH:MM), facoltativa: es. «entro le 17». Richiede la scadenza; null per togliere. Senza ora il lavoro vale per tutta la giornata" },
+        "host": { "type": ["string", "null"], "description": "Host o asset coinvolti (nomi, IP, apparati), es. «srv-fs01, 10.0.1.12». null per togliere" },
+        "riferimento_esterno": { "type": ["string", "null"], "description": "Ticket esterno (cliente, fornitore, numero di guasto) o indirizzo, es. «INC0012345». null per togliere" },
         "stima_ore": { "type": ["number", "null"], "description": "Ore stimate" },
         "tag": { "type": "array", "items": { "type": "string" } },
         "collaboratori_ids": {
@@ -347,7 +351,7 @@ fn tools() -> Value {
             "title": "Cerca lavori",
             "description": "Cerca i lavori con filtri. Senza filtri restituisce i lavori aperti (non completati né annullati), dai più recenti.",
             "inputSchema": { "type": "object", "properties": {
-                "testo": { "type": "string", "description": "Testo da cercare in titolo, descrizione, tag o codice (es. TF-12)" },
+                "testo": { "type": "string", "description": "Testo da cercare in titolo, descrizione, tag, host, riferimento esterno o codice (es. TF-12)" },
                 "ambito": { "type": "string", "enum": ["aperti", "chiusi", "tutti"], "description": "aperti (predefinito), chiusi = completati o annullati, tutti" },
                 "stato": { "type": "string", "enum": status, "description": status_doc },
                 "priorita": { "type": "string", "enum": prio, "description": prio_doc },
@@ -527,6 +531,8 @@ const ITEM_MAP: &[(&str, &str)] = &[
     ("scadenza", "due_date"),
     ("ora_inizio", "start_time"),
     ("ora_scadenza", "due_time"),
+    ("host", "host"),
+    ("riferimento_esterno", "external_ref"),
     ("stima_ore", "estimate_hours"),
     ("tag", "tags"),
 ];
@@ -636,6 +642,8 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                             code == *t
                                 || w["title"].as_str().unwrap_or("").to_lowercase().contains(t)
                                 || w["description"].as_str().unwrap_or("").to_lowercase().contains(t)
+                                || w["host"].as_str().unwrap_or("").to_lowercase().contains(t)
+                                || w["external_ref"].as_str().unwrap_or("").to_lowercase().contains(t)
                                 || w["tags"].as_array().is_some_and(|tags| {
                                     tags.iter().any(|g| g.as_str().unwrap_or("").contains(t.as_str()))
                                 })

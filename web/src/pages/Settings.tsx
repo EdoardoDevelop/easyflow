@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ask } from "../components/confirm";
 import { Link, useLocation } from "react-router";
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Check, CloudDownload, Copy, KeyRound, Monitor, Plus, RefreshCw, Server, Trash2, UserPlus } from "lucide-react";
 import { describeSync, syncAgo } from "../components/SyncIndicator";
@@ -225,7 +226,7 @@ function InviteModal({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <div className="grid grid-cols-2 gap-4">
+      <div className="form-grid">
         <Field label="Nome e cognome" className="col-span-2">
           <input autoFocus className="input" value={f.name} onChange={(e) => set("name", e.target.value)} />
         </Field>
@@ -335,7 +336,9 @@ function ConnectionCard() {
                     const msg = s.pending
                       ? `Ci sono ${s.pending} modifiche non inviate: cambiando server andranno perse. Continuare?`
                       : "Cambiare server? I dati salvati su questo PC verranno cancellati e riscaricati dal nuovo server.";
-                    if (confirm(msg)) void changeServer();
+                    void ask({ title: "Cambiare server?", message: msg, confirmLabel: "Cambia server", danger: true }).then((ok) => {
+                      if (ok) void changeServer();
+                    });
                   }}
                 >
                   cambia
@@ -516,13 +519,16 @@ function ClaudeCard() {
                     <Button
                       size="sm"
                       disabled={del.isPending}
-                      onClick={() => {
+                      onClick={async () => {
                         if (
-                          confirm(
-                            t.oauth
-                              ? `Scollegare «${t.name}»? Per riusarlo andrà ricollegato dalle impostazioni dei connettori di Claude.`
-                              : `Revocare la chiave «${t.name}»? Claude collegato con questa chiave non potrà più accedere.`,
-                          )
+                          await ask({
+                            title: t.oauth ? `Scollegare «${t.name}»?` : `Revocare la chiave «${t.name}»?`,
+                            message: t.oauth
+                              ? "Per riusarlo andrà ricollegato dalle impostazioni dei connettori di Claude."
+                              : "Claude collegato con questa chiave non potrà più accedere.",
+                            confirmLabel: t.oauth ? "Scollega" : "Revoca",
+                            danger: true,
+                          })
                         )
                           del.mutate(t.id);
                       }}
@@ -673,8 +679,9 @@ function DisplaysCard() {
                     <Button
                       size="sm"
                       disabled={del.isPending}
-                      onClick={() => {
-                        if (confirm(`Revocare lo schermo «${d.name}»? Smetterà subito di mostrare i dati.`)) del.mutate(d.id);
+                      onClick={async () => {
+                        if (await ask({ title: `Revocare lo schermo «${d.name}»?`, message: "Smetterà subito di mostrare i dati.", confirmLabel: "Revoca", danger: true }))
+                          del.mutate(d.id);
                       }}
                     >
                       <Trash2 size={14} /> Revoca
@@ -818,7 +825,7 @@ function CategoriesManager({ canManage }: { canManage: boolean }) {
                     variant="ghost"
                     title={n > 0 ? "Usata da alcuni lavori: puoi solo archiviarla" : "Elimina"}
                     disabled={n > 0}
-                    onClick={() => confirm(`Eliminare la categoria «${c.name}»?`) && del.mutate(c.id)}
+                    onClick={async () => (await ask({ title: `Eliminare la categoria «${c.name}»?`, confirmLabel: "Elimina", danger: true })) && del.mutate(c.id)}
                   >
                     <Trash2 size={14} />
                   </Button>

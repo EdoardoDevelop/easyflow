@@ -82,6 +82,10 @@ export interface WorkItem {
   /** Ora facoltativa "HH:MM" (senza ora: tutta la giornata). */
   start_time?: string | null;
   due_time?: string | null;
+  /** Host o asset coinvolti (nomi, IP, apparati). */
+  host?: string | null;
+  /** Riferimento a un ticket esterno o indirizzo. */
+  external_ref?: string | null;
   estimate_hours: number | null;
   tags: string[];
   created_by: number | null;

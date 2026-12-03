@@ -17,6 +17,7 @@ struct App {
     router: Router,
     admin: String,
     path: std::path::PathBuf,
+    files_dir: std::path::PathBuf,
 }
 
 impl Drop for App {
@@ -24,6 +25,7 @@ impl Drop for App {
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", self.path.display()));
         }
+        let _ = std::fs::remove_dir_all(&self.files_dir);
     }
 }
 
@@ -34,7 +36,8 @@ fn password() -> String {
 async fn app() -> App {
     let path = std::env::temp_dir().join(format!("teamflow-test-{}.db", uuid::Uuid::new_v4().simple()));
     let db = teamflow_server::open_db(&path).await.expect("database di prova");
-    let router = teamflow_server::router(teamflow_server::AppState { db, secure_cookies: false }, &[]);
+    let files_dir = std::env::temp_dir().join(format!("teamflow-test-files-{}", uuid::Uuid::new_v4().simple()));
+    let router = teamflow_server::router(teamflow_server::AppState { db, secure_cookies: false, files_dir: files_dir.clone() }, &[]);
     let (st, v) = call(
         &router,
         "POST",
@@ -44,7 +47,7 @@ async fn app() -> App {
     )
     .await;
     assert_eq!(st, StatusCode::OK, "setup: {v}");
-    App { router, admin: v["token"].as_str().unwrap().to_string(), path }
+    App { router, admin: v["token"].as_str().unwrap().to_string(), path, files_dir }
 }
 
 async fn send(router: &Router, method: &str, path: &str, token: Option<&str>, body: Option<Value>, mutation: Option<&str>) -> (StatusCode, Value) {
@@ -378,4 +381,79 @@ async fn lo_schermo_in_ufficio_legge_soltanto() {
     a.ok("DELETE", &format!("/api/displays/{}", d["id"]), None).await;
     let (st, _) = call(&a.router, "GET", "/api/sync?since=0", Some(&key), None).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
+}
+
+// ------------------------------------------------------------------ host, riferimento esterno e allegati
+
+#[tokio::test]
+async fn host_e_riferimento_esterno() {
+    let a = app().await;
+    let w = a.ok("POST", "/api/work-items", Some(json!({ "title": "x", "host": "  srv-fs01, 10.0.1.12 ", "external_ref": "   " }))).await;
+    assert_eq!(w["host"], "srv-fs01, 10.0.1.12");
+    assert_eq!(w["external_ref"], Value::Null);
+    let id = w["id"].as_i64().unwrap();
+    let (st, _) = a.req("PATCH", &format!("/api/work-items/{id}"), Some(json!({ "external_ref": "x".repeat(201) }))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = a.req("PATCH", &format!("/api/work-items/{id}"), Some(json!({ "external_ref": "è".repeat(200) }))).await;
+    assert_eq!(st, StatusCode::OK, "200 caratteri (non byte) sono ammessi");
+    // Il campo arriva anche con la sincronizzazione.
+    let s = a.sync(0).await;
+    assert_eq!(s["changes"]["work_items"]["upsert"][0]["host"], "srv-fs01, 10.0.1.12");
+}
+
+async fn raw(a: &App, method: &str, path: &str, token: &str, headers: &[(&str, &str)], body: Vec<u8>) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let mut req = Request::builder().method(method).uri(path).header("Authorization", format!("Bearer {token}"));
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let res = a.router.clone().oneshot(req.body(Body::from(body)).unwrap()).await.unwrap();
+    let (st, h) = (res.status(), res.headers().clone());
+    (st, h, axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap().to_vec())
+}
+
+#[tokio::test]
+async fn allegati_caricamento_scaricamento_ed_eliminazione() {
+    let a = app().await;
+    let item = a.item(json!({ "title": "Con allegati" })).await;
+    let up = format!("/api/work-items/{item}/attachments");
+
+    // Nome con percorso e caratteri speciali: resta solo il nome, leggibile.
+    let (st, _, body) = raw(&a, "POST", &up, &a.admin, &[("Content-Type", "text/plain"), ("X-File-Name", "..%2F..%2Fsmb%20log%20%C3%A8.txt")], b"riga di log".to_vec()).await;
+    assert_eq!(st, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let log: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(log["name"], "smb log è.txt");
+    assert_eq!(log["size"], 11);
+
+    // Un HTML caricato non viene mai mostrato come pagina: si scarica come file generico.
+    let (_, _, body) = raw(&a, "POST", &up, &a.admin, &[("Content-Type", "text/html"), ("X-File-Name", "pagina.html")], b"<script>x</script>".to_vec()).await;
+    let html: Value = serde_json::from_slice(&body).unwrap();
+    let (st, h, data) = raw(&a, "GET", &format!("/api/attachments/{}", html["id"]), &a.admin, &[], vec![]).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(data, b"<script>x</script>");
+    assert_eq!(h["content-type"], "application/octet-stream");
+    assert!(h["content-disposition"].to_str().unwrap().starts_with("attachment"));
+    assert_eq!(h["x-content-type-options"], "nosniff");
+
+    let (st, h, data) = raw(&a, "GET", &format!("/api/attachments/{}", log["id"]), &a.admin, &[], vec![]).await;
+    assert_eq!((st, data.as_slice()), (StatusCode::OK, &b"riga di log"[..]));
+    assert!(h["content-disposition"].to_str().unwrap().starts_with("inline"));
+
+    let list = a.ok("GET", &up, None).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+
+    // File vuoto rifiutato; un membro non elimina gli allegati degli altri.
+    let (st, _, _) = raw(&a, "POST", &up, &a.admin, &[("X-File-Name", "vuoto.txt")], vec![]).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (_, member) = a.member("membro@prova.test").await;
+    let (st, _) = call(&a.router, "DELETE", &format!("/api/attachments/{}", log["id"]), Some(&member), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    a.ok("DELETE", &format!("/api/attachments/{}", log["id"]), None).await;
+    assert_eq!(a.ok("GET", &up, None).await.as_array().unwrap().len(), 1);
+    let files = || std::fs::read_dir(&a.files_dir).map(|d| d.count()).unwrap_or(0);
+    assert_eq!(files(), 1, "il file eliminato non resta sul disco");
+
+    // Eliminando il lavoro spariscono anche i suoi file.
+    a.ok("DELETE", &format!("/api/work-items/{item}"), None).await;
+    assert_eq!(files(), 0);
 }

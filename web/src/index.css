@@ -72,6 +72,37 @@
   --text-label-sm--line-height: 16px;
 }
 
+/* Tema scuro: stessi nomi dei colori, valori per sfondo scuro (classe .dark su <html>, vedi lib/theme.ts). */
+@custom-variant dark (&:where(.dark, .dark *));
+.dark {
+  color-scheme: dark;
+  --color-primary: #3b82f6;
+  --color-primary-hover: #60a5fa;
+  --color-primary-container: #1e3a8a;
+  --color-on-primary-container: #dbeafe;
+  --color-bg: #0b1120;
+  --color-surface: #111a2e;
+  --color-subtle: #1b2740;
+  --color-subtle-fg: #cbd5e1;
+  --color-line: #22304d;
+  --color-line-strong: #33456b;
+  --color-fg: #e2e8f0;
+  --color-muted: #94a3b8;
+
+  --color-success: #22c55e;
+  --color-success-bg: #052e1a;
+  --color-success-text: #86efac;
+  --color-warning: #f59e0b;
+  --color-warning-bg: #3a2604;
+  --color-warning-text: #fcd34d;
+  --color-danger: #ef4444;
+  --color-danger-bg: #3b0d0d;
+  --color-danger-text: #fca5a5;
+  --color-info: #38bdf8;
+  --color-info-bg: #082f49;
+  --color-info-text: #7dd3fc;
+}
+
 html,
 body,
 #root {
@@ -88,6 +119,15 @@ body {
 }
 .input-sm {
   @apply rounded-md border border-line bg-surface px-2 py-1 text-body-sm text-fg outline-none focus:border-primary;
+}
+/* Moduli: due colonne da tablet in su, una sul telefono (col-span-2 vale solo con due colonne). */
+.form-grid {
+  @apply grid grid-cols-1 gap-4 sm:grid-cols-2;
+}
+@media (width < 40rem) {
+  .form-grid > .col-span-2 {
+    grid-column: auto;
+  }
 }
 .label {
   @apply mb-1 block text-label-sm font-medium text-subtle-fg;

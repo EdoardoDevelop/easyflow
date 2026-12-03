@@ -9,7 +9,8 @@ Panoramica per l'utente in `README.md`; stato attuale e prossimi passi in `HANDO
 - **`server/`**: un unico binario Rust (Axum 0.8 + SQLx/SQLite + rust-embed). API REST sotto `/api`, interfaccia web
   incorporata nel binario (da `web/dist`, quindi **dopo ogni modifica all'interfaccia va ricompilato il server**).
   - `api.rs` (lavori, progetti, attività, ore, persone…), `sync.rs` (`GET /api/sync` + idempotenza `X-Mutation-Id`),
-    `auth.rs` (sessioni, chiavi `tfk_`, utente corrente), `tokens.rs` (chiavi personali), `mcp.rs` (endpoint `/mcp`
+    `auth.rs` (sessioni, chiavi `tfk_`, utente corrente), `attachments.rs` (allegati: file in `attachments/` accanto
+    al database, solo online, non sincronizzati), `tokens.rs` (chiavi personali), `mcp.rs` (endpoint `/mcp`
     per Claude), `oauth.rs` (OAuth 2.1 per il connettore di claude.ai), `categories.rs`, `customers.rs`, `demo.rs`.
   - `migrations/NNNN_*.sql`: applicate da sole all'avvio. **Mai modificare una migrazione già distribuita**: se ne
     aggiunge una nuova con il numero successivo.
@@ -22,6 +23,11 @@ Panoramica per l'utente in `README.md`; stato attuale e prossimi passi in `HANDO
 - **`desktop/`**: app Windows Tauri 2 che include `web/` e si collega alla VPS scelta al primo avvio.
 
 ## Regole importanti quando si modifica il codice
+
+- **Interfaccia**: niente `confirm()`/`prompt()` del browser: si usano `ask`/`askText` (`components/confirm.tsx`),
+  i messaggi `toast`/`undoable` (`components/toast.tsx`) e le finestre `Modal` (Esc chiude, Ctrl+Invio conferma).
+  Le pagine devono funzionare anche sotto i 768 px (menu a scomparsa); colori solo dai token, così vale anche il
+  tema scuro (`.dark` in `index.css`).
 
 - **Server e copia locale devono validare allo stesso modo.** Ogni regola aggiunta in `api.rs` (campi, validazioni,
   effetti collaterali come togliere il responsabile dai collaboratori) va replicata in `web/src/lib/local/replica.ts`,

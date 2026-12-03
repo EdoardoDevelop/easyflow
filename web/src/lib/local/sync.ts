@@ -88,6 +88,13 @@ let status: SyncStatus = {
 };
 
 const statusListeners = new Set<() => void>();
+const rejectListeners = new Set<(r: Rejected) => void>();
+
+/** Avvisa quando il server rifiuta una modifica in coda (per mostrarlo subito, non solo nelle impostazioni). */
+export function onRejected(l: (r: Rejected) => void) {
+  rejectListeners.add(l);
+  return () => rejectListeners.delete(l);
+}
 const dataListeners = new Set<() => void>();
 
 function freshMeta(): Meta {
@@ -130,7 +137,7 @@ const nowIso = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 
 // ------------------------------------------------------------------ rete
 
-function authHeaders(): Record<string, string> {
+export function authHeaders(): Record<string, string> {
   const t = getToken();
   return t ? { Authorization: `Bearer ${t}` } : {};
 }
@@ -374,10 +381,9 @@ async function push() {
       }
     } else {
       // Rifiutata dal server (permessi, dati non validi, elemento cancellato da altri): si scarta.
-      meta.rejected = [
-        { method: op.method, path: op.path, status: res.status, message: await readError(res), at: nowIso() },
-        ...meta.rejected,
-      ].slice(0, 20);
+      const rejected: Rejected = { method: op.method, path: op.path, status: res.status, message: await readError(res), at: nowIso() };
+      meta.rejected = [rejected, ...meta.rejected].slice(0, 20);
+      rejectListeners.forEach((l) => l(rejected));
       forceFull = true;
     }
     outbox.shift();

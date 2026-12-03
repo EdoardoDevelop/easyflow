@@ -49,7 +49,7 @@ export function Team() {
               <thead className="border-b border-line bg-bg">
                 <tr>
                   <th className="th">Persona</th>
-                  <th className="th">Disponibilità</th>
+                  <th className="th">Carico</th>
                   <th className="th text-right">In corso</th>
                   <th className="th text-right">In arrivo</th>
                   <th className="th text-right">Scaduti</th>
@@ -82,13 +82,16 @@ export function Team() {
                         </div>
                       </td>
                       <td className="td">
-                        {over ? (
-                          <Pill className="bg-danger-bg text-danger-text">Sovraccarico</Pill>
-                        ) : blocked.length ? (
-                          <Pill className="bg-warning-bg text-warning-text">{blocked.length} bloccati</Pill>
-                        ) : (
-                          <Pill className="bg-success-bg text-success-text">Disponibile</Pill>
-                        )}
+                        <div className="flex flex-wrap gap-1">
+                          {over ? (
+                            <Pill className="bg-danger-bg text-danger-text">Sovraccarico</Pill>
+                          ) : w.hours >= u.capacity_hours * 0.85 ? (
+                            <Pill className="bg-warning-bg text-warning-text">Quasi pieno</Pill>
+                          ) : (
+                            <Pill className="bg-success-bg text-success-text">Disponibile</Pill>
+                          )}
+                          {blocked.length > 0 && <Pill className="bg-subtle text-subtle-fg">{blocked.length} bloccati</Pill>}
+                        </div>
                       </td>
                       <td className="td text-right tabular-nums">{activeNow.length}</td>
                       <td className="td text-right tabular-nums">{upcoming.length}</td>

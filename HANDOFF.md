@@ -37,6 +37,11 @@ Aggiornato al 3 dicembre 2026, versione **0.4.2**, rilasciata sulla VPS il 3 dic
   dei cicli, ricalcolo a catena delle attività successive e Gantt anche per un singolo lavoro (`/gantt?lavoro=ID`);
   test automatici del server e del client e workflow CI.
 
+- **UX per sistemisti** (0.4.3): uso da telefono, ricerca immediata e scorciatoie, viste rapide e azioni su più
+  lavori, campi host e riferimento esterno (migrazione `0009`), Markdown, allegati (migrazione `0010`, file in
+  `attachments/` accanto al database, solo online), timer delle ore, messaggi di conferma con «Annulla», tema scuro.
+  Dettagli in «Uso quotidiano» del README.
+
 ## Da verificare
 
 - **Connettore di claude.ai sulla VPS**: non ancora provato da claude.ai con la porta non standard 18443. Se dà errore,
@@ -58,7 +63,6 @@ Aggiornato al 3 dicembre 2026, versione **0.4.2**, rilasciata sulla VPS il 3 dic
 
 Dalla sezione «Da fare» del README:
 
-- Allegati ai lavori (la sezione c'è nel design Stitch, non ancora implementata).
 - Flag «fatturabile» e approvazione dei timesheet (le opzioni sono salvate ma non ancora attive).
 - Notifiche push dalla PWA e risoluzione guidata dei conflitti sullo stesso campo.
 

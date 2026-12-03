@@ -46,10 +46,10 @@ export function Dashboard() {
   if (active.isLoading) return <Loading />;
 
   return (
-    <>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="flex flex-col">
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3 md:mb-6">
         <div>
-          <h1 className="text-headline-lg font-semibold">
+          <h1 className="text-headline-md font-semibold md:text-headline-lg">
             {greeting()}, {firstName(me.name)}
           </h1>
           <p className="mt-1 text-body-md text-muted first-letter:uppercase">
@@ -61,7 +61,8 @@ export function Dashboard() {
         </Button>
       </div>
 
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      {/* Sul telefono prima «Il mio lavoro», poi i numeri del team. */}
+      <div className="order-3 mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:order-none lg:mt-0 lg:mb-6 lg:grid-cols-5">
         <Kpi label="Lavori attivi" value={working.length} hint={`tra ${owners.size} responsabili`} to="/lavori" />
         <Kpi
           label="Backlog"
@@ -80,7 +81,7 @@ export function Dashboard() {
         <Kpi label="Completati nel mese" value={doneMonth.length} hint="dal 1° del mese" tone="text-success" to="/archivio" />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_360px]">
+      <div className="order-2 grid grid-cols-1 gap-6 lg:order-none xl:grid-cols-[1fr_360px]">
         <div className="min-w-0 space-y-6">
           <Card
             title={
@@ -99,8 +100,8 @@ export function Dashboard() {
             ) : (
               <ul className="divide-y divide-line">
                 {mine.slice(0, 6).map((i) => (
-                  <li key={i.id} className="flex items-center gap-4 px-4 py-3 hover:bg-bg">
-                    <span className="mono w-14 shrink-0">{tfId(i.id)}</span>
+                  <li key={i.id} className="flex items-center gap-3 px-4 py-3 hover:bg-bg sm:gap-4">
+                    <span className="mono hidden w-14 shrink-0 sm:block">{tfId(i.id)}</span>
                     <div className="min-w-0 flex-1">
                       <Link to={`/lavori/${i.id}`} className="block truncate font-medium hover:text-primary">
                         {i.title}
@@ -110,9 +111,11 @@ export function Dashboard() {
                         <ContextLine item={i} className="truncate" />
                       </div>
                     </div>
-                    <PriorityBadge p={i.priority} />
-                    <StatusBadge s={i.status} />
-                    <span className="w-28 text-right text-body-sm">
+                    <span className="hidden sm:contents">
+                      <PriorityBadge p={i.priority} />
+                      <StatusBadge s={i.status} />
+                    </span>
+                    <span className="shrink-0 text-right text-body-sm sm:w-28">
                       <DueDate item={i} short />
                     </span>
                   </li>
@@ -136,8 +139,8 @@ export function Dashboard() {
                 <thead className="border-b border-line bg-bg">
                   <tr>
                     <th className="th">Lavoro</th>
-                    <th className="th">Responsabile</th>
-                    <th className="th">Stato</th>
+                    <th className="th hidden sm:table-cell">Responsabile</th>
+                    <th className="th hidden sm:table-cell">Stato</th>
                     <th className="th text-right">Scadenza</th>
                   </tr>
                 </thead>
@@ -150,10 +153,10 @@ export function Dashboard() {
                         </Link>
                         <ContextLine item={i} className="block truncate" />
                       </td>
-                      <td className="td">
+                      <td className="td hidden sm:table-cell">
                         <Person user={L.user(i.owner_id)} others={(i.collaborators ?? []).map((c) => L.user(c))} />
                       </td>
-                      <td className="td">
+                      <td className="td hidden sm:table-cell">
                         <StatusBadge s={i.status} />
                       </td>
                       <td className="td text-right">
@@ -229,7 +232,7 @@ export function Dashboard() {
           </Card>
         </div>
       </div>
-    </>
+    </div>
   );
 }
 

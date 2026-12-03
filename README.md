@@ -114,8 +114,11 @@ Caddy ottiene e rinnova da solo il certificato HTTPS. Il database sta nel volume
 
 ```bash
 docker run --rm -v teamflow_teamflow-data:/data -v "$PWD":/backup alpine \
-  sh -c 'apk add --no-cache sqlite >/dev/null && sqlite3 /data/teamflow.db ".backup /backup/teamflow-$(date +%F).db"'
+  sh -c 'apk add --no-cache sqlite >/dev/null && sqlite3 /data/teamflow.db ".backup /backup/teamflow-$(date +%F).db" \
+         && tar -czf /backup/allegati-$(date +%F).tar.gz -C /data attachments 2>/dev/null; true'
 ```
+
+Gli allegati dei lavori stanno nello stesso volume, nella cartella `attachments` accanto al database.
 
 **Aggiornamento**: `git pull && docker compose up -d --build` (le migrazioni del database partono da sole).
 
@@ -183,6 +186,24 @@ Opzioni nell'indirizzo (prima del `#`): `?secondi=45` per la durata di ogni sche
    La modalità kiosk di Edge non conserva i dati alla chiusura, per questo il comando contiene il collegamento completo.
 3. Per uscire dalla modalità kiosk: `Alt+F4`.
 
+## Uso quotidiano
+
+Pensato per sistemisti che lo usano tutto il giorno, anche dal telefono:
+
+- **Telefono**: menu a scomparsa, moduli e pagine a una colonna, finestre che salgono dal basso.
+- **Ricerca immediata** (`Ctrl K` o `/`): lavori per codice, titolo, host, tag, riferimento esterno o descrizione,
+  progetti e clienti; senza testo mostra i lavori aggiornati di recente.
+- **Scorciatoie** (`?` per l'elenco): `N` nuovo lavoro, `R` registra ore, `G` poi `D`/`M`/`B`/`L`/`T`/`S` per
+  andare alle pagine, `Ctrl Invio` salva il modulo aperto.
+- **Tutti i lavori**: viste rapide (miei, urgenti, scaduti, bloccati, senza responsabile), viste salvate sul
+  dispositivo e selezione multipla per cambiare stato, priorità o responsabile a più lavori insieme.
+- **Lavori**: campi *Host / asset* e *Riferimento esterno* (ticket di cliente o fornitore), descrizione e commenti
+  in Markdown leggero (blocchi di codice con «Copia», link), **allegati** (anche incollando uno screenshot con
+  `Ctrl V`, fino a 25 MB, solo online) e **timer** delle ore: fermandolo si apre «Registra ore» già compilato.
+- **Conferme e annullamento**: messaggi brevi dopo il salvataggio; eliminazioni di lavori, attività e ore con
+  «Annulla» per qualche secondo; le modifiche rifiutate dal server vengono segnalate subito.
+- **Tema scuro** (menu utente → Tema), anche automatico secondo il sistema.
+
 ## Ruoli
 
 - **Amministratore**: gestisce persone, password e impostazioni.
@@ -191,6 +212,5 @@ Opzioni nell'indirizzo (prima del `#`): `?secondi=45` per la durata di ogni sche
 
 ## Da fare
 
-- Allegati ai lavori (la sezione c'è nel design Stitch, non ancora implementata).
 - Flag «fatturabile» e approvazione dei timesheet (le opzioni sono salvate ma non ancora attive).
 - Notifiche push dalla PWA e risoluzione guidata dei conflitti sullo stesso campo.

@@ -6,6 +6,9 @@ import { App } from "./App";
 import { isDesktop } from "./lib/config";
 import { initSession, onDataChange } from "./lib/local/sync";
 import "./index.css";
+import { applyTheme } from "./lib/theme";
+
+applyTheme();
 
 // Le letture arrivano dalla copia locale: niente pause quando il dispositivo è offline,
 // e si ricarica solo quando i dati locali cambiano (modifica o sincronizzazione).

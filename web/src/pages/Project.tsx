@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ask } from "../components/confirm";
 import { Link, useNavigate, useParams } from "react-router";
 import { CalendarRange, Diamond, Pencil, Plus, Trash2 } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
@@ -197,9 +198,13 @@ export function ProjectPage() {
               <Button
                 variant="danger"
                 size="sm"
-                onClick={() =>
-                  confirm(`Eliminare il progetto «${p.name}»? I lavori resteranno, senza progetto.`) &&
-                  del.mutate(undefined, { onSuccess: () => navigate("/progetti") })
+                onClick={async () =>
+                  (await ask({
+                    title: `Eliminare il progetto «${p.name}»?`,
+                    message: "I lavori resteranno, senza progetto. Le milestone del progetto verranno cancellate.",
+                    confirmLabel: "Elimina progetto",
+                    danger: true,
+                  })) && del.mutate(undefined, { onSuccess: () => navigate("/progetti") })
                 }
               >
                 <Trash2 size={14} /> Elimina progetto

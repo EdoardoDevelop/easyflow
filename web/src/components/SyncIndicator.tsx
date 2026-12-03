@@ -46,7 +46,7 @@ export function SyncIndicator() {
       className={cx("flex items-center gap-1.5 rounded-full px-2.5 py-1 text-label-sm font-medium whitespace-nowrap", TONE[d.tone])}
     >
       <Icon size={14} className={d.tone === "busy" ? "animate-spin" : undefined} />
-      <span className="max-w-40 truncate">{short}</span>
+      <span className={cx("max-w-40 truncate", d.tone === "ok" && "hidden sm:inline")}>{short}</span>
     </Link>
   );
 }

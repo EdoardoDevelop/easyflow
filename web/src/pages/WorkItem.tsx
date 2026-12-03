@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { CheckCircle2, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { CheckCircle2, ExternalLink, Pencil, Play, Plus, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { Avatar, Button, Card, CategoryBadge, Empty, ErrorBox, Loading, PriorityBadge, StatusBadge, cx } from "../components/ui";
 import { ActivityText } from "./Dashboard";
+import { Markdown, MarkdownHint } from "../components/Markdown";
+import { toast, undoable } from "../components/toast";
+import { Attachments } from "../components/Attachments";
+import { startTimer, stopTimer, useTimer } from "../lib/timer";
 import { api, type Priority, type Status, type WorkItemDetail } from "../lib/api";
 import { fmtAgo, fmtDate, fmtDateTime, fmtHours, todayISO } from "../lib/dates";
 import { useAction, useActivity, useItem, useItems, useLookups, useMe, useResolvedId } from "../lib/hooks";
@@ -62,6 +66,8 @@ function Detail({ item }: { item: WorkItemDetail }) {
   const activity = useActivity({ work_item_id: item.id, limit: 30 });
   const patch = useAction((body: Record<string, unknown>) => api.patch(`/work-items/${item.id}`, body));
   const remove = useAction(() => api.del(`/work-items/${item.id}`));
+  const timer = useTimer();
+  const timing = timer?.work_item_id === item.id;
   const closed = item.status === "done" || item.status === "cancelled";
   const project = L.project(item.project_id);
   const customer = L.customer(item.customer_id);
@@ -79,16 +85,44 @@ function Detail({ item }: { item: WorkItemDetail }) {
             <StatusBadge s={item.status} />
             <PriorityBadge p={item.priority} />
             {isOverdue(item) && <span className="text-body-sm font-medium text-danger">Scaduto</span>}
-            <div className="ml-auto flex gap-2">
+            <div className="ml-auto flex flex-wrap gap-2">
               <Button size="sm" variant="ghost" onClick={() => openWorkItem(item)}>
                 <Pencil size={14} /> Modifica
               </Button>
+              {!closed &&
+                (timing ? (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => {
+                      const r = stopTimer();
+                      if (r) openLogTime({ work_item_id: item.id, hours: r.hours });
+                    }}
+                  >
+                    <Square size={12} fill="currentColor" /> Ferma e registra
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      if (timer) toast(`Timer spostato da ${tfId(timer.work_item_id)} a ${tfId(item.id)}`, { tone: "info" });
+                      startTimer(item.id, item.title);
+                    }}
+                    title="Conta il tempo dell'intervento: fermandolo si registrano le ore"
+                  >
+                    <Play size={13} /> Avvia timer
+                  </Button>
+                ))}
               {closed ? (
                 <Button size="sm" onClick={() => patch.mutate({ status: "in_progress" })}>
                   <RotateCcw size={14} /> Riapri
                 </Button>
               ) : (
-                <Button size="sm" variant="primary" onClick={() => patch.mutate({ status: "done" })}>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => patch.mutate({ status: "done" }, { onSuccess: () => toast(`${tfId(item.id)} completato`) })}
+                >
                   <CheckCircle2 size={14} /> Segna come completato
                 </Button>
               )}
@@ -191,6 +225,24 @@ function Detail({ item }: { item: WorkItemDetail }) {
                 </span>
               </div>
             </Info>
+            <Info label="Host / asset">
+              <TextField
+                value={item.host}
+                mono
+                placeholder="srv-fs01, 10.0.1.12"
+                label="Host o asset"
+                onSave={(v) => patch.mutate({ host: v })}
+              />
+            </Info>
+            <Info label="Riferimento esterno">
+              <TextField
+                value={item.external_ref}
+                placeholder="Ticket del cliente o fornitore"
+                label="Riferimento esterno"
+                onSave={(v) => patch.mutate({ external_ref: v })}
+                link
+              />
+            </Info>
             <Info label="Progetto">
               {project ? (
                 <Link to={`/progetti/${project.id}`} className="font-medium text-primary hover:underline">
@@ -221,8 +273,23 @@ function Detail({ item }: { item: WorkItemDetail }) {
         >
           {descEdit ? (
             <div className="space-y-2">
-              <textarea autoFocus className="input min-h-32" value={desc} onChange={(e) => setDesc(e.target.value)} />
-              <div className="flex justify-end gap-2">
+              <textarea
+                autoFocus
+                className="input min-h-40"
+                value={desc}
+                onChange={(e) => setDesc(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) patch.mutate({ description: desc }, { onSuccess: () => setDescEdit(false) });
+                  if (e.key === "Escape") {
+                    setDesc(item.description);
+                    setDescEdit(false);
+                  }
+                }}
+              />
+              <div className="flex items-center justify-end gap-2">
+                <span className="mr-auto text-label-sm text-muted">
+                  <MarkdownHint /> · Ctrl+Invio salva
+                </span>
                 <Button
                   size="sm"
                   onClick={() => {
@@ -242,13 +309,14 @@ function Detail({ item }: { item: WorkItemDetail }) {
               </div>
             </div>
           ) : item.description ? (
-            <p className="whitespace-pre-wrap text-body-md leading-relaxed text-subtle-fg">{item.description}</p>
+            <Markdown text={item.description} />
           ) : (
             <p className="text-body-md text-muted italic">Nessuna descrizione.</p>
           )}
         </Card>
 
         <Tasks item={item} />
+        <Attachments itemId={item.id} />
         <Comments item={item} />
 
         <Card title="Cronologia">
@@ -272,8 +340,10 @@ function Detail({ item }: { item: WorkItemDetail }) {
               variant="danger"
               size="sm"
               onClick={() => {
-                if (confirm(`Eliminare definitivamente ${tfId(item.id)}? Commenti, attività e ore registrate verranno persi.`))
-                  remove.mutate(undefined, { onSuccess: () => navigate("/lavori") });
+                navigate("/lavori");
+                undoable(`${tfId(item.id)} eliminato, con commenti, attività e ore`, () =>
+                  remove.mutate(undefined, { onError: (e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }) }),
+                );
               }}
             >
               <Trash2 size={14} /> Elimina lavoro
@@ -341,6 +411,47 @@ function Info({ label, children, className }: { label: string; children: React.R
   );
 }
 
+/** Campo di testo breve modificabile al volo: salva uscendo dal campo o con Invio; vuoto = nessun valore. */
+function TextField({
+  value,
+  onSave,
+  placeholder,
+  label,
+  mono,
+  link,
+}: {
+  value?: string | null;
+  onSave: (v: string | null) => void;
+  placeholder: string;
+  label: string;
+  mono?: boolean;
+  link?: boolean;
+}) {
+  const url = link && value && /^https?:\/\//i.test(value) ? value : null;
+  return (
+    <div className="flex items-center gap-1">
+      <input
+        key={value ?? ""}
+        className={cx("input-sm w-full min-w-0", mono && "font-mono")}
+        defaultValue={value ?? ""}
+        placeholder={placeholder}
+        maxLength={200}
+        aria-label={label}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        onBlur={(e) => {
+          const v = e.target.value.trim() || null;
+          if (v !== (value ?? null)) onSave(v);
+        }}
+      />
+      {url && (
+        <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0 rounded p-1 text-primary hover:bg-subtle" aria-label="Apri il riferimento">
+          <ExternalLink size={14} />
+        </a>
+      )}
+    </div>
+  );
+}
+
 function Tasks({ item }: { item: WorkItemDetail }) {
   const L = useLookups();
   const [title, setTitle] = useState("");
@@ -399,8 +510,8 @@ function Tasks({ item }: { item: WorkItemDetail }) {
               ))}
             </select>
             <button
-              onClick={() => del.mutate(t.id)}
-              className="text-muted opacity-0 group-hover:opacity-100 hover:text-danger"
+              onClick={() => undoable(`Attività «${t.title}» eliminata`, () => del.mutate(t.id))}
+              className="text-muted hover:text-danger sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
               aria-label="Elimina attività"
             >
               <Trash2 size={15} />
@@ -442,7 +553,7 @@ function Comments({ item }: { item: WorkItemDetail }) {
                 <span className="font-medium">{c.author_name ?? "—"}</span>{" "}
                 <span className="text-muted">· {fmtDateTime(c.created_at)}</span>
               </div>
-              <p className="mt-1 whitespace-pre-wrap text-body-md text-subtle-fg">{c.body}</p>
+              <Markdown text={c.body} className="mt-1" />
             </div>
           </li>
         ))}
@@ -457,7 +568,7 @@ function Comments({ item }: { item: WorkItemDetail }) {
         <textarea
           className="input min-h-10 flex-1 resize-y"
           rows={2}
-          placeholder="Scrivi un aggiornamento per il team…"
+          placeholder="Aggiornamento per il team (Markdown, Ctrl+Invio per pubblicare)…"
           value={body}
           onChange={(e) => setBody(e.target.value)}
           onKeyDown={(e) => {
@@ -563,8 +674,8 @@ function TimeList({ item }: { item: WorkItemDetail }) {
             <span className="font-medium tabular-nums">{fmtHours(t.hours)}</span>
             {(t.user_id === me.id || me.role !== "member") && (
               <button
-                onClick={() => confirm("Eliminare questa registrazione?") && del.mutate(t.id)}
-                className="text-muted opacity-0 group-hover:opacity-100 hover:text-danger"
+                onClick={() => undoable(`${fmtHours(t.hours)} del ${fmtDate(t.date)} eliminate`, () => del.mutate(t.id))}
+                className="text-muted hover:text-danger sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
                 aria-label="Elimina"
               >
                 <Trash2 size={14} />

@@ -118,7 +118,7 @@ export function Setup() {
 
   return (
     <Shell title="Configura il workspace" subtitle="Primo avvio: crea l'account amministratore del team.">
-      <form onSubmit={submit} className="grid grid-cols-2 gap-4">
+      <form onSubmit={submit} className="form-grid">
         <Field label="Nome e cognome" className="col-span-2">
           <input className="input" autoFocus value={f.name} onChange={(e) => set("name", e.target.value)} />
         </Field>

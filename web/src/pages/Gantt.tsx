@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { ask } from "../components/confirm";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Diamond, Plus } from "lucide-react";
 import { GanttGrid, type Link as DepLink, type Row } from "../components/GanttGrid";
@@ -447,7 +448,10 @@ function TaskModal({
             <Button
               variant="danger"
               className="mr-auto"
-              onClick={() => confirm("Eliminare l'attività?") && del.mutate(undefined, { onSuccess: onClose })}
+              onClick={async () =>
+                (await ask({ title: "Eliminare l'attività?", message: "Le attività che la seguono resteranno, senza predecessore.", confirmLabel: "Elimina", danger: true })) &&
+                del.mutate(undefined, { onSuccess: onClose })
+              }
             >
               Elimina
             </Button>
@@ -463,7 +467,7 @@ function TaskModal({
         </>
       }
     >
-      <div className="grid grid-cols-2 gap-4">
+      <div className="form-grid">
         <Field label="Lavoro" className="col-span-2">
           <select className="input" disabled={editing} value={f.work_item_id} onChange={(e) => set("work_item_id", Number(e.target.value))}>
             {items.map((i) => (

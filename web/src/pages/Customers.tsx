@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router";
+import { useEffect, useMemo, useState } from "react";
+import { ask } from "../components/confirm";
+import { Link, useSearchParams } from "react-router";
 import { Building2, Mail, Phone, Plus, Search, Trash2 } from "lucide-react";
 import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Pill, StatusBadge, Tabs } from "../components/ui";
 import { api, type Customer } from "../lib/api";
@@ -18,6 +19,16 @@ export function CustomersPage() {
   const [view, setView] = useState<"active" | "archived" | "all">("active");
   const [text, setText] = useState("");
   const [edit, setEdit] = useState<Draft | null>(null);
+  // Arrivando dalla ricerca (/clienti?cliente=ID) si apre la scheda del cliente.
+  const [sp, setSp] = useSearchParams();
+  const wanted = Number(sp.get("cliente"));
+  useEffect(() => {
+    const c = wanted ? L.customer(wanted) : undefined;
+    if (c) {
+      setEdit(c);
+      setSp({}, { replace: true });
+    }
+  }, [wanted, L, setSp]);
 
   const stats = useMemo(() => {
     const m = new Map<number, { projects: number; open: number; total: number; hours: number }>();
@@ -160,7 +171,10 @@ function CustomerModal({ draft, onClose }: { draft: Draft; onClose: () => void }
               className="mr-auto"
               disabled={used || del.isPending}
               title={used ? "Ha lavori o progetti collegati: puoi archiviarlo" : "Elimina il cliente"}
-              onClick={() => confirm(`Eliminare il cliente «${draft.name}»?`) && del.mutate(undefined, { onSuccess: onClose })}
+              onClick={async () =>
+                (await ask({ title: `Eliminare il cliente «${draft.name}»?`, confirmLabel: "Elimina", danger: true })) &&
+                del.mutate(undefined, { onSuccess: onClose })
+              }
             >
               <Trash2 size={14} /> Elimina
             </Button>
@@ -172,7 +186,7 @@ function CustomerModal({ draft, onClose }: { draft: Draft; onClose: () => void }
         </>
       }
     >
-      <div className="grid grid-cols-2 gap-4">
+      <div className="form-grid">
         <Field label="Ragione sociale / nome" className="col-span-2">
           <input autoFocus className="input" value={f.name} onChange={(e) => set("name", e.target.value)} />
         </Field>
