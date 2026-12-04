@@ -7,3 +7,4 @@ data/
 *.db-wal
 desktop/src-tauri/gen/
 *.tsbuildinfo
+*.local.md

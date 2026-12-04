@@ -2,7 +2,7 @@
 # Non tocca nulla di esistente: gira su una porta sua (EASYFLOW_PORT) e usa in sola
 # lettura il certificato Let's Encrypt già presente per il dominio.
 #
-#   EASYFLOW_DOMAIN=localvps.ddns.net EASYFLOW_PORT=18443 \
+#   EASYFLOW_DOMAIN=easyflow.miodominio.it EASYFLOW_PORT=18443 \
 #     docker compose -p easyflow -f deploy/docker-compose.porta.yml up -d --build
 #
 # L'app sarà su https://EASYFLOW_DOMAIN:EASYFLOW_PORT

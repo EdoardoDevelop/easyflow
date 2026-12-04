@@ -6,8 +6,8 @@ Aggiornato al 4 dicembre 2026, versione **0.5.1** (l'app si chiamava TeamFlow fi
 
 | Cosa | Stato |
 |---|---|
-| Codice | GitHub privato `EdoardoDevelop/easyflow`, branch `main` (primo commit = 0.4.1; il vecchio repository `teamflow` ha la stessa storia fino alla 0.4.10) |
-| Produzione | `https://localvps.ddns.net:18443`, container `easyflow-easyflow-1` + `easyflow-caddy-1`, 0.5.1 attiva (backup prima di ogni rilascio in `~/easyflow/backup`) |
+| Codice | GitHub pubblico `EdoardoDevelop/easyflow`, branch `main` (primo commit = 0.4.1; il vecchio repository `teamflow` ha la stessa storia fino alla 0.4.10) |
+| Produzione | VPS (indirizzo e procedura in `VPS.local.md`, fuori da git), container `easyflow-easyflow-1` + `easyflow-caddy-1`, 0.5.1 attiva (backup prima di ogni rilascio in `~/easyflow/backup`) |
 | App desktop | Installer `target\release\bundle\nsis\EasyFlow_0.5.1_x64-setup.exe, anche nelle release GitHub` (lo installa Edoardo) |
 | PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
 

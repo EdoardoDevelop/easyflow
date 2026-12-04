@@ -103,7 +103,8 @@ già distribuite citano ancora TeamFlow nei commenti: restano così, perché non
 ## Versioni e rilascio
 
 - La versione sta in **due posti**: `Cargo.toml` (workspace) e `desktop/src-tauri/tauri.conf.json`. Aggiornarli insieme.
-- Repository privato GitHub `EdoardoDevelop/easyflow`, branch `main`.
+- Repository pubblico GitHub `EdoardoDevelop/easyflow`, branch `main`: mai committare indirizzi, accessi o dati della
+  produzione (vanno in `VPS.local.md`).
 - **Release GitHub**: un tag annotato `vX.Y.Z` (uguale alla versione) avvia `.github/workflows/release.yml`, che
   compila gli installer su Windows e pubblica la release con il messaggio del tag come testo:
   `git tag -a v0.4.8 -m "…novità…"` e poi `git push origin v0.4.8`. Il workflow si può rilanciare a mano su un tag
@@ -113,26 +114,19 @@ già distribuite citano ancora TeamFlow nei commenti: restano così, perché non
 
 ## VPS (produzione)
 
-EasyFlow gira su `https://localvps.ddns.net:18443` (Docker: `deploy/docker-compose.porta.yml`, Caddy sulla porta 18443
-con il certificato Let's Encrypt già presente sull'host, in sola lettura).
+Il repository è **pubblico**: indirizzo, accessi e procedura di aggiornamento della VPS di produzione stanno in
+`VPS.local.md` nella cartella del progetto, ignorato da git (`*.local.md`). Leggerlo prima di qualsiasi intervento
+sulla VPS; se manca su questo PC, chiederlo a Edoardo. Le regole che valgono sempre:
 
 - **Non cancellare e non toccare nulla di ciò che c'è già sulla VPS** oltre ai container del progetto `easyflow` e alla
-  cartella `~/easyflow`. Niente modifiche a nginx/aaPanel, firewall o altri servizi.
-- Docker richiede `sudo -n` (l'utente `ubuntu` non è nel gruppo docker).
+  sua cartella. Il database (volume Docker) non va mai ricreato o svuotato; backup prima di ogni aggiornamento.
 - **Fine riga LF**: sqlx confronta la firma delle migrazioni già applicate con i file; con fine riga CRLF il server
   non parte («migration 1 was previously applied but has been modified»). Su Windows impacchettare con
-  `git -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o easyflow.tar.gz HEAD` (non con `tar` della
-  cartella di lavoro, che ha i CRLF) e controllare prima dell'avvio con `sha384sum server/migrations/*.sql`.
-- Prima dell'aggiornamento: backup del database in `~/easyflow/backup` (comando nel README).
-- Aggiornamento: impacchettare i sorgenti (senza `target`, `node_modules`, `web/dist`, `data`, `.git`,
-  `desktop/src-tauri/gen`), copiarli in `/tmp` via `scp`, estrarli in `~/easyflow` e poi:
-  `sudo -n env EASYFLOW_DOMAIN=localvps.ddns.net EASYFLOW_PORT=18443 docker compose -p easyflow -f deploy/docker-compose.porta.yml up -d --build`
-- Verifiche dopo il rilascio: l'hash di `index-*.js` servito coincide con `web/dist`, `POST /mcp` senza token risponde
-  401, `sudo -n docker logs --tail 20 easyflow-easyflow-1` senza errori.
-- Il database è nel volume `easyflow_easyflow-data`: non va mai ricreato o svuotato.
+  `git -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o easyflow.tar.gz HEAD`.
 
 ## Sicurezza e dati
 
+- Il repository è pubblico: niente dati di produzione nei commit (indirizzi della VPS, nomi di clienti veri, log).
 - Mai salvare (in file, memoria o commit) password, token, chiavi API o cookie, nemmeno di prova; non ripeterli in chat.
 - Nel database restano solo hash: password (argon2), chiavi e token (SHA-256).
 - Non committare database (`*.db`), la cartella `data/` né file di prova con credenziali.
