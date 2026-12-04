@@ -87,6 +87,7 @@ Variabili del server:
 ```powershell
 cd desktop; npm install
 npm run build        # compila web + app e crea gli installer in target\release\bundle\ (nsis e msi)
+                     # serve la chiave di firma: $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content <file .key> -Raw
 npm run build:exe    # solo l'eseguibile: target\release\easyflow-desktop.exe
 ```
 
@@ -98,6 +99,27 @@ EasyFlow e poi mostra l'accesso. Il server si può cambiare dalla schermata di a
 
 Sviluppo: `npm run dev` in `desktop/` avvia Vite e apre l'app su `http://localhost:5173`; in quel caso avvia il server
 con `EASYFLOW_CORS_ORIGINS=http://localhost:5173`.
+
+## Aggiornamenti
+
+- **App desktop**: controlla le release GitHub 5 secondi dopo l'avvio e poi ogni 6 ore (anche a mano da
+  *Impostazioni → Connessione e sincronizzazione → Controlla aggiornamenti*). Se c'è una versione nuova compare un
+  avviso sotto la barra in alto con **Installa e riavvia**: l'app prova a inviare le modifiche in coda, scarica
+  l'installer, lo installa senza domande e si riavvia. Le modifiche non ancora inviate restano sul PC e partono al
+  riavvio. «Più tardi» nasconde l'avviso fino al prossimo avvio.
+- **Come funziona**: il workflow di rilascio firma gli installer e pubblica nella release anche `latest.json`
+  (versione, note, indirizzo e firma dell'installer NSIS). L'app lo legge da
+  `https://github.com/EdoardoDevelop/easyflow/releases/latest/download/latest.json` e installa solo un file firmato
+  con la chiave privata che corrisponde alla chiave pubblica in `desktop/src-tauri/tauri.conf.json`
+  (`plugins.updater.pubkey`).
+- **Chiave di firma**: la chiave privata va nel secret GitHub `TAURI_SIGNING_PRIVATE_KEY` (e, se ha una password, in
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Tenerne una copia sicura: **se si perde, le app installate non accettano più
+  aggiornamenti** e vanno reinstallate a mano con una chiave nuova. Una chiave nuova si crea con
+  `npx tauri signer generate -w <file .key>` in `desktop/`, poi la chiave pubblica va in `tauri.conf.json`.
+- **PWA e browser**: l'interfaccia arriva dalla VPS. Ogni 10 minuti, e quando la finestra torna in primo piano, si
+  controlla se la VPS serve una versione nuova; in quel caso l'avviso propone **Ricarica**. Lo schermo in ufficio si
+  ricarica da solo.
+- La prima versione con l'aggiornamento automatico (0.5.2) va installata a mano; dalle successive non serve più.
 
 ## Deploy su VPS (Docker)
 

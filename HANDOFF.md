@@ -1,6 +1,6 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 4 dicembre 2026, versione **0.5.1** (l'app si chiamava TeamFlow fino alla 0.4.10), rilasciata sulla VPS il 4 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 4 dicembre 2026, versione **0.5.2** (non ancora rilasciata; in produzione 0.5.1) (l'app si chiamava TeamFlow fino alla 0.4.10), rilasciata sulla VPS il 4 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
@@ -72,6 +72,11 @@ Aggiornato al 4 dicembre 2026, versione **0.5.1** (l'app si chiamava TeamFlow fi
   0.5.1 cambiati anche i nomi interni: sulla VPS cartella `~/easyflow`, progetto Docker `easyflow`, volume
   `easyflow_easyflow-data`, file `easyflow.db`; nei dispositivi database locale e chiavi `ef_*` (serve un nuovo
   accesso); app desktop `app.easyflow.desktop` (si installa accanto alla vecchia TeamFlow, da disinstallare).
+
+- **Repository pubblico e aggiornamento delle app** (0.5.2): dettagli della VPS spostati in `VPS.local.md` (fuori da
+  git). L'app desktop si aggiorna dalle release GitHub (updater di Tauri, installer firmati, `latest.json` pubblicato
+  dal workflow di rilascio); la PWA mostra «Nuova versione, Ricarica» quando la VPS serve un'interfaccia nuova.
+  Versione e «Controlla aggiornamenti» in Impostazioni → Connessione e sincronizzazione.
 
 ## Da verificare
 

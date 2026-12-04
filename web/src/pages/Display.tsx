@@ -14,6 +14,7 @@ import { leaveDisplay, useSyncStatus } from "../lib/local/sync";
 import { useNavigate } from "react-router";
 import { parseDisplayConfig, type DisplayConfig, type TodayColumn } from "../lib/displayConfig";
 import { dueKey, isOverdue } from "../lib/workload";
+import { webVersionChanged } from "../lib/appUpdate";
 
 // ------------------------------------------------------------------ impostazioni
 
@@ -149,19 +150,8 @@ function useKiosk(now: Date, reload: string) {
   // Versione nuova sulla VPS: si confronta il file index-*.js servito con quello caricato.
   useEffect(() => {
     if (import.meta.env.DEV) return;
-    const current = document.querySelector<HTMLScriptElement>('script[src*="/assets/index-"]')?.getAttribute("src");
-    if (!current) return;
-    const check = async () => {
-      try {
-        const res = await fetch(`/?versione=${Date.now()}`, { cache: "no-store" });
-        if (!res.ok) return;
-        const served = (await res.text()).match(/\/assets\/index-[^"']+\.js/)?.[0];
-        if (served && served !== current) location.reload();
-      } catch {
-        /* offline: si riprova più tardi */
-      }
-    };
-    const t = setInterval(() => void check(), VERSION_CHECK_MS);
+    // Offline o in sviluppo `webVersionChanged` risponde false: si riprova al giro successivo.
+    const t = setInterval(() => void webVersionChanged().then((changed) => changed && location.reload()), VERSION_CHECK_MS);
     return () => clearInterval(t);
   }, []);
 

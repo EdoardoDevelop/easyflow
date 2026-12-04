@@ -8,6 +8,7 @@ import {
   ArrowUp,
   Check,
   CloudDownload,
+  Download,
   Copy,
   KeyRound,
   Monitor,
@@ -23,6 +24,7 @@ import { useQuery } from "@tanstack/react-query";
 import { isDesktop, serverLabel, serverUrl } from "../lib/config";
 import { fmtAgo, fmtDateTime } from "../lib/dates";
 import { clearRejected, syncNow, useSyncStatus } from "../lib/local/sync";
+import { APP_VERSION, checkForUpdate, useAppUpdate } from "../lib/appUpdate";
 import { changeServer } from "./Auth";
 import { Avatar, Button, Card, CategoryBadge, ErrorBox, Field, Modal, PageHeader, Pill } from "../components/ui";
 import { api, type CategoryDef, type Role, type User } from "../lib/api";
@@ -386,6 +388,7 @@ function ConnectionCard() {
           modifiche vengono inviate alla VPS appena torna la connessione. Se due persone modificano lo stesso campo, vale l'ultima
           modifica arrivata al server.
         </p>
+        <AppVersion />
         {s.rejected.length > 0 && (
           <div className="mt-4 rounded-md border border-warning bg-warning-bg p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
@@ -405,6 +408,41 @@ function ConnectionCard() {
           </div>
         )}
       </Card>
+    </div>
+  );
+}
+
+/** Versione installata e controllo manuale degli aggiornamenti (app desktop dalle release, PWA dalla VPS). */
+function AppVersion() {
+  const s = useAppUpdate();
+  const u = s.update;
+  let status = "";
+  if (s.checking) status = "Controllo in corso…";
+  else if (u.kind === "desktop") status = `Disponibile la versione ${u.version}`;
+  else if (u.kind === "web") status = "Nuova versione pubblicata sulla VPS: ricarica la pagina";
+  else if (s.checkedAt) status = `Aggiornata (controllo ${syncAgo(s.checkedAt)})`;
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-4 text-body-md">
+      <span>
+        <span className="label mr-2">Versione</span>
+        <span className="font-medium tabular-nums">EasyFlow {APP_VERSION}</span>
+        {isDesktop && <span className="text-muted"> · app per Windows</span>}
+      </span>
+      {status && <span className="text-body-sm text-muted">{status}</span>}
+      <Button
+        size="sm"
+        className="sm:ml-auto"
+        disabled={s.checking}
+        onClick={() =>
+          void checkForUpdate({ manual: true })
+            .then((r) => {
+              if (r.kind === "none") toast("EasyFlow è aggiornato.", { tone: "info" });
+            })
+            .catch((e) => toast(`Controllo degli aggiornamenti non riuscito: ${e instanceof Error ? e.message : String(e)}`, { tone: "error" }))
+        }
+      >
+        <Download size={14} /> Controlla aggiornamenti
+      </Button>
     </div>
   );
 }

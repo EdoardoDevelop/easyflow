@@ -2,6 +2,8 @@
 
 FROM node:22-bookworm AS web
 WORKDIR /app/web
+# La versione mostrata dall'interfaccia viene da Cargo.toml (vite.config.ts).
+COPY Cargo.toml /app/Cargo.toml
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./

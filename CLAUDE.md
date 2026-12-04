@@ -109,6 +109,13 @@ già distribuite citano ancora TeamFlow nei commenti: restano così, perché non
   compila gli installer su Windows e pubblica la release con il messaggio del tag come testo:
   `git tag -a v0.4.8 -m "…novità…"` e poi `git push origin v0.4.8`. Il workflow si può rilanciare a mano su un tag
   esistente (Actions → Release → Run workflow) e in quel caso sostituisce gli installer.
+- **Aggiornamento dell'app desktop**: il workflow firma gli installer (secret `TAURI_SIGNING_PRIVATE_KEY`) e pubblica
+  `latest.json`; le app installate lo leggono dall'ultima release e si aggiornano (`web/src/lib/appUpdate.ts`,
+  `components/UpdateBanner.tsx`, `plugins.updater` in `tauri.conf.json`). Quindi una release pubblicata arriva a
+  tutti: niente release di prova (per quelle, «pre-release», che l'updater ignora). Non cambiare
+  `plugins.updater.pubkey` senza una chiave privata nuova nel secret, altrimenti nessuna app si aggiorna più.
+- **Build locale degli installer**: `tauri build` firma gli installer e senza la chiave privata si ferma. La chiave
+  sta fuori dal repository (sul PC di Edoardo); per provare solo l'eseguibile basta `npm run build:exe`.
 - **Installer**: li esegue Edoardo, non Claude. Dopo `npm run build` in `desktop/` basta mostrare il file
   `target\release\bundle\nsis\EasyFlow_<versione>_x64-setup.exe`.
 

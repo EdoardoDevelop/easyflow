@@ -13,6 +13,11 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+# Aggiornamenti dalle release GitHub e riavvio dopo l'installazione.
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+# Usato da `generate_context!` per la sezione `plugins` di tauri.conf.json.
+serde_json = "1"
 
 [features]
 # Attivata da `tauri build`: l'interfaccia viene inclusa nell'eseguibile.

@@ -5,6 +5,7 @@ import { getStatus, logout, onRejected } from "../lib/local/sync";
 import { Logo } from "./Logo";
 import { SyncIndicator } from "./SyncIndicator";
 import { TimerPill } from "./TimerPill";
+import { UpdateBanner } from "./UpdateBanner";
 import {
   Archive,
   Building2,
@@ -301,6 +302,7 @@ export function Layout() {
             <UserMenu />
           </div>
         </header>
+        <UpdateBanner />
         <main className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[1440px] p-4 pb-24 md:p-6">
             <Outlet />

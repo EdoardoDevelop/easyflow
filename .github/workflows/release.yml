@@ -1,5 +1,7 @@
 # Rilascio: a ogni tag `vX.Y.Z` compila l'app desktop per Windows e pubblica una release GitHub con gli installer.
 # Il testo della release è il messaggio del tag annotato (`git tag -a v0.4.8 -m "..."`).
+# Pubblica anche `latest.json`, letto dall'updater dell'app desktop (`plugins.updater` in tauri.conf.json):
+# gli installer sono firmati con la chiave del secret TAURI_SIGNING_PRIVATE_KEY.
 name: Release
 
 on:
@@ -46,9 +48,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: Installer
+      - name: Installer firmati per l'aggiornamento
         shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+            Write-Error "Manca il secret TAURI_SIGNING_PRIVATE_KEY (Settings → Secrets and variables → Actions): senza firma l'app non accetta l'aggiornamento"
+            exit 1
+          }
           npm ci --prefix web
           npm ci --prefix desktop
           npm --prefix desktop run build
@@ -66,3 +75,28 @@ jobs:
           } else {
             gh release create $env:TAG @files --title "EasyFlow $($env:TAG.TrimStart('v'))" --notes-from-tag --verify-tag
           }
+
+      # Manifesto per l'updater: versione, note e installer NSIS con la sua firma (.sig creata da tauri build).
+      # L'app lo legge da releases/latest/download/latest.json, quindi vale l'ultima release non «pre-release».
+      - name: Manifesto degli aggiornamenti (latest.json)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          if (-not $exe -or -not (Test-Path "$($exe.FullName).sig")) { Write-Error "Installer NSIS o firma .sig mancanti"; exit 1 }
+          $notes = (gh release view $env:TAG --json body --jq .body) -join "`n"
+          $manifest = [ordered]@{
+            version   = $env:TAG.TrimStart('v')
+            notes     = $notes.Trim()
+            pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = [ordered]@{
+              "windows-x86_64" = [ordered]@{
+                signature = (Get-Content "$($exe.FullName).sig" -Raw).Trim()
+                url       = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/$($exe.Name)"
+              }
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content latest.json -Encoding utf8NoBOM
+          Get-Content latest.json
+          gh release upload $env:TAG latest.json --clobber
