@@ -54,6 +54,10 @@ pub struct Config {
     pub cors_origins: Vec<String>,
 }
 
+/// Installer dell'ultima versione dell'app desktop: copia con nome fisso caricata a ogni release
+/// (`.github/workflows/release.yml`). `/scarica/windows` sulla VPS porta qui.
+pub const DESKTOP_DOWNLOAD_URL: &str = "https://github.com/EdoardoDevelop/easyflow/releases/latest/download/EasyFlow-setup.exe";
+
 /// Origini dell'app desktop Tauri (Windows usa http(s)://tauri.localhost).
 pub const DESKTOP_ORIGINS: &[&str] = &["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"];
 
@@ -109,6 +113,8 @@ pub fn router(state: AppState, cors_origins: &[String]) -> Router {
         .merge(oauth)
         // Collegamento a Claude (MCP): usa le stesse API con la chiave personale del chiamante.
         .route("/mcp", routing::post(mcp::post).get(mcp::get))
+        // Scarica l'app per Windows: sempre l'ultima versione pubblicata.
+        .route("/scarica/windows", routing::get(desktop_download))
         .layer(Extension(mcp::Api(api)))
         .fallback(static_handler)
         .layer(cors)
@@ -128,6 +134,10 @@ pub async fn start(cfg: Config) -> anyhow::Result<(SocketAddr, tokio::task::Join
         }
     });
     Ok((addr, handle))
+}
+
+async fn desktop_download() -> Response {
+    ([(header::CACHE_CONTROL, "no-store")], axum::response::Redirect::temporary(DESKTOP_DOWNLOAD_URL)).into_response()
 }
 
 async fn static_handler(uri: Uri) -> Response {

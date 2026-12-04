@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { describeSync, syncAgo } from "../components/SyncIndicator";
 import { useQuery } from "@tanstack/react-query";
-import { isDesktop, serverLabel, serverUrl } from "../lib/config";
+import { DESKTOP_DOWNLOAD_PATH, isDesktop, serverLabel, serverUrl } from "../lib/config";
 import { fmtAgo, fmtDateTime } from "../lib/dates";
 import { clearRejected, syncNow, useSyncStatus } from "../lib/local/sync";
 import { APP_VERSION, checkForUpdate, useAppUpdate } from "../lib/appUpdate";
@@ -429,9 +429,18 @@ function AppVersion() {
         {isDesktop && <span className="text-muted"> · app per Windows</span>}
       </span>
       {status && <span className="text-body-sm text-muted">{status}</span>}
+      {!isDesktop && (
+        <a
+          href={DESKTOP_DOWNLOAD_PATH}
+          className="inline-flex items-center gap-1.5 text-body-sm text-primary hover:underline sm:ml-auto"
+          title="Installer dell'ultima versione: poi l'app si aggiorna da sola"
+        >
+          <Download size={14} /> Scarica l'app per Windows
+        </a>
+      )}
       <Button
         size="sm"
-        className="sm:ml-auto"
+        className={isDesktop ? "sm:ml-auto" : undefined}
         disabled={s.checking}
         onClick={() =>
           void checkForUpdate({ manual: true })

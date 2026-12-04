@@ -51,6 +51,9 @@ export function serverLabel(): string {
 
 export const apiUrl = (path: string) => `${serverUrl() ?? ""}/api${path}`;
 
+/** Installer dell'ultima versione dell'app per Windows (la VPS rimanda alla release GitHub). */
+export const DESKTOP_DOWNLOAD_PATH = "/scarica/windows";
+
 export const getToken = () => read(TOKEN_KEY);
 export const setToken = (token: string | null) => write(TOKEN_KEY, token);
 

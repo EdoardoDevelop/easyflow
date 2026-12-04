@@ -99,4 +99,6 @@ jobs:
           }
           $manifest | ConvertTo-Json -Depth 5 | Set-Content latest.json -Encoding utf8NoBOM
           Get-Content latest.json
-          gh release upload $env:TAG latest.json --clobber
+          # Copia con nome fisso per «Scarica l'app per Windows» (/scarica/windows sulla VPS → latest/download).
+          Copy-Item $exe.FullName EasyFlow-setup.exe
+          gh release upload $env:TAG latest.json EasyFlow-setup.exe --clobber

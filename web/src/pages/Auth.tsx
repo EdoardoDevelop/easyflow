@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { Server, WifiOff } from "lucide-react";
+import { Download, Server, WifiOff } from "lucide-react";
 import { Logo } from "../components/Logo";
 import { ApiError } from "../lib/api";
-import { isDesktop, normalizeServer, serverLabel, serverUrl, setServerUrl } from "../lib/config";
+import { DESKTOP_DOWNLOAD_PATH, isDesktop, normalizeServer, serverLabel, serverUrl, setServerUrl } from "../lib/config";
 import { initSession, login, resetForServerChange, setup } from "../lib/local/sync";
 import { Button, ErrorBox, Field } from "../components/ui";
 
@@ -33,6 +33,18 @@ function ServerLine() {
       <button type="button" className="text-primary hover:underline" onClick={() => void changeServer()}>
         cambia server
       </button>
+    </p>
+  );
+}
+
+/** Nel browser e nella PWA: collegamento all'installer dell'app per Windows. */
+function DesktopDownloadLine() {
+  if (isDesktop) return null;
+  return (
+    <p className="mt-4 text-center text-body-sm">
+      <a href={DESKTOP_DOWNLOAD_PATH} className="inline-flex items-center gap-1.5 text-primary hover:underline">
+        <Download size={14} /> Scarica l'app per Windows
+      </a>
     </p>
   );
 }
@@ -91,6 +103,7 @@ export function Login({ expired = false }: { expired?: boolean }) {
         <p className="text-center text-body-sm text-muted">Password dimenticata? Chiedi all'amministratore di reimpostarla.</p>
       </form>
       <ServerLine />
+      <DesktopDownloadLine />
     </Shell>
   );
 }

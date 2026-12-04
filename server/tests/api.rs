@@ -759,3 +759,13 @@ async fn le_chiavi_iniziano_con_efk() {
     let (st, _) = call(&a.router, "GET", "/api/auth/me", Some(&key.replacen("efk_", "xxk_", 1)), None).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn scarica_app_windows_rimanda_all_ultima_release() {
+    let a = app().await;
+    let req = Request::builder().method("GET").uri("/scarica/windows").body(Body::empty()).unwrap();
+    let res = a.router.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(res.headers()["location"], easyflow_server::DESKTOP_DOWNLOAD_URL);
+    assert_eq!(res.headers()["cache-control"], "no-store");
+}

@@ -120,6 +120,9 @@ con `EASYFLOW_CORS_ORIGINS=http://localhost:5173`.
   controlla se la VPS serve una versione nuova; in quel caso l'avviso propone **Ricarica**. Lo schermo in ufficio si
   ricarica da solo.
 - La prima versione con l'aggiornamento automatico (0.5.2) va installata a mano; dalle successive non serve più.
+- **Scaricare l'app**: `https://<server>/scarica/windows` porta all'installer dell'ultima versione (copia
+  `EasyFlow-setup.exe` caricata a ogni release). Il collegamento «Scarica l'app per Windows» è nella pagina di accesso
+  e in *Impostazioni → Connessione e sincronizzazione* (solo da browser e PWA).
 
 ## Deploy su VPS (Docker)
 
