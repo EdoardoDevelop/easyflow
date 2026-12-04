@@ -1,6 +1,6 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 4 dicembre 2026, versione **0.5.3** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS 0.5.3 con «Scarica l'app per Windows», ultima release desktop 0.5.2. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 4 dicembre 2026, versione **0.5.3** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS 0.5.3 con «Scarica l'app per Windows» e i nuovi colori, ultima release desktop 0.5.2. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
@@ -66,6 +66,11 @@ Aggiornato al 4 dicembre 2026, versione **0.5.3** (l'app si chiamava TeamFlow fi
 - **Piccole cose per cliente** (0.4.8): «Cliente: testo» riconosce il cliente (`lib/customerPrefix.ts`) nel backlog,
   in «Nuovo lavoro» e in *Clienti → Da fare*, la vista con le cose aperte raggruppate per cliente. Solo interfaccia:
   sono lavori normali, nessuna migrazione.
+
+- **Colori meno blu** (4 dicembre, sulla VPS; nell'app desktop dalla prossima release): fondi, bordi e testo su
+  grigi neutri (tema scuro nero/carbone invece di blu notte), stati e categorie in tinte pastello, sfondo con una
+  trama leggera di puntini (`--pattern-dot` in `index.css`). Restano blu, per scelta di Edoardo, logo, icona,
+  pulsanti e link.
 
 - **Nuovo nome EasyFlow** (0.5.0 e 0.5.1): nome, logo (tre barre del Gantt che formano una E, `desktop/icon.svg` e
   `web/public/favicon.svg`, componente `Logo.tsx`), codici `EF-123`, chiavi `efk_`, variabili `EASYFLOW_*`. Nella

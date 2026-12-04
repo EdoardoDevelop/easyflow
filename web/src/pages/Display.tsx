@@ -41,33 +41,33 @@ function previewConfig(): unknown {
 
 const DARK = {
   light: false,
-  bg: "#0b1120",
-  panel: "#111a2e",
-  panel2: "#16223b",
-  line: "#22304d",
-  fg: "#f1f5f9",
-  muted: "#94a3b8",
-  accent: "#60a5fa",
-  today: "rgba(96,165,250,0.10)",
+  bg: "#121212",
+  panel: "#1a1a1a",
+  panel2: "#222222",
+  line: "#2e2e2e",
+  fg: "#f4f4f5",
+  muted: "#a1a1aa",
+  accent: "#6b9cf5",
+  today: "rgba(255,255,255,0.06)",
   past: "rgba(0,0,0,0.18)",
-  danger: "#f87171",
-  warning: "#fbbf24",
-  success: "#4ade80",
+  danger: "#e08a84",
+  warning: "#e2b76c",
+  success: "#8cc7a0",
 };
 const LIGHT: typeof DARK = {
   light: true,
-  bg: "#eef2f7",
+  bg: "#f2f2f1",
   panel: "#ffffff",
-  panel2: "#f1f5f9",
-  line: "#d5dde8",
-  fg: "#0f172a",
-  muted: "#526079",
+  panel2: "#f4f4f3",
+  line: "#dcdbd8",
+  fg: "#18181b",
+  muted: "#5f5f66",
   accent: "#2563eb",
-  today: "rgba(37,99,235,0.08)",
+  today: "rgba(24,24,27,0.05)",
   past: "rgba(15,23,42,0.04)",
-  danger: "#dc2626",
-  warning: "#b45309",
-  success: "#16a34a",
+  danger: "#b8524c",
+  warning: "#9a6a22",
+  success: "#4b8a64",
 };
 /** Tavolozza attuale: la sceglie `Display` a ogni disegno secondo la configurazione. */
 let C = DARK;
@@ -76,20 +76,20 @@ let C = DARK;
 function barStyle(i: WorkItem | null, overdue: boolean): CSSProperties {
   if (!i)
     return C.light
-      ? { background: "#e2e8f0", borderLeft: "0.3em solid #64748b", color: C.fg }
-      : { background: "#1e293b", borderLeft: "0.3em solid #64748b", color: C.fg };
-  if (overdue) return { background: "#991b1b", borderLeft: `0.3em solid #fca5a5`, color: "#fff" };
+      ? { background: "#e7e6e4", borderLeft: "0.3em solid #71717a", color: C.fg }
+      : { background: "#262626", borderLeft: "0.3em solid #71717a", color: C.fg };
+  if (overdue) return { background: "#9a4540", borderLeft: `0.3em solid #f0b4af`, color: "#fff" };
   switch (i.status) {
     case "in_progress":
       return { background: "#1d4ed8", borderLeft: `0.3em solid #93c5fd`, color: "#fff" };
     case "waiting":
-      return { background: "#78350f", borderLeft: `0.3em solid ${C.warning}`, color: "#fff" };
+      return { background: "#6e5223", borderLeft: `0.3em solid ${C.warning}`, color: "#fff" };
     case "blocked":
-      return { background: "#7f1d1d", borderLeft: `0.3em solid ${C.danger}`, color: "#fff" };
+      return { background: "#7a3a36", borderLeft: `0.3em solid ${C.danger}`, color: "#fff" };
     default:
       return C.light
-        ? { background: "#dbeafe", borderLeft: `0.3em solid ${C.accent}`, color: "#1e3a8a" }
-        : { background: "#1e3a5f", borderLeft: `0.3em solid ${C.accent}`, color: C.fg };
+        ? { background: "#e8effb", borderLeft: `0.3em solid ${C.accent}`, color: "#1e3a8a" }
+        : { background: "#1e2638", borderLeft: `0.3em solid ${C.accent}`, color: C.fg };
   }
 }
 
@@ -282,8 +282,8 @@ export function Display() {
         <div
           className="mt-[0.5em] truncate rounded-[0.3em] px-[0.8em] font-semibold"
           style={{
-            background: C.light ? "#fef3c7" : "#3a2604",
-            color: C.light ? "#92400e" : "#fcd34d",
+            background: C.light ? "#faf0dc" : "#2f2716",
+            color: C.light ? "#74501a" : "#ecd29f",
             fontSize: "1.3em",
             lineHeight: "1.6em",
           }}
@@ -295,7 +295,7 @@ export function Display() {
       {stale && (
         <div
           className="mt-[0.4em] rounded-[0.3em] px-[0.8em] py-[0.3em] font-semibold"
-          style={{ background: "#7f1d1d", color: "#fff", fontSize: "1.1em" }}
+          style={{ background: "#7a3a36", color: "#fff", fontSize: "1.1em" }}
         >
           {sync.syncedAt
             ? `Dati non aggiornati dalle ${new Date(sync.syncedAt).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}: controllare la rete del PC dello schermo.`
@@ -363,7 +363,7 @@ export function Display() {
                 navigate("/");
               }}
               className="rounded-[0.3em] font-semibold"
-              style={{ padding: "0.4em 1em", background: "#b91c1c", color: "#fff", cursor: "pointer" }}
+              style={{ padding: "0.4em 1em", background: "#9a4540", color: "#fff", cursor: "pointer" }}
             >
               Scollega questo dispositivo
             </button>
@@ -472,7 +472,7 @@ function Initials({ user, size = 1.9 }: { user?: User | null; size?: number }) {
   return (
     <span
       className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold"
-      style={{ width: `${size}em`, height: `${size}em`, background: user ? "#1e40af" : C.line, color: "#dbeafe", fontSize: "0.9em" }}
+      style={{ width: `${size}em`, height: `${size}em`, background: user ? "#52525b" : C.line, color: "#f4f4f5", fontSize: "0.9em" }}
     >
       {user ? initials(user.name) : "?"}
     </span>

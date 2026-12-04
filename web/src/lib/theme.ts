@@ -25,7 +25,7 @@ export function applyTheme() {
   if (typeof document === "undefined") return;
   const dark = resolved() === "dark";
   document.documentElement.classList.toggle("dark", dark);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0b1120" : "#2563EB");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#121212" : "#2563EB");
 }
 
 export function setTheme(choice: ThemeChoice) {

@@ -2,16 +2,16 @@ import type { Priority, ProjectStatus, Role, Status } from "./api";
 
 /** Colori assegnabili alle categorie (stessi nomi accettati dal server). */
 export const CATEGORY_COLORS: Record<string, { label: string; bg: string; text: string; bar: string }> = {
-  blue: { label: "Blu", bg: "#dbeafe", text: "#1e40af", bar: "#3b82f6" },
-  violet: { label: "Viola", bg: "#ede9fe", text: "#5b21b6", bar: "#8b5cf6" },
-  teal: { label: "Verde acqua", bg: "#ccfbf1", text: "#115e59", bar: "#14b8a6" },
-  slate: { label: "Grigio", bg: "#f1f5f9", text: "#334155", bar: "#94a3b8" },
-  green: { label: "Verde", bg: "#dcfce7", text: "#166534", bar: "#22c55e" },
-  amber: { label: "Ambra", bg: "#fef3c7", text: "#92400e", bar: "#f59e0b" },
-  red: { label: "Rosso", bg: "#fee2e2", text: "#991b1b", bar: "#ef4444" },
-  pink: { label: "Rosa", bg: "#fce7f3", text: "#9d174d", bar: "#ec4899" },
-  orange: { label: "Arancione", bg: "#ffedd5", text: "#9a3412", bar: "#f97316" },
-  cyan: { label: "Azzurro", bg: "#cffafe", text: "#155e75", bar: "#06b6d4" },
+  blue: { label: "Blu", bg: "#e3ebf3", text: "#36506a", bar: "#8fa9c2" },
+  violet: { label: "Viola", bg: "#eeeaf5", text: "#56477d", bar: "#a898c8" },
+  teal: { label: "Verde acqua", bg: "#e1f1ed", text: "#2d5d55", bar: "#86b9ad" },
+  slate: { label: "Grigio", bg: "#f0f0ef", text: "#3f3f46", bar: "#a1a1aa" },
+  green: { label: "Verde", bg: "#e4f1e8", text: "#2e5a3e", bar: "#8cc0a0" },
+  amber: { label: "Ambra", bg: "#faf0dc", text: "#74501a", bar: "#e0bb7a" },
+  red: { label: "Rosso", bg: "#f9e4e2", text: "#883631", bar: "#dc9a95" },
+  pink: { label: "Rosa", bg: "#f8e6ee", text: "#7f3a58", bar: "#d9a0b9" },
+  orange: { label: "Arancione", bg: "#fbebdf", text: "#7d4422", bar: "#e3aa84" },
+  cyan: { label: "Azzurro", bg: "#e2f0f3", text: "#2f5965", bar: "#8ec0cc" },
 };
 export const categoryColor = (color: string | undefined) => CATEGORY_COLORS[color ?? ""] ?? CATEGORY_COLORS.slate;
 

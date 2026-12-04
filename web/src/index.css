@@ -16,38 +16,38 @@
   /* Sfondo dei pulsanti pieni con testo bianco: almeno 4,5:1 anche nel tema scuro. */
   --color-primary-solid: #2563eb;
   --color-primary-solid-hover: #1d4ed8;
-  --color-primary-container: #dbeafe;
+  --color-primary-container: #e8effb;
   --color-on-primary-container: #1e3a8a;
-  --color-bg: #f8fafc;
+  --color-bg: #f7f7f6;
   --color-surface: #ffffff;
-  --color-subtle: #f1f5f9;
-  --color-subtle-fg: #475569;
-  --color-line: #e2e8f0;
-  --color-line-strong: #cbd5e1;
-  --color-fg: #0f172a;
-  --color-muted: #64748b;
+  --color-subtle: #f2f2f1;
+  --color-subtle-fg: #52525b;
+  --color-line: #e7e6e4;
+  --color-line-strong: #d4d3d0;
+  --color-fg: #18181b;
+  --color-muted: #71717a;
 
-  --color-success: #16a34a;
-  --color-success-bg: #dcfce7;
-  --color-success-text: #166534;
-  --color-warning: #d97706;
-  --color-warning-bg: #fef3c7;
-  --color-warning-text: #92400e;
-  --color-danger: #dc2626;
-  --color-danger-bg: #fee2e2;
-  --color-danger-text: #991b1b;
-  --color-info: #0284c7;
-  --color-info-bg: #e0f2fe;
-  --color-info-text: #075985;
+  --color-success: #4b8a64;
+  --color-success-bg: #e4f1e8;
+  --color-success-text: #2e5a3e;
+  --color-warning: #c4913a;
+  --color-warning-bg: #faf0dc;
+  --color-warning-text: #74501a;
+  --color-danger: #b8524c;
+  --color-danger-bg: #f9e4e2;
+  --color-danger-text: #883631;
+  --color-info: #6f8798;
+  --color-info-bg: #edf1f3;
+  --color-info-text: #3c4f5c;
 
-  --color-cat-dev-bg: #dbeafe;
-  --color-cat-dev-text: #1e40af;
-  --color-cat-assist-bg: #ede9fe;
-  --color-cat-assist-text: #5b21b6;
-  --color-cat-infra-bg: #ccfbf1;
-  --color-cat-infra-text: #115e59;
-  --color-cat-internal-bg: #f1f5f9;
-  --color-cat-internal-text: #334155;
+  --color-cat-dev-bg: #e6edf3;
+  --color-cat-dev-text: #3b5062;
+  --color-cat-assist-bg: #eeeaf4;
+  --color-cat-assist-text: #57487a;
+  --color-cat-infra-bg: #e3f0ec;
+  --color-cat-infra-text: #2f5d55;
+  --color-cat-internal-bg: #f0f0ef;
+  --color-cat-internal-text: #3f3f46;
 
   --radius-sm: 4px;
   --radius-md: 6px;
@@ -79,33 +79,33 @@
 @custom-variant dark (&:where(.dark, .dark *));
 .dark {
   color-scheme: dark;
-  --color-primary: #3b82f6;
-  --color-primary-hover: #60a5fa;
+  --color-primary: #6b9cf5;
+  --color-primary-hover: #93b6f8;
   --color-primary-solid: #2563eb;
   --color-primary-solid-hover: #1d4ed8;
-  --color-primary-container: #1e3a8a;
-  --color-on-primary-container: #dbeafe;
-  --color-bg: #0b1120;
-  --color-surface: #111a2e;
-  --color-subtle: #1b2740;
-  --color-subtle-fg: #cbd5e1;
-  --color-line: #22304d;
-  --color-line-strong: #33456b;
-  --color-fg: #e2e8f0;
-  --color-muted: #94a3b8;
+  --color-primary-container: #1e2638;
+  --color-on-primary-container: #c9d8f6;
+  --color-bg: #121212;
+  --color-surface: #1a1a1a;
+  --color-subtle: #242424;
+  --color-subtle-fg: #d4d4d4;
+  --color-line: #2c2c2c;
+  --color-line-strong: #3d3d3d;
+  --color-fg: #ececec;
+  --color-muted: #a1a1a1;
 
-  --color-success: #22c55e;
-  --color-success-bg: #052e1a;
-  --color-success-text: #86efac;
-  --color-warning: #f59e0b;
-  --color-warning-bg: #3a2604;
-  --color-warning-text: #fcd34d;
-  --color-danger: #ef4444;
-  --color-danger-bg: #3b0d0d;
-  --color-danger-text: #fca5a5;
-  --color-info: #38bdf8;
-  --color-info-bg: #082f49;
-  --color-info-text: #7dd3fc;
+  --color-success: #6fae86;
+  --color-success-bg: #1c2a21;
+  --color-success-text: #a9d8b8;
+  --color-warning: #d9ac62;
+  --color-warning-bg: #2f2716;
+  --color-warning-text: #ecd29f;
+  --color-danger: #c4645e;
+  --color-danger-bg: #331d1c;
+  --color-danger-text: #f0b4af;
+  --color-info: #9bb2c2;
+  --color-info-bg: #1f262b;
+  --color-info-text: #c5d4de;
 }
 
 html,
@@ -116,6 +116,20 @@ body,
 
 body {
   @apply bg-bg text-fg font-sans text-body-md antialiased;
+  /* Trama leggera di puntini dietro le schede: si intravede solo negli spazi liberi. */
+  background-image: radial-gradient(
+    circle,
+    var(--pattern-dot) 1px,
+    transparent 1.3px
+  );
+  background-size: 22px 22px;
+  background-attachment: fixed;
+}
+:root {
+  --pattern-dot: rgb(24 24 27 / 0.08);
+}
+.dark {
+  --pattern-dot: rgb(255 255 255 / 0.055);
 }
 
 /* Controlli di form coerenti */
