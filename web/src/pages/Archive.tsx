@@ -50,7 +50,7 @@ export function ArchivePage() {
           onChange={setOwner}
           options={[{ value: "all", label: "Tutti" }, ...L.users.map((u) => ({ value: String(u.id), label: u.name }))]}
         />
-        <input className="input-sm w-56 py-1.5" placeholder="Cerca nell'archivio…" value={text} onChange={(e) => setText(e.target.value)} />
+        <input className="input-sm w-56 py-1.5" placeholder="Cerca nell'archivio…" aria-label="Cerca nell'archivio" value={text} onChange={(e) => setText(e.target.value)} />
         {on && (
           <Button
             size="sm"

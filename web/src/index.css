@@ -13,6 +13,9 @@
 
   --color-primary: #2563eb;
   --color-primary-hover: #1d4ed8;
+  /* Sfondo dei pulsanti pieni con testo bianco: almeno 4,5:1 anche nel tema scuro. */
+  --color-primary-solid: #2563eb;
+  --color-primary-solid-hover: #1d4ed8;
   --color-primary-container: #dbeafe;
   --color-on-primary-container: #1e3a8a;
   --color-bg: #f8fafc;
@@ -78,6 +81,8 @@
   color-scheme: dark;
   --color-primary: #3b82f6;
   --color-primary-hover: #60a5fa;
+  --color-primary-solid: #2563eb;
+  --color-primary-solid-hover: #1d4ed8;
   --color-primary-container: #1e3a8a;
   --color-on-primary-container: #dbeafe;
   --color-bg: #0b1120;

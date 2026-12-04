@@ -291,7 +291,7 @@ export function AllWork() {
             ]}
           />
         )}
-        <input className="input-sm w-56 py-1.5" placeholder="Filtra per testo…" value={q} onChange={(e) => set("q", e.target.value)} />
+        <input className="input-sm w-56 py-1.5" placeholder="Filtra per testo…" aria-label="Filtra per testo" value={q} onChange={(e) => set("q", e.target.value)} />
         {filtersOn && (
           <Button variant="ghost" size="sm" onClick={() => setSp(view === "kanban" ? { vista: "kanban" } : {}, { replace: true })}>
             Azzera filtri

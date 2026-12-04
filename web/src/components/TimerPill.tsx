@@ -17,7 +17,7 @@ export function TimerPill() {
         className="flex items-center gap-1.5 py-1 pr-1 pl-2.5"
         title={`Timer su ${tfId(t.work_item_id)} · ${t.title}`}
       >
-        <span className="h-2 w-2 animate-pulse rounded-full bg-danger" />
+        <span className="h-2 w-2 motion-safe:animate-pulse rounded-full bg-danger" />
         <span className="hidden sm:inline">{tfId(t.work_item_id)}</span>
         <span className="tabular-nums">{elapsed}</span>
       </Link>

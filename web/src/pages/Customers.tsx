@@ -132,7 +132,16 @@ export function CustomersPage() {
                   <tr key={c.id} className="cursor-pointer hover:bg-bg" onClick={() => setEdit(c)}>
                     <td className="td">
                       <div className="flex items-center gap-2 font-medium">
-                        {c.name}
+                        <button
+                          type="button"
+                          className="text-left font-medium hover:text-primary"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEdit(c);
+                          }}
+                        >
+                          {c.name}
+                        </button>
                         {c.archived && <Pill className="bg-subtle text-subtle-fg">Archiviato</Pill>}
                       </div>
                       {c.contact && <div className="text-body-sm text-muted">Referente: {c.contact}</div>}

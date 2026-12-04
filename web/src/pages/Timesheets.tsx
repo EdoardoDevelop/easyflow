@@ -156,6 +156,7 @@ export function Timesheets() {
                               className="input-sm w-16 text-center tabular-nums disabled:bg-transparent disabled:text-line-strong"
                               defaultValue={v ? String(v).replace(".", ",") : ""}
                               placeholder="—"
+                              aria-label={`Ore di ${new Date(`${d}T12:00:00`).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })} su ${tfId(r.item)} ${item?.title ?? ""}`}
                               disabled={!canEdit || d > today}
                               inputMode="decimal"
                               onBlur={(e) => commit(r, d, e.target.value)}

@@ -22,7 +22,7 @@ export function cx(...c: (string | false | null | undefined)[]) {
 
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "destructive";
 const VARIANT: Record<Variant, string> = {
-  primary: "bg-primary text-white hover:bg-primary-hover border border-primary",
+  primary: "bg-primary-solid text-white hover:bg-primary-solid-hover border border-primary-solid",
   secondary: "bg-surface text-fg border border-line hover:bg-subtle",
   ghost: "text-subtle-fg hover:bg-subtle hover:text-fg border border-transparent",
   danger: "bg-surface text-danger border border-line hover:bg-danger-bg",
@@ -298,7 +298,7 @@ export function FilterSelect<T extends string>({
   options: { value: T; label: string }[];
 }) {
   return (
-    <label className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface py-1 pr-1 pl-2.5 text-body-sm">
+    <label className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface py-1 pr-1 pl-2.5 text-body-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30">
       <span className="text-muted">{label}:</span>
       <select
         value={value}

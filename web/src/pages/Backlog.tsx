@@ -4,8 +4,8 @@ import { RepeatMark } from "../components/WorkRefs";
 import { Inbox } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { QuickAdd } from "../components/QuickAdd";
-import { Button, Card, CategoryBadge, Empty, FilterSelect, Loading, PageHeader, PriorityBadge } from "../components/ui";
-import { api, type Category, type Priority } from "../lib/api";
+import { Button, Card, CategoryBadge, cx, Empty, FilterSelect, Loading, PageHeader, PriorityBadge } from "../components/ui";
+import { api, type Category, type Priority, type WorkItem } from "../lib/api";
 import { fmtDate } from "../lib/dates";
 import { useAction, useItems, useLookups, useCategories } from "../lib/hooks";
 import { PRIORITIES, PRIORITY_LABEL, tfId } from "../lib/labels";
@@ -80,7 +80,32 @@ export function Backlog() {
         ) : backlog.length === 0 ? (
           <Empty icon={<Inbox className="text-line-strong" size={32} />}>Il backlog è vuoto.</Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Telefono: un elenco a righe al posto della tabella, che sotto i 768 px non ci sta. */}
+          <ul className="divide-y divide-line md:hidden">
+            {backlog.map((i) => (
+              <li key={i.id} className="space-y-2 px-4 py-3">
+                <Link to={`/lavori/${i.id}`} className="block font-medium hover:text-primary">
+                  <span className="mono mr-1.5 whitespace-nowrap">{tfId(i.id)}</span>
+                  {i.title}
+                  <RepeatMark item={i} />
+                </Link>
+                <div className="flex flex-wrap items-center gap-1.5 text-body-sm text-muted">
+                  <CategoryBadge c={i.category} />
+                  <PriorityBadge p={i.priority} />
+                  <span>{L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "Nessun progetto"}</span>
+                  <span>· {fmtDate(i.created_at)}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <OwnerSelect item={i} onAssign={(owner) => assign.mutate({ id: i.id, owner })} className="min-w-0 flex-1" />
+                  <Button size="sm" variant="primary" onClick={() => openWorkItem({ ...i, status: "planned" })}>
+                    Pianifica
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-body-md">
               <thead className="border-b border-line bg-bg">
                 <tr>
@@ -112,18 +137,7 @@ export function Backlog() {
                       {L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "— Nessun progetto"}
                     </td>
                     <td className="td">
-                      <select
-                        className="input-sm"
-                        value={i.owner_id ?? ""}
-                        onChange={(e) => e.target.value && assign.mutate({ id: i.id, owner: Number(e.target.value) })}
-                      >
-                        <option value="">Non assegnato</option>
-                        {L.activeUsers.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.name}
-                          </option>
-                        ))}
-                      </select>
+                      <OwnerSelect item={i} onAssign={(owner) => assign.mutate({ id: i.id, owner })} />
                     </td>
                     <td className="td whitespace-nowrap text-body-sm text-muted">{fmtDate(i.created_at)}</td>
                     <td className="td text-right">
@@ -136,8 +150,29 @@ export function Backlog() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </Card>
     </>
+  );
+}
+
+/** Scelta del responsabile di un lavoro del backlog (tabella e elenco da telefono). */
+function OwnerSelect({ item, onAssign, className }: { item: WorkItem; onAssign: (owner: number) => void; className?: string }) {
+  const L = useLookups();
+  return (
+    <select
+      className={cx("input-sm", className)}
+      aria-label={`Responsabile di ${tfId(item.id)}`}
+      value={item.owner_id ?? ""}
+      onChange={(e) => e.target.value && onAssign(Number(e.target.value))}
+    >
+      <option value="">Non assegnato</option>
+      {L.activeUsers.map((u) => (
+        <option key={u.id} value={u.id}>
+          {u.name}
+        </option>
+      ))}
+    </select>
   );
 }

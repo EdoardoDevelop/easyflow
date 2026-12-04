@@ -60,7 +60,10 @@ export function QuickAdd({
   return (
     <div className={className}>
       <form
-        className={cx("flex items-center gap-2", compact ? "" : "card p-2")}
+        className={cx(
+          "flex items-center gap-2 rounded-md focus-within:ring-2 focus-within:ring-primary/40",
+          compact ? "" : "card p-2",
+        )}
         onSubmit={(e) => {
           e.preventDefault();
           void create();

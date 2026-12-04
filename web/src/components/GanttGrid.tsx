@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { addDays, diffDays, fmtShort, fmtWeekdayShort, isWeekend, isoWeek, parseDate, todayISO } from "../lib/dates";
 import { cx } from "./ui";
 
@@ -228,7 +228,7 @@ export function GanttGrid({
             <div
               className={cx("flex shrink-0 items-center border-r border-line", r.onClick && "cursor-pointer")}
               style={{ width: leftWidth }}
-              onClick={r.onClick}
+              {...pressable(r.onClick)}
             >
               <div className="min-w-0 px-4 py-2" style={{ width: labelWidth }}>
                 {r.label}
@@ -253,7 +253,7 @@ export function GanttGrid({
                     <div
                       key={i}
                       title={b.title}
-                      onClick={b.onClick}
+                      {...pressable(b.onClick, b.title)}
                       className="absolute top-1/2 z-10 flex -translate-y-1/2 items-center gap-1.5"
                       style={{ left: `calc(${left + 100 / days / 2}% - 7px)` }}
                     >
@@ -267,7 +267,7 @@ export function GanttGrid({
                     key={i}
                     data-bar={b.id}
                     title={b.title}
-                    onClick={b.onClick}
+                    {...pressable(b.onClick, b.title)}
                     className={cx(
                       "absolute top-1/2 z-10 flex h-6 -translate-y-1/2 items-center overflow-hidden rounded-md text-label-sm font-medium whitespace-nowrap text-white shadow-xs",
                       b.className,
@@ -288,4 +288,21 @@ export function GanttGrid({
       </div>
     </div>
   );
+}
+
+/** Rende cliccabile anche da tastiera (Tab, Invio, Spazio) un elemento della griglia che ha un'azione. */
+function pressable(onClick?: () => void, label?: string): HTMLAttributes<HTMLDivElement> {
+  if (!onClick) return {};
+  return {
+    role: "button",
+    tabIndex: 0,
+    "aria-label": label,
+    onClick,
+    onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        onClick();
+      }
+    },
+  };
 }

@@ -103,7 +103,7 @@ export function Dashboard() {
                   <li key={i.id} className="flex items-center gap-3 px-4 py-3 hover:bg-bg sm:gap-4">
                     <span className="mono hidden w-14 shrink-0 sm:block">{tfId(i.id)}</span>
                     <div className="min-w-0 flex-1">
-                      <Link to={`/lavori/${i.id}`} className="block truncate font-medium hover:text-primary">
+                      <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium break-words hover:text-primary" title={i.title}>
                         {i.title}<RepeatMark item={i} />
                       </Link>
                       <div className="mt-0.5 flex items-center gap-2">
@@ -148,7 +148,7 @@ export function Dashboard() {
                   {upcoming.map((i) => (
                     <tr key={i.id} className="hover:bg-bg">
                       <td className="td max-w-0 w-full">
-                        <Link to={`/lavori/${i.id}`} className="block truncate font-medium hover:text-primary">
+                        <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium break-words hover:text-primary" title={i.title}>
                           {i.title}<RepeatMark item={i} />
                         </Link>
                         <ContextLine item={i} className="block truncate" />

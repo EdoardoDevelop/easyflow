@@ -128,7 +128,7 @@ export function RecurrenceField({
                 title={name}
                 className={cx(
                   "h-8 w-9 rounded-md border text-body-sm font-medium",
-                  on ? "border-primary bg-primary text-white" : "border-line bg-surface text-muted hover:text-fg",
+                  on ? "border-primary-solid bg-primary-solid text-white" : "border-line bg-surface text-muted hover:text-fg",
                 )}
                 onClick={() => set({ weekdays: on ? days.filter((x) => x !== d) : [...days, d].sort() })}
               >

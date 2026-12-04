@@ -38,7 +38,7 @@ function SideList({ current }: { current: number }) {
   return (
     <aside className="hidden xl:block">
       <div className="sticky top-0">
-        <h2 className="mb-2 px-2 text-label-sm font-semibold tracking-wide text-muted uppercase">Lavori attivi</h2>
+        <h2 className="mb-2 px-2 text-body-sm font-semibold text-muted">Lavori attivi</h2>
         <nav className="max-h-[calc(100vh-140px)] space-y-0.5 overflow-y-auto">
           {items.map((i) => (
             <Link
@@ -574,7 +574,7 @@ function Tasks({ item }: { item: WorkItemDetail }) {
         ))}
       </ul>
       <form
-        className="flex items-center gap-2 border-t border-line px-4 py-2"
+        className="flex items-center gap-2 border-t border-line px-4 py-2 focus-within:bg-bg focus-within:ring-2 focus-within:ring-primary/40 focus-within:ring-inset"
         onSubmit={(e) => {
           e.preventDefault();
           if (title.trim()) add.mutate(title.trim(), { onSuccess: () => setTitle("") });
@@ -584,6 +584,7 @@ function Tasks({ item }: { item: WorkItemDetail }) {
         <input
           className="flex-1 bg-transparent py-1 text-body-md outline-none"
           placeholder="Aggiungi un'attività e premi Invio"
+          aria-label="Nuova attività"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
         />
@@ -703,7 +704,7 @@ function Tags({ item, onSave }: { item: WorkItemDetail; onSave: (tags: string[])
           }
         }}
       >
-        <input className="input-sm w-full" placeholder="Nuovo tag + Invio" value={t} onChange={(e) => setT(e.target.value)} />
+        <input className="input-sm w-full" placeholder="Nuovo tag + Invio" aria-label="Nuovo tag" value={t} onChange={(e) => setT(e.target.value)} />
       </form>
     </Card>
   );
