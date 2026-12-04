@@ -1,11 +1,11 @@
 [package]
-name = "teamflow-desktop"
+name = "easyflow-desktop"
 version.workspace = true
 edition.workspace = true
-description = "TeamFlow per Windows"
+description = "EasyFlow per Windows"
 
 [lib]
-name = "teamflow_desktop_lib"
+name = "easyflow_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

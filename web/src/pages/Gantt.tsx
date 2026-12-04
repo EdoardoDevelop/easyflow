@@ -8,7 +8,7 @@ import { TimelineTabs } from "./Timeline";
 import { api, type Milestone, type Task, type WorkItem } from "../lib/api";
 import { addDays, diffDays, fmtShort, startOfWeek, todayISO } from "../lib/dates";
 import { useAction, useItems, useLookups, useProject, useTasks } from "../lib/hooks";
-import { STATUS_BAR, shortName, involves, tfId } from "../lib/labels";
+import { STATUS_BAR, shortName, involves, itemCode } from "../lib/labels";
 import { taskEnd as endOf } from "../lib/local/replica";
 
 type TaskDraft = Partial<Task> & { work_item_id?: number };
@@ -64,7 +64,7 @@ export function Gantt() {
             })),
             ...[...standalone, ...(linkedItem ? [linkedItem] : [])].map((i) => ({
               value: `l:${i.id}`,
-              label: `Lavoro · ${tfId(i.id)} ${i.title}`,
+              label: `Lavoro · ${itemCode(i.id)} ${i.title}`,
             })),
           ]}
         />
@@ -154,7 +154,7 @@ export function ItemGantt({ itemId, person = 0 }: { itemId: number; person?: num
         label: (
           <div>
             <Link to={`/lavori/${it.id}`} className="font-semibold hover:text-primary">
-              {tfId(it.id)} · {it.title}
+              {itemCode(it.id)} · {it.title}
             </Link>
             <div className="text-label-sm text-muted">{L.project(it.project_id)?.name ?? "Lavoro autonomo"}</div>
           </div>

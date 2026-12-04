@@ -8,7 +8,7 @@ import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Pill, StatusBadge, T
 import { api, type Customer } from "../lib/api";
 import { fmtHours } from "../lib/dates";
 import { useAction, useItems, useLookups, useMe } from "../lib/hooks";
-import { tfId } from "../lib/labels";
+import { itemCode } from "../lib/labels";
 
 type Draft = Partial<Customer>;
 
@@ -262,7 +262,7 @@ function CustomerModal({ draft, onClose }: { draft: Draft; onClose: () => void }
               <ul className="max-h-40 space-y-1 overflow-y-auto">
                 {open.slice(0, 20).map((i) => (
                   <li key={i.id} className="flex items-center gap-2">
-                    <span className="mono text-muted">{tfId(i.id)}</span>
+                    <span className="mono text-muted">{itemCode(i.id)}</span>
                     <Link to={`/lavori/${i.id}`} onClick={onClose} className="min-w-0 flex-1 truncate hover:text-primary">
                       {i.title}<RepeatMark item={i} />
                     </Link>

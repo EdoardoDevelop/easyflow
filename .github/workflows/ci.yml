@@ -31,5 +31,5 @@ jobs:
         env:
           RUSTFLAGS: -D warnings
         run: |
-          cargo test -p teamflow-server
-          cargo build --release -p teamflow-server
+          cargo test -p easyflow-server
+          cargo build --release -p easyflow-server

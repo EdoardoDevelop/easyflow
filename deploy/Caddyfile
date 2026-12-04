@@ -1,4 +1,4 @@
-{$TEAMFLOW_DOMAIN} {
+{$EASYFLOW_DOMAIN} {
 	encode gzip zstd
 	reverse_proxy teamflow:8080
 	header {

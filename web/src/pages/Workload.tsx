@@ -5,7 +5,7 @@ import { Avatar, Button, Card, CategoryBadge, FilterSelect, Loading, PageHeader,
 import { TeamTabs } from "./Team";
 import { addDays, fmtHours, fmtShort, isoWeek, startOfWeek, todayISO } from "../lib/dates";
 import { useItems, useLookups, useCategories } from "../lib/hooks";
-import { tfId } from "../lib/labels";
+import { itemCode } from "../lib/labels";
 import { computeWorkload, loadOf, loadTone } from "../lib/workload";
 
 export function Workload() {
@@ -149,7 +149,7 @@ export function Workload() {
                   <li key={item.id} className="px-4 py-2.5">
                     <div className="flex items-baseline justify-between gap-2">
                       <Link to={`/lavori/${item.id}`} className="truncate text-body-sm font-medium hover:text-primary">
-                        <span className="mono mr-1.5">{tfId(item.id)}</span>
+                        <span className="mono mr-1.5">{itemCode(item.id)}</span>
                         {item.title}
                       </Link>
                       <span className="shrink-0 text-body-sm font-medium tabular-nums">{hours ? fmtHours(hours) : "n.s."}</span>

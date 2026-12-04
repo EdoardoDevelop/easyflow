@@ -8,7 +8,7 @@ import { Button, Card, CategoryBadge, cx, Empty, FilterSelect, Loading, PageHead
 import { api, type Category, type Priority, type WorkItem } from "../lib/api";
 import { fmtDate } from "../lib/dates";
 import { useAction, useItems, useLookups, useCategories } from "../lib/hooks";
-import { PRIORITIES, PRIORITY_LABEL, tfId } from "../lib/labels";
+import { PRIORITIES, PRIORITY_LABEL, itemCode } from "../lib/labels";
 
 export function Backlog() {
   const cats = useCategories();
@@ -86,7 +86,7 @@ export function Backlog() {
             {backlog.map((i) => (
               <li key={i.id} className="space-y-2 px-4 py-3">
                 <Link to={`/lavori/${i.id}`} className="block font-medium hover:text-primary">
-                  <span className="mono mr-1.5 whitespace-nowrap">{tfId(i.id)}</span>
+                  <span className="mono mr-1.5 whitespace-nowrap">{itemCode(i.id)}</span>
                   {i.title}
                   <RepeatMark item={i} />
                 </Link>
@@ -122,7 +122,7 @@ export function Backlog() {
                 {backlog.map((i) => (
                   <tr key={i.id} className="hover:bg-bg">
                     <td className="td">
-                      <span className="mono mr-2">{tfId(i.id)}</span>
+                      <span className="mono mr-2">{itemCode(i.id)}</span>
                       <Link to={`/lavori/${i.id}`} className="font-medium hover:text-primary">
                         {i.title}<RepeatMark item={i} />
                       </Link>
@@ -163,7 +163,7 @@ function OwnerSelect({ item, onAssign, className }: { item: WorkItem; onAssign: 
   return (
     <select
       className={cx("input-sm", className)}
-      aria-label={`Responsabile di ${tfId(item.id)}`}
+      aria-label={`Responsabile di ${itemCode(item.id)}`}
       value={item.owner_id ?? ""}
       onChange={(e) => e.target.value && onAssign(Number(e.target.value))}
     >

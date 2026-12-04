@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, type Category, type Priority, type Status, type WorkItem } from "../lib/api";
 import { useAction, useLookups, useCategories, useMe } from "../lib/hooks";
-import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, tfId } from "../lib/labels";
+import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, itemCode } from "../lib/labels";
 import { Button, ErrorBox, Field, Modal } from "./ui";
 import { toast } from "./toast";
 import { MarkdownHint } from "./Markdown";
@@ -81,7 +81,7 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
     save.mutate(undefined, {
       onSuccess: (item) => {
         onClose();
-        toast(editing ? "Modifiche salvate" : `${tfId(item.id)} creato`);
+        toast(editing ? "Modifiche salvate" : `${itemCode(item.id)} creato`);
         if (!editing) navigate(`/lavori/${item.id}`);
       },
     });
@@ -89,7 +89,7 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
 
   return (
     <Modal
-      title={editing ? `Modifica ${tfId(draft.id!)}` : "Nuovo lavoro"}
+      title={editing ? `Modifica ${itemCode(draft.id!)}` : "Nuovo lavoro"}
       onClose={onClose}
       width="max-w-2xl"
       footer={

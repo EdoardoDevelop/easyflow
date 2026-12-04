@@ -204,7 +204,7 @@ fn involves(w: &Value, p: i64) -> bool {
 /// Un lavoro in poche righe, per gli elenchi.
 fn brief(w: &Value, r: &Refs, today: NaiveDate) -> Value {
     compact(json!({
-        "codice": format!("TF-{}", w["id"]),
+        "codice": format!("EF-{}", w["id"]),
         "titolo": w["title"],
         "stato": label(STATUS, &w["status"]),
         "priorita": if matches!(w["priority"].as_str(), Some("urgent" | "high")) { label(PRIORITY, &w["priority"]) } else { Value::Null },
@@ -639,7 +639,7 @@ async fn agenda(ctx: &Ctx, a: &Args) -> Result<Value, String> {
             continue;
         }
         gantt.push(compact(json!({
-            "attivita": k["title"], "lavoro": format!("TF-{}", w["id"]), "titolo_lavoro": w["title"],
+            "attivita": k["title"], "lavoro": format!("EF-{}", w["id"]), "titolo_lavoro": w["title"],
             "dal": start.to_string(), "al": end.to_string(), "avanzamento": k["progress"],
             "assegnata_a": r.user(&json!(who)), "cliente": r.customer(&w["customer_id"]),
             "in_ritardo": end < today,
@@ -715,7 +715,7 @@ async fn riepilogo_cliente(ctx: &Ctx, a: &Args) -> Result<Value, String> {
         "ore": {
             "totale": round(total),
             "per_persona": per_user.iter().map(|(k, v)| json!({ "persona": k, "ore": round(*v) })).collect::<Vec<_>>(),
-            "per_lavoro": per_item.iter().map(|(k, v)| json!({ "lavoro": format!("TF-{k}"), "titolo": titles.get(k), "ore": round(*v) })).collect::<Vec<_>>(),
+            "per_lavoro": per_item.iter().map(|(k, v)| json!({ "lavoro": format!("EF-{k}"), "titolo": titles.get(k), "ore": round(*v) })).collect::<Vec<_>>(),
         },
     });
     if a.get("dettaglio_ore").and_then(Value::as_bool).unwrap_or(true) {
@@ -723,7 +723,7 @@ async fn riepilogo_cliente(ctx: &Ctx, a: &Args) -> Result<Value, String> {
             .iter()
             .map(|e| compact(json!({
                 "id": e["id"], "data": e["date"], "persona": r.user(&e["user_id"]),
-                "lavoro": format!("TF-{}", e["work_item_id"]), "ore": e["hours"], "nota": e["note"],
+                "lavoro": format!("EF-{}", e["work_item_id"]), "ore": e["hours"], "nota": e["note"],
             })))
             .collect::<Vec<_>>());
     }
@@ -851,7 +851,7 @@ async fn dettaglio_progetto(ctx: &Ctx, a: &Args) -> Result<Value, String> {
             let end = start + Duration::days((k["duration_days"].as_i64().unwrap_or(1) - 1).max(0));
             (end < today).then(|| compact(json!({
                 "id": k["id"], "attivita": k["title"], "fine_prevista": end.to_string(),
-                "lavoro": format!("TF-{}", k["work_item_id"]), "titolo_lavoro": k["work_item_id"].as_i64().and_then(|i| titles.get(&i)),
+                "lavoro": format!("EF-{}", k["work_item_id"]), "titolo_lavoro": k["work_item_id"].as_i64().and_then(|i| titles.get(&i)),
                 "assegnata_a": r.user(&k["assignee_id"]),
             })))
         })
@@ -929,7 +929,7 @@ async fn aggiorna_lavori(ctx: &Ctx, a: &Args) -> Result<Value, String> {
     for id in ids {
         match ctx.call(Method::PATCH, &format!("/work-items/{id}"), Some(Value::Object(body.clone()))).await {
             Ok(w) => done.push(brief(&w, &r, today)),
-            Err(e) => errors.push(json!({ "lavoro": format!("TF-{id}"), "errore": String::from(e) })),
+            Err(e) => errors.push(json!({ "lavoro": format!("EF-{id}"), "errore": String::from(e) })),
         }
     }
     Ok(json!({ "aggiornati": done.len(), "lavori": done, "errori": errors }))
@@ -1006,7 +1006,7 @@ async fn modifica_ore(ctx: &Ctx, a: &Args) -> Result<Value, String> {
         return Err("Indica almeno un campo da modificare".into());
     }
     let e = ctx.call(Method::PATCH, &format!("/time-entries/{id}"), Some(Value::Object(body))).await?;
-    Ok(json!({ "ore": { "id": e["id"], "lavoro": format!("TF-{}", e["work_item_id"]), "data": e["date"], "ore": e["hours"], "nota": e["note"] } }))
+    Ok(json!({ "ore": { "id": e["id"], "lavoro": format!("EF-{}", e["work_item_id"]), "data": e["date"], "ore": e["hours"], "nota": e["note"] } }))
 }
 
 // ---------------------------------------------------------------- prompt
@@ -1096,7 +1096,7 @@ pub(super) fn prompt_get(params: &Value) -> Result<Value, String> {
              Usa `ore_registrate` e `attivita_recenti` per questa settimana (da lunedì a oggi), `panoramica` per scaduti e fermi, \
              `agenda` per la prossima settimana e `carico_team` per il carico.\n\
              Struttura: cosa è stato completato; ore per persona e per cliente; cosa è in ritardo o bloccato e perché (dai commenti); \
-             cosa scade la prossima settimana; chi è sovraccarico o scarico. Breve, a punti, cita i lavori come TF-<id>."
+             cosa scade la prossima settimana; chi è sovraccarico o scarico. Breve, a punti, cita i lavori come EF-<id>."
         ),
         "pianifica_giornata" => format!(
             "Aiutami a pianificare la giornata di oggi{who}.\n\n\

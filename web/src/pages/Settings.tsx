@@ -447,7 +447,7 @@ function CopyBox({ text, multiline }: { text: string; multiline?: boolean }) {
   );
 }
 
-/** Chiavi personali e istruzioni per collegare Claude (MCP) a TeamFlow. */
+/** Chiavi personali e istruzioni per collegare Claude (MCP) a EasyFlow. */
 function ClaudeCard() {
   const tokens = useQuery({ queryKey: ["tokens"], queryFn: () => api.get<ApiToken[]>("/tokens"), staleTime: 0, retry: false });
   const [name, setName] = useState("");
@@ -460,7 +460,7 @@ function ClaudeCard() {
   return (
     <Card title="Collegamento a Claude" bodyClass="p-4 space-y-4">
       <p className="text-body-md">
-        Collega Claude (Claude Code o l'app Claude) a TeamFlow: potrà leggere e riassumere lavori, clienti, progetti e ore, crearli e
+        Collega Claude (Claude Code o l'app Claude) a EasyFlow: potrà leggere e riassumere lavori, clienti, progetti e ore, crearli e
         aggiornarli, commentare, gestire attività e traguardi e registrare ore <strong>a nome tuo</strong>, con i tuoi stessi permessi.
       </p>
       <details className="rounded-md border border-line p-3 text-body-sm">
@@ -469,9 +469,9 @@ function ClaudeCard() {
           <li>«Cosa devo fare oggi?» · «Com'è messo il team questa settimana?» · «Cosa è fermo da più di due settimane?»</li>
           <li>«Agenda della settimana di Marco» · «Chi è più carico?»</li>
           <li>«Talenti: cambio telefono interno 200, entro venerdì, a Luca»</li>
-          <li>«Trasforma questa email in lavori» (incolla il testo) · «Chiudi TF-12, TF-15 e TF-18»</li>
+          <li>«Trasforma questa email in lavori» (incolla il testo) · «Chiudi EF-12, EF-15 e EF-18»</li>
           <li>«Rapporto di novembre per Talenti da mandare al cliente» · «Ore per cliente del mese scorso»</li>
-          <li>«Registra 1,5 ore su TF-40: sostituito switch» · «Correggi le ore di ieri su TF-40: erano 2»</li>
+          <li>«Registra 1,5 ore su EF-40: sostituito switch» · «Correggi le ore di ieri su EF-40: erano 2»</li>
           <li>«Crea il progetto Nuovo server per Talenti con consegna il 20 gennaio» · «A che punto è il progetto?»</li>
         </ul>
         <p className="mt-2 text-muted">
@@ -489,8 +489,8 @@ function ClaudeCard() {
           <div className="mb-1 font-medium">claude.ai, app Claude per desktop e smartphone</div>
           <ol className="list-decimal space-y-0.5 pl-5 text-body-sm text-muted">
             <li>Su claude.ai apri Impostazioni → Connettori → Aggiungi connettore personalizzato.</li>
-            <li>Nome «TeamFlow», URL: l'indirizzo MCP qui sopra.</li>
-            <li>Premi Connetti e accedi con email e password di TeamFlow.</li>
+            <li>Nome «EasyFlow», URL: l'indirizzo MCP qui sopra.</li>
+            <li>Premi Connetti e accedi con email e password di EasyFlow.</li>
           </ol>
           <p className="mt-1 text-body-sm text-muted">Il connettore compare poi anche nell'app Claude sul telefono e sul PC. Non serve nessuna chiave.</p>
         </div>
@@ -588,10 +588,10 @@ function NewTokenModal({ token, name, mcpUrl, onClose }: { token: string; name: 
   const desktopConfig = JSON.stringify(
     {
       mcpServers: {
-        teamflow: {
+        easyflow: {
           command: "npx",
-          args: ["-y", "mcp-remote", mcpUrl, "--header", "Authorization:${TEAMFLOW_AUTH}"],
-          env: { TEAMFLOW_AUTH: `Bearer ${token}` },
+          args: ["-y", "mcp-remote", mcpUrl, "--header", "Authorization:${EASYFLOW_AUTH}"],
+          env: { EASYFLOW_AUTH: `Bearer ${token}` },
         },
       },
     },
@@ -620,13 +620,13 @@ function NewTokenModal({ token, name, mcpUrl, onClose }: { token: string; name: 
         </div>
         <div>
           <span className="label">Claude Code: incolla nel terminale</span>
-          <CopyBox text={`claude mcp add --transport http --scope user teamflow ${mcpUrl} --header "Authorization: Bearer ${token}"`} />
+          <CopyBox text={`claude mcp add --transport http --scope user easyflow ${mcpUrl} --header "Authorization: Bearer ${token}"`} />
         </div>
         <div>
           <span className="label">App Claude per desktop: claude_desktop_config.json (serve Node.js)</span>
           <CopyBox text={desktopConfig} multiline />
           <p className="mt-1 text-body-sm text-muted">
-            In Claude: Impostazioni → Sviluppatore → Modifica configurazione, aggiungi il blocco «teamflow» dentro «mcpServers» e riavvia
+            In Claude: Impostazioni → Sviluppatore → Modifica configurazione, aggiungi il blocco «easyflow» dentro «mcpServers» e riavvia
             l'app.
           </p>
         </div>

@@ -1,13 +1,15 @@
-# Avvio su VPS:  TEAMFLOW_DOMAIN=teamflow.miodominio.it docker compose up -d --build
+# Avvio su VPS:  EASYFLOW_DOMAIN=easyflow.miodominio.it docker compose up -d --build
 # Caddy ottiene e rinnova da solo il certificato HTTPS (servono le porte 80 e 443 aperte
 # e il record DNS del dominio che punta alla VPS).
 
+# Il servizio e il volume si chiamano ancora «teamflow» (nome dell'app fino alla 0.4.10): il volume contiene
+# il database, quindi il nome non va cambiato, altrimenti Docker ne creerebbe uno nuovo e vuoto.
 services:
   teamflow:
     build: .
     restart: unless-stopped
     environment:
-      TEAMFLOW_SECURE_COOKIES: "1"
+      EASYFLOW_SECURE_COOKIES: "1"
       RUST_LOG: info
     volumes:
       - teamflow-data:/data
@@ -20,7 +22,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      TEAMFLOW_DOMAIN: ${TEAMFLOW_DOMAIN:?Imposta TEAMFLOW_DOMAIN, es. teamflow.miodominio.it}
+      EASYFLOW_DOMAIN: ${EASYFLOW_DOMAIN:?Imposta EASYFLOW_DOMAIN, es. easyflow.miodominio.it}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

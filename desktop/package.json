@@ -1,5 +1,5 @@
 {
-  "name": "teamflow-desktop",
+  "name": "easyflow-desktop",
   "private": true,
   "scripts": {
     "tauri": "tauri",

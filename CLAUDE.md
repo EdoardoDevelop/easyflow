@@ -1,6 +1,6 @@
-# TeamFlow: istruzioni per Claude
+# EasyFlow: istruzioni per Claude
 
-TeamFlow è la gestione del lavoro per un piccolo team IT (backlog, lavori, progetti, timeline/Gantt, carico del team,
+EasyFlow è la gestione del lavoro per un piccolo team IT (backlog, lavori, progetti, timeline/Gantt, carico del team,
 timesheet, clienti, archivio). Interfaccia e messaggi **in italiano**; anche commenti e documentazione sono in italiano.
 Panoramica per l'utente in `README.md`; stato attuale e prossimi passi in `HANDOFF.md`.
 
@@ -9,7 +9,7 @@ Panoramica per l'utente in `README.md`; stato attuale e prossimi passi in `HANDO
 - **`server/`**: un unico binario Rust (Axum 0.8 + SQLx/SQLite + rust-embed). API REST sotto `/api`, interfaccia web
   incorporata nel binario (da `web/dist`, quindi **dopo ogni modifica all'interfaccia va ricompilato il server**).
   - `api.rs` (lavori, progetti, attività, ore, persone…), `sync.rs` (`GET /api/sync` + idempotenza `X-Mutation-Id`),
-    `auth.rs` (sessioni, chiavi `tfk_`, utente corrente), `attachments.rs` (allegati: file in `attachments/` accanto
+    `auth.rs` (sessioni, chiavi `efk_`, valide anche le vecchie `tfk_`, utente corrente), `attachments.rs` (allegati: file in `attachments/` accanto
     al database, solo online, non sincronizzati), `tokens.rs` (chiavi personali), `mcp.rs` (endpoint `/mcp`
     per Claude), `oauth.rs` (OAuth 2.1 per il connettore di claude.ai), `categories.rs`, `customers.rs`, `demo.rs`.
   - `migrations/NNNN_*.sql`: applicate da sole all'avvio. **Mai modificare una migrazione già distribuita**: se ne
@@ -68,17 +68,17 @@ Panoramica per l'utente in `README.md`; stato attuale e prossimi passi in `HANDO
 
 ```powershell
 cd web; npm install; npm run build; cd ..        # interfaccia (tsc + vite) -> web/dist
-cargo build --release -p teamflow-server          # server con l'interfaccia incorporata
-cargo run -p teamflow-server                      # http://localhost:8080
+cargo build --release -p easyflow-server          # server con l'interfaccia incorporata
+cargo run -p easyflow-server                      # http://localhost:8080
 cd web; npm run dev                               # Vite su 5173, /api inoltrato a 8080
 cd desktop; npm run build                         # installer NSIS/MSI in target\release\bundle\
 ```
 
-Per provare senza toccare dati veri: `TEAMFLOW_ADDR=127.0.0.1:18099 TEAMFLOW_DB=<file di prova>.db` e
-`target/release/teamflow-server.exe`. Su Windows il binario in esecuzione blocca la ricompilazione: fermarlo prima con
-`taskkill /IM teamflow-server.exe /F`.
+Per provare senza toccare dati veri: `EASYFLOW_ADDR=127.0.0.1:18099 EASYFLOW_DB=<file di prova>.db` e
+`target/release/easyflow-server.exe`. Su Windows il binario in esecuzione blocca la ricompilazione: fermarlo prima con
+`taskkill /IM easyflow-server.exe /F`.
 
-Prima di consegnare: `npm test` e `npm run build` in `web/` (test e tipi), `cargo test -p teamflow-server` e
+Prima di consegnare: `npm test` e `npm run build` in `web/` (test e tipi), `cargo test -p easyflow-server` e
 `cargo build` senza warning; per modifiche all'interfaccia verificarla nel browser. Gli stessi controlli girano in CI
 (`.github/workflows/ci.yml`) a ogni push su `main` e a ogni pull request.
 
@@ -94,20 +94,34 @@ Prima di consegnare: `npm test` e `npm run build` in `web/` (test e tipi), `carg
 - **Stessa validazione**: i casi di date, ore e intervalli sono in `server/tests/fixtures/validation.json` e li usano
   entrambi. Una regola nuova va aggiunta lì, in `api.rs` e in `replica.ts`.
 
+## Nomi rimasti da TeamFlow
+
+Fino alla 0.4.10 l'app si chiamava TeamFlow. Alcuni nomi interni sono rimasti apposta, perché cambiarli farebbe
+perdere dati o collegamenti; **non rinominarli**:
+
+- VPS: cartella `~/teamflow`, progetto Docker `-p teamflow`, servizio `teamflow`, volume `teamflow_teamflow-data`,
+  container `teamflow-teamflow-1`, file `/data/teamflow.db`. Un nome di volume diverso = database nuovo e vuoto.
+- Dispositivi: database locale IndexedDB `teamflow` (`idb.ts`), chiavi `tf_*` in localStorage, cookie `tf_session`:
+  cambiandoli tutti dovrebbero rifare l'accesso e perderebbero le modifiche non ancora inviate.
+- App desktop: `identifier` `app.teamflow.desktop` in `tauri.conf.json`, così l'installer aggiorna l'app esistente.
+- OAuth: ambito `teamflow` (i connettori di claude.ai già collegati lo usano) e prefissi interni `tfr_`, `tfc_`, `tfa_`.
+- Valgono ancora i vecchi codici e chiavi: la ricerca trova `TF-123` (oggi `EF-123`), le chiavi `tfk_` funzionano
+  accanto alle nuove `efk_`, e le variabili d'ambiente `TEAMFLOW_*` accanto a `EASYFLOW_*` (`easyflow_server::env`).
+
 ## Versioni e rilascio
 
 - La versione sta in **due posti**: `Cargo.toml` (workspace) e `desktop/src-tauri/tauri.conf.json`. Aggiornarli insieme.
-- Repository privato GitHub `EdoardoDevelop/teamflow`, branch `main`.
+- Repository privato GitHub `EdoardoDevelop/easyflow`, branch `main`.
 - **Release GitHub**: un tag annotato `vX.Y.Z` (uguale alla versione) avvia `.github/workflows/release.yml`, che
   compila gli installer su Windows e pubblica la release con il messaggio del tag come testo:
   `git tag -a v0.4.8 -m "…novità…"` e poi `git push origin v0.4.8`. Il workflow si può rilanciare a mano su un tag
   esistente (Actions → Release → Run workflow) e in quel caso sostituisce gli installer.
 - **Installer**: li esegue Edoardo, non Claude. Dopo `npm run build` in `desktop/` basta mostrare il file
-  `target\release\bundle\nsis\TeamFlow_<versione>_x64-setup.exe`.
+  `target\release\bundle\nsis\EasyFlow_<versione>_x64-setup.exe`.
 
 ## VPS (produzione)
 
-TeamFlow gira su `https://localvps.ddns.net:18443` (Docker: `deploy/docker-compose.porta.yml`, Caddy sulla porta 18443
+EasyFlow gira su `https://localvps.ddns.net:18443` (Docker: `deploy/docker-compose.porta.yml`, Caddy sulla porta 18443
 con il certificato Let's Encrypt già presente sull'host, in sola lettura).
 
 - **Non cancellare e non toccare nulla di ciò che c'è già sulla VPS** oltre ai container del progetto `teamflow` e alla
@@ -120,7 +134,7 @@ con il certificato Let's Encrypt già presente sull'host, in sola lettura).
 - Prima dell'aggiornamento: backup del database in `~/teamflow/backup` (comando nel README).
 - Aggiornamento: impacchettare i sorgenti (senza `target`, `node_modules`, `web/dist`, `data`, `.git`,
   `desktop/src-tauri/gen`), copiarli in `/tmp` via `scp`, estrarli in `~/teamflow` e poi:
-  `sudo -n env TEAMFLOW_DOMAIN=localvps.ddns.net TEAMFLOW_PORT=18443 docker compose -p teamflow -f deploy/docker-compose.porta.yml up -d --build`
+  `sudo -n env EASYFLOW_DOMAIN=localvps.ddns.net EASYFLOW_PORT=18443 docker compose -p teamflow -f deploy/docker-compose.porta.yml up -d --build`
 - Verifiche dopo il rilascio: l'hash di `index-*.js` servito coincide con `web/dist`, `POST /mcp` senza token risponde
   401, `sudo -n docker logs --tail 20 teamflow-teamflow-1` senza errori.
 - Il database è nel volume `teamflow_teamflow-data`: non va mai ricreato o svuotato.

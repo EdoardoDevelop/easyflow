@@ -64,5 +64,5 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:TAG @files --clobber
           } else {
-            gh release create $env:TAG @files --title "TeamFlow $($env:TAG.TrimStart('v'))" --notes-from-tag --verify-tag
+            gh release create $env:TAG @files --title "EasyFlow $($env:TAG.TrimStart('v'))" --notes-from-tag --verify-tag
           }

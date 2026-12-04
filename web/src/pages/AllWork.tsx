@@ -22,7 +22,7 @@ import { askText } from "../components/confirm";
 import { api, type Priority, type Status, type WorkItem } from "../lib/api";
 import { addDays, fmtHours, todayISO } from "../lib/dates";
 import { useAction, useItems, useLookups, useCategories, useMe } from "../lib/hooks";
-import { ACTIVE_STATUSES, PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, STATUSES, STATUS_LABEL, tfId, involves } from "../lib/labels";
+import { ACTIVE_STATUSES, PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, STATUSES, STATUS_LABEL, itemCode, involves } from "../lib/labels";
 import { nextAfterClose } from "../lib/recurrence";
 import { dueKey, isOverdue } from "../lib/workload";
 
@@ -93,7 +93,8 @@ export function AllWork() {
       (i) =>
         !needle ||
         i.title.toLowerCase().includes(needle) ||
-        tfId(i.id).toLowerCase().includes(needle) ||
+        itemCode(i.id).toLowerCase().includes(needle) ||
+        `tf-${i.id}` === needle ||
         i.description.toLowerCase().includes(needle) ||
         i.tags.some((t) => t.includes(needle)) ||
         (i.host ?? "").toLowerCase().includes(needle) ||
@@ -311,7 +312,7 @@ export function AllWork() {
               {
                 onSuccess: () => {
                   if (it?.recurrence && (s === "done" || s === "cancelled") && it.status !== "done" && it.status !== "cancelled")
-                    toast(`${tfId(id)} chiuso${nextAfterClose(it)}`);
+                    toast(`${itemCode(id)} chiuso${nextAfterClose(it)}`);
                 },
               },
             );
@@ -417,12 +418,12 @@ export function AllWork() {
                             className="mt-0.5 h-4 w-4 accent-primary"
                             checked={selected.has(i.id)}
                             onChange={() => toggle(i.id)}
-                            aria-label={`Seleziona ${tfId(i.id)}`}
+                            aria-label={`Seleziona ${itemCode(i.id)}`}
                           />
                         </td>
                         <td className="td min-w-[240px]">
                           <div className="flex items-baseline gap-2">
-                            <span className="mono shrink-0">{tfId(i.id)}</span>
+                            <span className="mono shrink-0">{itemCode(i.id)}</span>
                             <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium hover:text-primary">
                               {i.title}
                               <RepeatMark item={i} />
@@ -515,7 +516,7 @@ function Kanban({ items, onMove }: { items: WorkItem[]; onMove: (id: number, s: 
                   className="card block cursor-grab p-3 shadow-xs transition-shadow hover:shadow-md active:cursor-grabbing"
                 >
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <span className="mono">{tfId(i.id)}</span>
+                    <span className="mono">{itemCode(i.id)}</span>
                     <PriorityBadge p={i.priority} />
                   </div>
                   <div className="mb-2 text-body-md leading-snug font-medium">

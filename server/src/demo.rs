@@ -27,10 +27,10 @@ pub async fn seed(db: &SqlitePool, admin_id: i64) -> anyhow::Result<()> {
 
     // --- Persone (senza password: l'amministratore la imposta da Impostazioni)
     let people = [
-        ("Elena Conti", "elena.conti@teamflow.local", "planner", "Sviluppatrice full-stack senior"),
-        ("Luca Ferri", "luca.ferri@teamflow.local", "member", "Cloud e infrastruttura"),
-        ("Sara Moretti", "sara.moretti@teamflow.local", "member", "Supporto IT e operations"),
-        ("Davide Rinaldi", "davide.rinaldi@teamflow.local", "member", "Backend e integrazioni"),
+        ("Elena Conti", "elena.conti@easyflow.local", "planner", "Sviluppatrice full-stack senior"),
+        ("Luca Ferri", "luca.ferri@easyflow.local", "member", "Cloud e infrastruttura"),
+        ("Sara Moretti", "sara.moretti@easyflow.local", "member", "Supporto IT e operations"),
+        ("Davide Rinaldi", "davide.rinaldi@easyflow.local", "member", "Backend e integrazioni"),
     ];
     let mut ids = vec![];
     for (name, email, role, title) in people {

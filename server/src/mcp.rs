@@ -1,8 +1,8 @@
-//! Server MCP (Model Context Protocol) per collegare TeamFlow a Claude.
+//! Server MCP (Model Context Protocol) per collegare EasyFlow a Claude.
 //!
 //! Trasporto «streamable HTTP» senza sessione: ogni `POST /mcp` porta un messaggio JSON-RPC
 //! e riceve la risposta in JSON. Ci si autentica con una chiave personale
-//! (`Authorization: Bearer tfk_…`, creata in Impostazioni → Collegamento a Claude).
+//! (`Authorization: Bearer efk_…`, o le vecchie `tfk_…`, creata in Impostazioni → Collegamento a Claude).
 //! Gli strumenti richiamano le API interne con la stessa chiave, quindi valgono gli stessi
 //! controlli, permessi, registro attività e sincronizzazione dell'app.
 
@@ -48,7 +48,7 @@ fn label(table: &[(&str, &str)], v: &Value) -> Value {
 // ---------------------------------------------------------------- trasporto
 
 pub async fn get() -> Response {
-    (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST")], "Usa POST: questo è l'endpoint MCP di TeamFlow")
+    (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST")], "Usa POST: questo è l'endpoint MCP di EasyFlow")
         .into_response()
 }
 
@@ -57,7 +57,7 @@ fn unauthorized(h: &HeaderMap) -> Response {
     (
         StatusCode::UNAUTHORIZED,
         [(header::WWW_AUTHENTICATE, challenge)],
-        Json(json!({ "error": "Serve una chiave personale di TeamFlow (Impostazioni → Collegamento a Claude)" })),
+        Json(json!({ "error": "Serve una chiave personale di EasyFlow (Impostazioni → Collegamento a Claude)" })),
     )
         .into_response()
 }
@@ -134,18 +134,18 @@ fn initialize(params: &Value, me: &Value) -> Value {
     json!({
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false }, "prompts": { "listChanged": false } },
-        "serverInfo": { "name": "teamflow", "title": "TeamFlow", "version": env!("CARGO_PKG_VERSION") },
+        "serverInfo": { "name": "easyflow", "title": "EasyFlow", "version": env!("CARGO_PKG_VERSION") },
         "instructions": format!(
-            "TeamFlow è il gestionale dei lavori del team: lavori (codice TF-<id>) con stato, priorità, \
+            "EasyFlow è il gestionale dei lavori del team: lavori (codice EF-<id>) con stato, priorità, \
              categoria, responsabile, cliente, progetto, scadenze, attività, commenti e ore registrate. \
              Sei collegato come {name} (id {}): le modifiche risultano fatte da questa persona. \
              Un lavoro ha un responsabile e può avere più collaboratori. \
-             Un lavoro può essere ricorrente (campo `ricorrenza`): completandolo TeamFlow crea da solo il successivo, quindi non crearlo a mano. \
+             Un lavoro può essere ricorrente (campo `ricorrenza`): completandolo EasyFlow crea da solo il successivo, quindi non crearlo a mano. \
              Clienti e persone si possono indicare per nome (`cliente`, `responsabile`, `persona`) oltre che per id; per progetti e categorie usa `riferimenti`. \
              Le piccole cose per un cliente si scrivono come «Cliente: testo» (es. «Talenti: cambio telefono interno 200»): il cliente viene riconosciuto. \
              Per domande generali parti da `panoramica` (oggi, scaduti, fermi), `agenda`, `carico_team`, `riepilogo_cliente` e `ore_per_cliente`. \
              Per creare o modificare molti lavori usa `crea_lavori` e `aggiorna_lavori`; prima di modifiche a più lavori o di eliminazioni riassumi cosa farai e chiedi conferma. \
-             Rispondi in italiano e cita i lavori come TF-<id>. Le date sono nel formato AAAA-MM-GG.",
+             Rispondi in italiano e cita i lavori come EF-<id>. Le date sono nel formato AAAA-MM-GG.",
             me["id"]
         ),
     })
@@ -266,7 +266,7 @@ impl Refs {
 fn item_summary(w: &Value, r: &Refs) -> Value {
     json!({
         "id": w["id"],
-        "codice": format!("TF-{}", w["id"]),
+        "codice": format!("EF-{}", w["id"]),
         "titolo": w["title"],
         "stato": label(STATUS, &w["status"]),
         "stato_codice": w["status"],
@@ -287,7 +287,7 @@ fn item_summary(w: &Value, r: &Refs) -> Value {
         "host": w["host"],
         "riferimento_esterno": w["external_ref"],
         "ricorrenza": recurrence_summary(w),
-        "occorrenza_precedente": w["recurrence_prev_id"].as_i64().map(|p| format!("TF-{p}")),
+        "occorrenza_precedente": w["recurrence_prev_id"].as_i64().map(|p| format!("EF-{p}")),
         "stima_ore": w["estimate_hours"],
         "ore_registrate": w["actual_hours"],
         "attivita_fatte": format!("{}/{}", w["tasks_done"], w["tasks_total"]),
@@ -382,7 +382,7 @@ fn tools() -> Value {
         "host": { "type": ["string", "null"], "description": "Host o asset coinvolti (nomi, IP, apparati), es. «srv-fs01, 10.0.1.12». null per togliere" },
         "ricorrenza": {
             "type": ["object", "null"],
-            "description": "Lavoro ricorrente: quando viene completato (o annullato) TeamFlow crea da solo il successivo con le date spostate. Serve una data di inizio o scadenza. null toglie la ripetizione.",
+            "description": "Lavoro ricorrente: quando viene completato (o annullato) EasyFlow crea da solo il successivo con le date spostate. Serve una data di inizio o scadenza. null toglie la ripetizione.",
             "properties": {
                 "frequenza": { "type": "string", "enum": ["giornaliera", "feriali", "settimanale", "mensile", "annuale"], "description": "feriali = dal lunedì al venerdì" },
                 "ogni": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Ogni quanti giorni/settimane/mesi/anni (predefinito 1)" },
@@ -421,7 +421,7 @@ fn tools() -> Value {
             "title": "Cerca lavori",
             "description": "Cerca i lavori con filtri. Senza filtri restituisce i lavori aperti (non completati né annullati), dai più recenti.",
             "inputSchema": { "type": "object", "properties": {
-                "testo": { "type": "string", "description": "Testo da cercare in titolo, descrizione, tag, host, riferimento esterno o codice (es. TF-12)" },
+                "testo": { "type": "string", "description": "Testo da cercare in titolo, descrizione, tag, host, riferimento esterno o codice (es. EF-12)" },
                 "ambito": { "type": "string", "enum": ["aperti", "chiusi", "tutti"], "description": "aperti (predefinito), chiusi = completati o annullati, tutti" },
                 "stato": { "type": "string", "enum": status, "description": status_doc },
                 "priorita": { "type": "string", "enum": prio, "description": prio_doc },
@@ -444,7 +444,7 @@ fn tools() -> Value {
             "name": "dettaglio_lavoro",
             "title": "Dettaglio di un lavoro",
             "description": "Tutto su un lavoro: descrizione, attività, commenti, ore registrate e collaboratori.",
-            "inputSchema": { "type": "object", "properties": { "id": id("Id del lavoro (il numero di TF-<id>)") }, "required": ["id"] },
+            "inputSchema": { "type": "object", "properties": { "id": id("Id del lavoro (il numero di EF-<id>)") }, "required": ["id"] },
             "annotations": ro,
         },
         {
@@ -765,8 +765,9 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                             .is_none_or(|d| w["due_date"].as_str().is_some_and(|due| due <= d))
                         && (!late || is_late(w, &today, &now))
                         && text.as_ref().is_none_or(|t| {
-                            let code = format!("tf-{}", w["id"]);
-                            code == *t
+                            // Anche il vecchio codice TF-<id> (fino alla 0.4.10 l'app si chiamava EasyFlow).
+                            *t == format!("ef-{}", w["id"])
+                                || *t == format!("tf-{}", w["id"])
                                 || w["title"].as_str().unwrap_or("").to_lowercase().contains(t)
                                 || w["description"].as_str().unwrap_or("").to_lowercase().contains(t)
                                 || w["host"].as_str().unwrap_or("").to_lowercase().contains(t)
@@ -845,7 +846,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
             if w["recurrence"].is_object() && matches!(w["status"].as_str(), Some("done" | "cancelled")) {
                 let active = ctx.get("/work-items").await?;
                 if let Some(n) = active.as_array().into_iter().flatten().find(|n| n["recurrence_prev_id"].as_i64() == Some(id)) {
-                    out["prossima_occorrenza"] = json!({ "codice": format!("TF-{}", n["id"]), "id": n["id"], "inizio": n["start_date"], "scadenza": n["due_date"] });
+                    out["prossima_occorrenza"] = json!({ "codice": format!("EF-{}", n["id"]), "id": n["id"], "inizio": n["start_date"], "scadenza": n["due_date"] });
                 }
             }
             Ok(out)
@@ -855,7 +856,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
             let id = need_i64(a, "id")?;
             let text = arg_str(a, "testo").ok_or("Manca il testo del commento")?;
             ctx.call(Method::POST, &format!("/work-items/{id}/comments"), Some(json!({ "body": text }))).await?;
-            Ok(json!(format!("Commento aggiunto a TF-{id}")))
+            Ok(json!(format!("Commento aggiunto a EF-{id}")))
         }
 
         "aggiungi_attivita" => {
@@ -873,7 +874,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                 ],
             );
             let t = ctx.call(Method::POST, &format!("/work-items/{id}/tasks"), Some(Value::Object(body))).await?;
-            Ok(json!({ "attivita_creata": { "id": t["id"], "titolo": t["title"], "lavoro": format!("TF-{id}") } }))
+            Ok(json!({ "attivita_creata": { "id": t["id"], "titolo": t["title"], "lavoro": format!("EF-{id}") } }))
         }
 
         "aggiorna_attivita" => {
@@ -900,7 +901,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
             let t = ctx.call(Method::PATCH, &format!("/tasks/{id}"), Some(Value::Object(body))).await?;
             Ok(json!({ "attivita": {
                 "id": t["id"], "titolo": t["title"], "fatta": t["done"], "avanzamento": t["progress"],
-                "lavoro": format!("TF-{}", t["work_item_id"]),
+                "lavoro": format!("EF-{}", t["work_item_id"]),
             } }))
         }
 
@@ -917,7 +918,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                 body["user_id"] = json!(p);
             }
             let e = ctx.call(Method::POST, "/time-entries", Some(body)).await?;
-            Ok(json!(format!("Registrate {} ore su TF-{id} il {}", e["hours"], e["date"].as_str().unwrap_or(""))))
+            Ok(json!(format!("Registrate {} ore su EF-{id} il {}", e["hours"], e["date"].as_str().unwrap_or(""))))
         }
 
         "ore_registrate" => {
@@ -973,7 +974,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                 "registrazioni": entries.len(),
                 "per_persona": per_user.iter().map(|(k, v)| json!({ "persona": k, "ore": round(*v) })).collect::<Vec<_>>(),
                 "per_lavoro": per_item.iter().map(|(k, v)| json!({
-                    "lavoro": format!("TF-{k}"), "titolo": titles.get(k), "ore": round(*v)
+                    "lavoro": format!("EF-{k}"), "titolo": titles.get(k), "ore": round(*v)
                 })).collect::<Vec<_>>(),
             });
             if detail {
@@ -981,7 +982,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                     .iter()
                     .map(|e| json!({
                         "id": e["id"], "data": e["date"], "persona": r.user(&e["user_id"]),
-                        "lavoro": format!("TF-{}", e["work_item_id"]), "ore": e["hours"], "nota": e["note"],
+                        "lavoro": format!("EF-{}", e["work_item_id"]), "ore": e["hours"], "nota": e["note"],
                     }))
                     .collect::<Vec<_>>());
             }
@@ -1021,7 +1022,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                     .iter()
                     .map(|x| json!({
                         "quando": x["created_at"], "chi": x["actor_name"], "cosa": what(x),
-                        "lavoro": x["work_item_id"].as_i64().map(|i| format!("TF-{i}")),
+                        "lavoro": x["work_item_id"].as_i64().map(|i| format!("EF-{i}")),
                         "titolo_lavoro": x["work_item_title"],
                     }))
                     .collect::<Vec<_>>())

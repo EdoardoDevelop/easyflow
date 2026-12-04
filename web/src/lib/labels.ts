@@ -89,9 +89,9 @@ export function involves(i: { owner_id: number | null; collaborators?: number[] 
   return userId != null && (i.owner_id === userId || (i.collaborators ?? []).includes(userId));
 }
 
-export function tfId(id: number) {
+export function itemCode(id: number) {
   // Gli elementi creati offline hanno un id provvisorio finché non arrivano al server.
-  return id < 0 ? "TF-nuovo" : `TF-${id}`;
+  return id < 0 ? "EF-nuovo" : `EF-${id}`;
 }
 
 export function initials(name: string | undefined | null) {

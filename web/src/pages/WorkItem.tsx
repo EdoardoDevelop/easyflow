@@ -13,7 +13,7 @@ import { startTimer, stopTimer, useTimer } from "../lib/timer";
 import { api, type Priority, type Status, type WorkItemDetail } from "../lib/api";
 import { fmtAgo, fmtDate, fmtDateTime, fmtHours, todayISO } from "../lib/dates";
 import { useAction, useActivity, useItem, useItems, useLookups, useMe, useResolvedId } from "../lib/hooks";
-import { PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, STATUSES, STATUS_LABEL, tfId, involves } from "../lib/labels";
+import { PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, STATUSES, STATUS_LABEL, itemCode, involves } from "../lib/labels";
 import { isOverdue } from "../lib/workload";
 import { describeItemRecurrence, nextAfterClose, nextOccurrence, recurrenceAnchor } from "../lib/recurrence";
 import { Repeat } from "lucide-react";
@@ -50,7 +50,7 @@ function SideList({ current }: { current: number }) {
               )}
             >
               <span className="mono block">
-                {tfId(i.id)}
+                {itemCode(i.id)}
                 {i.owner_id === me?.id ? " · mio" : involves(i, me?.id) ? " · collaboro" : ""}
               </span>
               <span className="line-clamp-2 font-medium">
@@ -87,7 +87,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
       <div className="min-w-0 space-y-6">
         <div className="card p-5">
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <span className="mono">{tfId(item.id)}</span>
+            <span className="mono">{itemCode(item.id)}</span>
             <CategoryBadge c={item.category} />
             <StatusBadge s={item.status} />
             <PriorityBadge p={item.priority} />
@@ -112,7 +112,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
                   <Button
                     size="sm"
                     onClick={() => {
-                      if (timer) toast(`Timer spostato da ${tfId(timer.work_item_id)} a ${tfId(item.id)}`, { tone: "info" });
+                      if (timer) toast(`Timer spostato da ${itemCode(timer.work_item_id)} a ${itemCode(item.id)}`, { tone: "info" });
                       startTimer(item.id, item.title);
                     }}
                     title="Conta il tempo dell'intervento: fermandolo si registrano le ore"
@@ -129,7 +129,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
                   size="sm"
                   variant="primary"
                   onClick={() =>
-                    patch.mutate({ status: "done" }, { onSuccess: () => toast(`${tfId(item.id)} completato${nextAfterClose(item)}`) })
+                    patch.mutate({ status: "done" }, { onSuccess: () => toast(`${itemCode(item.id)} completato${nextAfterClose(item)}`) })
                   }
                 >
                   <CheckCircle2 size={14} /> Segna come completato
@@ -356,7 +356,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
               size="sm"
               onClick={() => {
                 navigate("/lavori");
-                undoable(`${tfId(item.id)} eliminato, con commenti, attività e ore`, () =>
+                undoable(`${itemCode(item.id)} eliminato, con commenti, attività e ore`, () =>
                   remove.mutate(undefined, { onError: (e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }) }),
                 );
               }}
@@ -427,7 +427,7 @@ function RecurrenceInfo({ item, closed }: { item: WorkItemDetail; closed: boolea
   const upcoming = item.recurrence && anchor && !closed ? nextOccurrence(anchor, item.recurrence, todayISO()) : null;
   const link = (w: { id: number }, label: string) => (
     <Link to={`/lavori/${w.id}`} className="text-primary hover:underline">
-      {label} {tfId(w.id)}
+      {label} {itemCode(w.id)}
     </Link>
   );
   return (

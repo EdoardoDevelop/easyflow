@@ -1,11 +1,11 @@
-// Ricerca immediata (Ctrl+K o «/») e scorciatoie da tastiera per chi usa TeamFlow tutto il giorno.
+// Ricerca immediata (Ctrl+K o «/») e scorciatoie da tastiera per chi usa EasyFlow tutto il giorno.
 // La ricerca legge la copia locale, quindi risponde subito anche offline.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { Building2, FolderKanban, ListTodo, Search, CornerDownLeft } from "lucide-react";
 import { useItems, useLookups, useMe } from "../lib/hooks";
-import { STATUS_LABEL, tfId } from "../lib/labels";
+import { STATUS_LABEL, itemCode } from "../lib/labels";
 import type { WorkItem } from "../lib/api";
 import { useDialogs } from "./dialogs";
 import { Modal, cx } from "./ui";
@@ -36,7 +36,7 @@ function matches(text: string, words: string[]) {
 
 /** Testo in cui si cerca un lavoro: id, titolo, tag, host, riferimento esterno, descrizione. */
 function itemText(i: WorkItem) {
-  return [tfId(i.id), `tf${i.id}`, i.title, i.tags.join(" "), i.host ?? "", i.external_ref ?? "", i.description].join(" ");
+  return [itemCode(i.id), `ef${i.id}`, `TF-${i.id}`, `tf${i.id}`, i.title, i.tags.join(" "), i.host ?? "", i.external_ref ?? "", i.description].join(" ");
 }
 
 export function SearchPalette({ onClose }: { onClose: () => void }) {
@@ -58,7 +58,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         .slice(0, 6)
         .map((i) => itemHit(i, L));
     }
-    const id = q.trim().match(/^(?:tf-?)?(\d+)$/i);
+    const id = q.trim().match(/^(?:[et]f-?)?(\d+)$/i);
     const exact = id ? items.filter((i) => i.id === Number(id[1])) : [];
     const found = items
       .filter((i) => !exact.includes(i) && matches(itemText(i), words))
@@ -115,7 +115,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
                 go(hits[sel]);
               }
             }}
-            placeholder="TF-142, titolo, host, tag, progetto o cliente…"
+            placeholder="EF-142, titolo, host, tag, progetto o cliente…"
             className="min-w-0 flex-1 bg-transparent py-1 text-title-md outline-none"
             aria-label="Testo da cercare"
           />
@@ -161,7 +161,7 @@ function itemHit(i: WorkItem, L: ReturnType<typeof useLookups>): Hit {
     key: `i${i.id}`,
     to: `/lavori/${i.id}`,
     icon: ListTodo,
-    mono: tfId(i.id),
+    mono: itemCode(i.id),
     title: i.title,
     meta: [STATUS_LABEL[i.status], L.user(i.owner_id)?.name, i.host, L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name]
       .filter(Boolean)

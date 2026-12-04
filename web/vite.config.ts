@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-// In sviluppo le chiamate /api vanno al server Rust (cargo run -p teamflow-server).
+// In sviluppo le chiamate /api vanno al server Rust (cargo run -p easyflow-server).
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {

@@ -1,4 +1,4 @@
-// Service worker di TeamFlow (PWA): l'interfaccia si apre anche senza rete.
+// Service worker di EasyFlow (PWA): l'interfaccia si apre anche senza rete.
 // I dati NON passano da qui: /api va sempre al server, la copia offline sta in IndexedDB.
 
 const CACHE = "teamflow-shell-v1";
@@ -69,7 +69,7 @@ self.addEventListener("fetch", (event) => {
           return res;
         } catch {
           const cached = await caches.match("/");
-          return cached || new Response("TeamFlow non è disponibile offline: aprilo una volta con la rete.", { status: 503 });
+          return cached || new Response("EasyFlow non è disponibile offline: aprilo una volta con la rete.", { status: 503 });
         }
       })(),
     );

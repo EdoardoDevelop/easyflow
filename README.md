@@ -1,7 +1,7 @@
-# TeamFlow
+# EasyFlow
 
 Gestione del lavoro per un piccolo team IT: backlog, lavori, progetti, timeline e Gantt, carico del team, timesheet e archivio.
-Design dal progetto Stitch «TeamFlow», interfaccia in italiano.
+Design dal progetto Stitch «EasyFlow», interfaccia in italiano.
 
 Un solo database condiviso, sulla VPS, e più dispositivi che si sincronizzano con lui:
 
@@ -53,14 +53,14 @@ Servono Node 20+, Rust stable e (per Windows) i Visual Studio Build Tools con il
 
 ```powershell
 cd web; npm install; npm run build; cd ..
-cargo run -p teamflow-server            # http://localhost:8080
+cargo run -p easyflow-server            # http://localhost:8080
 ```
 
 Test (gli stessi che girano in CI su GitHub a ogni push e pull request):
 
 ```powershell
 cd web; npm test; cd ..                # copia locale e sincronizzazione (vitest)
-cargo test -p teamflow-server           # API, sincronizzazione, idempotenza, Gantt (richiede web/dist)
+cargo test -p easyflow-server           # API, sincronizzazione, idempotenza, Gantt (richiede web/dist)
 ```
 
 Per lavorare sull'interfaccia con il ricaricamento automatico, lascia acceso il server e in un altro terminale:
@@ -76,10 +76,10 @@ Variabili del server:
 
 | Variabile | Predefinito | Note |
 |---|---|---|
-| `TEAMFLOW_ADDR` | `0.0.0.0:8080` | Indirizzo di ascolto |
-| `TEAMFLOW_DB` | `data/teamflow.db` | File SQLite (creato se manca) |
-| `TEAMFLOW_SECURE_COOKIES` | spento | `1` quando il server è dietro HTTPS |
-| `TEAMFLOW_CORS_ORIGINS` | — | Altre origini web autorizzate a chiamare le API, separate da virgola. L'app desktop è già autorizzata |
+| `EASYFLOW_ADDR` | `0.0.0.0:8080` | Indirizzo di ascolto |
+| `EASYFLOW_DB` | `data/teamflow.db` | File SQLite (creato se manca) |
+| `EASYFLOW_SECURE_COOKIES` | spento | `1` quando il server è dietro HTTPS |
+| `EASYFLOW_CORS_ORIGINS` | — | Altre origini web autorizzate a chiamare le API, separate da virgola. L'app desktop è già autorizzata |
 | `TZ` | ora del sistema (`Europe/Rome` nell'immagine Docker) | Fuso orario per «oggi» e per le scadenze con l'ora |
 
 ## App desktop Windows
@@ -87,25 +87,25 @@ Variabili del server:
 ```powershell
 cd desktop; npm install
 npm run build        # compila web + app e crea gli installer in target\release\bundle\ (nsis e msi)
-npm run build:exe    # solo l'eseguibile: target\release\teamflow-desktop.exe
+npm run build:exe    # solo l'eseguibile: target\release\easyflow-desktop.exe
 ```
 
 La prima creazione degli installer scarica gli strumenti NSIS e WiX usati da Tauri.
 
-Al primo avvio l'app chiede l'**indirizzo del server** (es. `https://teamflow.miodominio.it`), verifica che risponda
-TeamFlow e poi mostra l'accesso. Il server si può cambiare dalla schermata di accesso o da
+Al primo avvio l'app chiede l'**indirizzo del server** (es. `https://easyflow.miodominio.it`), verifica che risponda
+EasyFlow e poi mostra l'accesso. Il server si può cambiare dalla schermata di accesso o da
 *Impostazioni → Connessione e sincronizzazione* (i dati locali del server precedente vengono cancellati).
 
 Sviluppo: `npm run dev` in `desktop/` avvia Vite e apre l'app su `http://localhost:5173`; in quel caso avvia il server
-con `TEAMFLOW_CORS_ORIGINS=http://localhost:5173`.
+con `EASYFLOW_CORS_ORIGINS=http://localhost:5173`.
 
 ## Deploy su VPS (Docker)
 
 Sulla VPS (Linux con Docker), con un record DNS del dominio che punta alla VPS e le porte 80/443 aperte:
 
 ```bash
-git clone <repo> teamflow && cd teamflow
-TEAMFLOW_DOMAIN=teamflow.miodominio.it docker compose up -d --build
+git clone <repo> easyflow && cd easyflow
+EASYFLOW_DOMAIN=easyflow.miodominio.it docker compose up -d --build
 ```
 
 Caddy ottiene e rinnova da solo il certificato HTTPS. Il database sta nel volume `teamflow-data`.
@@ -133,16 +133,16 @@ sincronizzazione. Con una chiave non si possono creare o revocare altre chiavi.
 Claude Code:
 
 ```bash
-claude mcp add --transport http --scope user teamflow https://<server>/mcp --header "Authorization: Bearer <chiave>"
+claude mcp add --transport http --scope user easyflow https://<server>/mcp --header "Authorization: Bearer <chiave>"
 ```
 
 claude.ai, app Claude per desktop e smartphone: Impostazioni → Connettori → Aggiungi connettore personalizzato con
-l'indirizzo `https://<server>/mcp`, poi «Connetti» e accesso con email e password di TeamFlow. Il server fa da
+l'indirizzo `https://<server>/mcp`, poi «Connetti» e accesso con email e password di EasyFlow. Il server fa da
 server di autorizzazione OAuth 2.1: metadati in `/.well-known/oauth-protected-resource` e
 `/.well-known/oauth-authorization-server`, registrazione automatica dei client (`/oauth/register`), pagina di
 accesso (`/oauth/authorize`, codice + PKCE S256) e token (`/oauth/token`, accesso da 1 ora + rinnovo a rotazione).
 Gli accessi compaiono come «accesso con login» tra le chiavi e si revocano da lì. L'indirizzo pubblico si ricava da
-`Host`/`X-Forwarded-Proto`; si può fissare con `TEAMFLOW_PUBLIC_URL`.
+`Host`/`X-Forwarded-Proto`; si può fissare con `EASYFLOW_PUBLIC_URL`.
 
 Inizio e scadenza dei lavori hanno un'ora facoltativa (`ora_inizio`, `ora_scadenza`, oppure «AAAA-MM-GG HH:MM» nella
 data): senza ora il lavoro vale per tutta la giornata, con l'ora risulta scaduto appena l'ora è passata.

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { getStatus, logout, onRejected } from "../lib/local/sync";
+import { Logo } from "./Logo";
 import { SyncIndicator } from "./SyncIndicator";
 import { TimerPill } from "./TimerPill";
 import {
@@ -11,7 +12,6 @@ import {
   Clock,
   FolderKanban,
   Inbox,
-  Layers,
   LayoutDashboard,
   ListTodo,
   Keyboard,
@@ -66,7 +66,7 @@ function Breadcrumb() {
   const L = useLookups();
   if (pathname === "/") return <Crumb a="Dashboard" b="Panoramica operativa" />;
   const item = pathname.match(/^\/lavori\/(\d+)/);
-  if (item) return <Crumb a="Tutti i lavori" to="/lavori" b={`TF-${item[1]}`} />;
+  if (item) return <Crumb a="Tutti i lavori" to="/lavori" b={`EF-${item[1]}`} />;
   const proj = pathname.match(/^\/progetti\/(\d+)/);
   if (proj) return <Crumb a="Progetti" to="/progetti" b={L.project(Number(proj[1]))?.name ?? "…"} />;
   if (pathname.startsWith("/clienti") && search.includes("vista=dafare")) return <Crumb a="Clienti" b="Da fare per cliente" />;
@@ -245,10 +245,8 @@ export function Layout() {
   );
   const brand = (
     <div className="flex h-topbar items-center gap-2 border-b border-line px-4">
-      <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-white">
-        <Layers size={17} />
-      </div>
-      <span className="text-title-md font-semibold">TeamFlow</span>
+      <Logo size={28} className="shrink-0" />
+      <span className="text-title-md font-semibold">EasyFlow</span>
       {team && <span className="ml-auto rounded-sm bg-subtle px-1.5 py-0.5 text-label-sm font-medium text-subtle-fg">{team}</span>}
     </div>
   );

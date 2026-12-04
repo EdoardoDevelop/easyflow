@@ -1,4 +1,4 @@
-// Tipi e client delle API del server TeamFlow.
+// Tipi e client delle API del server EasyFlow.
 
 import { afterNetworkChange, localGet, localMutate, net } from "./local/sync";
 import type { Recurrence } from "./recurrence";

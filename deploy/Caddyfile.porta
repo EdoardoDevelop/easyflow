@@ -4,8 +4,8 @@
 	admin localhost:2019
 }
 
-https://{$TEAMFLOW_DOMAIN}:{$TEAMFLOW_PORT} {
-	tls /certs/live/{$TEAMFLOW_DOMAIN}/fullchain.pem /certs/live/{$TEAMFLOW_DOMAIN}/privkey.pem
+https://{$EASYFLOW_DOMAIN}:{$EASYFLOW_PORT} {
+	tls /certs/live/{$EASYFLOW_DOMAIN}/fullchain.pem /certs/live/{$EASYFLOW_DOMAIN}/privkey.pem
 	encode gzip zstd
 	reverse_proxy teamflow:8080
 	header {

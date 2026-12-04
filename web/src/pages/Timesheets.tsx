@@ -6,7 +6,7 @@ import { Avatar, Button, Card, Empty, ErrorBox, FilterSelect, Kpi, Loading, Page
 import { api, type TimeEntry } from "../lib/api";
 import { addDays, fmtDate, fmtHours, fmtShort, fmtWeekdayShort, isoWeek, parseDate, startOfWeek, todayISO } from "../lib/dates";
 import { useItems, useLookups, useMe, useTasks, useTime } from "../lib/hooks";
-import { tfId, involves } from "../lib/labels";
+import { itemCode, involves } from "../lib/labels";
 
 interface RowKey {
   item: number;
@@ -139,7 +139,7 @@ export function Timesheets() {
                     <tr key={keyOf(r)}>
                       <td className="td max-w-[340px]">
                         <Link to={`/lavori/${r.item}`} className="block truncate font-medium hover:text-primary">
-                          <span className="mono mr-1.5">{tfId(r.item)}</span>
+                          <span className="mono mr-1.5">{itemCode(r.item)}</span>
                           {item?.title ?? "…"}
                         </Link>
                         <div className="truncate text-body-sm text-muted">
@@ -156,7 +156,7 @@ export function Timesheets() {
                               className="input-sm w-16 text-center tabular-nums disabled:bg-transparent disabled:text-line-strong"
                               defaultValue={v ? String(v).replace(".", ",") : ""}
                               placeholder="—"
-                              aria-label={`Ore di ${new Date(`${d}T12:00:00`).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })} su ${tfId(r.item)} ${item?.title ?? ""}`}
+                              aria-label={`Ore di ${new Date(`${d}T12:00:00`).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })} su ${itemCode(r.item)} ${item?.title ?? ""}`}
                               disabled={!canEdit || d > today}
                               inputMode="decimal"
                               onBlur={(e) => commit(r, d, e.target.value)}
@@ -210,7 +210,7 @@ export function Timesheets() {
                     .map((i) => (
                       <option key={i.id} value={i.id}>
                         {involves(i, userId) ? "★ " : ""}
-                        {tfId(i.id)} · {i.title}
+                        {itemCode(i.id)} · {i.title}
                       </option>
                     ))}
                 </select>

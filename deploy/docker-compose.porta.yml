@@ -1,18 +1,20 @@
-# TeamFlow su una VPS che ha già un web server sulle porte 80/443 (es. aaPanel/nginx).
-# Non tocca nulla di esistente: gira su una porta sua (TEAMFLOW_PORT) e usa in sola
+# EasyFlow su una VPS che ha già un web server sulle porte 80/443 (es. aaPanel/nginx).
+# Non tocca nulla di esistente: gira su una porta sua (EASYFLOW_PORT) e usa in sola
 # lettura il certificato Let's Encrypt già presente per il dominio.
 #
-#   TEAMFLOW_DOMAIN=localvps.ddns.net TEAMFLOW_PORT=18443 \
+#   EASYFLOW_DOMAIN=localvps.ddns.net EASYFLOW_PORT=18443 \
 #     docker compose -p teamflow -f deploy/docker-compose.porta.yml up -d --build
 #
-# L'app sarà su https://TEAMFLOW_DOMAIN:TEAMFLOW_PORT
+# L'app sarà su https://EASYFLOW_DOMAIN:EASYFLOW_PORT
 
+# Il servizio e il volume si chiamano ancora «teamflow» (nome dell'app fino alla 0.4.10): il volume contiene
+# il database, quindi il nome non va cambiato, altrimenti Docker ne creerebbe uno nuovo e vuoto.
 services:
   teamflow:
     build: ..
     restart: unless-stopped
     environment:
-      TEAMFLOW_SECURE_COOKIES: "1"
+      EASYFLOW_SECURE_COOKIES: "1"
       RUST_LOG: info
     volumes:
       - teamflow-data:/data
@@ -22,10 +24,10 @@ services:
     restart: unless-stopped
     depends_on: [teamflow]
     ports:
-      - "${TEAMFLOW_PORT:-18443}:${TEAMFLOW_PORT:-18443}"
+      - "${EASYFLOW_PORT:-18443}:${EASYFLOW_PORT:-18443}"
     environment:
-      TEAMFLOW_DOMAIN: ${TEAMFLOW_DOMAIN:?Imposta TEAMFLOW_DOMAIN}
-      TEAMFLOW_PORT: ${TEAMFLOW_PORT:-18443}
+      EASYFLOW_DOMAIN: ${EASYFLOW_DOMAIN:?Imposta EASYFLOW_DOMAIN}
+      EASYFLOW_PORT: ${EASYFLOW_PORT:-18443}
     volumes:
       - ./Caddyfile.porta:/etc/caddy/Caddyfile:ro
       # Certificati rinnovati da certbot sull'host: montati in sola lettura.

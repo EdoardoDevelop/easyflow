@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { Square } from "lucide-react";
 import { stopTimer, useElapsed, useTimer } from "../lib/timer";
-import { tfId } from "../lib/labels";
+import { itemCode } from "../lib/labels";
 import { useDialogs } from "./dialogs";
 
 /** Timer in corso nella barra in alto: porta al lavoro e si ferma con un clic (apre «Registra ore»). */
@@ -15,10 +15,10 @@ export function TimerPill() {
       <Link
         to={`/lavori/${t.work_item_id}`}
         className="flex items-center gap-1.5 py-1 pr-1 pl-2.5"
-        title={`Timer su ${tfId(t.work_item_id)} · ${t.title}`}
+        title={`Timer su ${itemCode(t.work_item_id)} · ${t.title}`}
       >
         <span className="h-2 w-2 motion-safe:animate-pulse rounded-full bg-danger" />
-        <span className="hidden sm:inline">{tfId(t.work_item_id)}</span>
+        <span className="hidden sm:inline">{itemCode(t.work_item_id)}</span>
         <span className="tabular-nums">{elapsed}</span>
       </Link>
       <button

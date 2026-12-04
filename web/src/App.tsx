@@ -101,8 +101,8 @@ function Starting() {
     <div className="mx-auto max-w-md px-6 py-16 text-center">
       <p className="text-title-md font-semibold">L'avvio sta impiegando più del solito</p>
       <p className="mt-2 text-body-md text-muted">
-        Di solito dipende da un'altra scheda di TeamFlow aperta che tiene occupati i dati del browser, oppure da una connessione lenta.
-        Chiudi le altre schede di TeamFlow e ricarica.
+        Di solito dipende da un'altra scheda di EasyFlow aperta che tiene occupati i dati del browser, oppure da una connessione lenta.
+        Chiudi le altre schede di EasyFlow e ricarica.
       </p>
       <Button className="mt-4" variant="primary" onClick={() => location.reload()}>
         Ricarica

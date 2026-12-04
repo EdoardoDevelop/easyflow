@@ -4,7 +4,7 @@ import { describeItemRecurrence } from "../lib/recurrence";
 import type { WorkItem } from "../lib/api";
 import { addDays, fmtDate, fmtHM, todayISO } from "../lib/dates";
 import { useLookups } from "../lib/hooks";
-import { tfId } from "../lib/labels";
+import { itemCode } from "../lib/labels";
 import { isOverdue } from "../lib/workload";
 import { cx } from "./ui";
 
@@ -32,7 +32,7 @@ export function ItemTitle({ item, sub = true }: { item: WorkItem; sub?: boolean 
   return (
     <div className="min-w-0">
       <div className="flex items-baseline gap-2">
-        <span className="mono shrink-0">{tfId(item.id)}</span>
+        <span className="mono shrink-0">{itemCode(item.id)}</span>
         <Link to={`/lavori/${item.id}`} className="truncate font-medium text-fg hover:text-primary">
           {item.title}
         </Link>

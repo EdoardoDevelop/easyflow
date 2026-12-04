@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    teamflow_desktop_lib::run()
+    easyflow_desktop_lib::run()
 }

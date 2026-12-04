@@ -13,7 +13,7 @@ import { groupProgress, itemProgress, progressText } from "../lib/progress";
 import { api } from "../lib/api";
 import { fmtAgo, fmtDate, fmtHours, todayISO } from "../lib/dates";
 import { useAction, useActivity, useItems, useLookups, useMe, useProject, useResolvedId } from "../lib/hooks";
-import { tfId } from "../lib/labels";
+import { itemCode } from "../lib/labels";
 
 export function ProjectPage() {
   const id = Number(useParams().id);
@@ -107,7 +107,7 @@ export function ProjectPage() {
                 <option value="">+ Collega un lavoro esistente</option>
                 {unlinked.map((i) => (
                   <option key={i.id} value={i.id}>
-                    {tfId(i.id)} · {i.title}
+                    {itemCode(i.id)} · {i.title}
                   </option>
                 ))}
               </select>
@@ -132,7 +132,7 @@ export function ProjectPage() {
                   <tr key={i.id} className={cx("hover:bg-bg", (i.status === "done" || i.status === "cancelled") && "opacity-60")}>
                     <td className="td max-w-0 w-full">
                       <div className="flex items-baseline gap-2">
-                        <span className="mono">{tfId(i.id)}</span>
+                        <span className="mono">{itemCode(i.id)}</span>
                         <Link to={`/lavori/${i.id}`} className="truncate font-medium hover:text-primary">
                           {i.title}<RepeatMark item={i} />
                         </Link>

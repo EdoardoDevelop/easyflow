@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, type TimeEntry, type WorkItemDetail } from "../lib/api";
 import { todayISO } from "../lib/dates";
 import { useAction, useItems, useLookups, useMe } from "../lib/hooks";
-import { tfId, involves } from "../lib/labels";
+import { itemCode, involves } from "../lib/labels";
 import { toast } from "./toast";
 import { Button, ErrorBox, Field, Modal } from "./ui";
 
@@ -88,7 +88,7 @@ export function LogTimeModal({ draft, onClose }: { draft: TimeDraft; onClose: ()
               <optgroup label="Assegnati a me">
                 {mine.map((i) => (
                   <option key={i.id} value={i.id}>
-                    {tfId(i.id)} · {i.title}
+                    {itemCode(i.id)} · {i.title}
                   </option>
                 ))}
               </optgroup>
@@ -96,7 +96,7 @@ export function LogTimeModal({ draft, onClose }: { draft: TimeDraft; onClose: ()
             <optgroup label="Altri lavori attivi">
               {others.map((i) => (
                 <option key={i.id} value={i.id}>
-                  {tfId(i.id)} · {i.title}
+                  {itemCode(i.id)} · {i.title}
                 </option>
               ))}
             </optgroup>

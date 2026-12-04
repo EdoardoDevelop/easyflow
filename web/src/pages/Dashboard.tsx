@@ -7,7 +7,7 @@ import { ContextLine, DueDate, RepeatMark } from "../components/WorkRefs";
 import type { Activity, CategoryDef } from "../lib/api";
 import { addDays, fmtAgo, fmtHours, fmtLongDate, greeting, startOfWeek, todayISO } from "../lib/dates";
 import { useActivity, useItems, useLookups, useMe, useCategories } from "../lib/hooks";
-import { PRIORITY_RANK, STATUS_LABEL, firstName, tfId, categoryColor, involves } from "../lib/labels";
+import { PRIORITY_RANK, STATUS_LABEL, firstName, itemCode, categoryColor, involves } from "../lib/labels";
 import { computeWorkload, dueKey, isOverdue, loadOf, loadTone } from "../lib/workload";
 
 export function Dashboard() {
@@ -101,7 +101,7 @@ export function Dashboard() {
               <ul className="divide-y divide-line">
                 {mine.slice(0, 6).map((i) => (
                   <li key={i.id} className="flex items-center gap-3 px-4 py-3 hover:bg-bg sm:gap-4">
-                    <span className="mono hidden w-14 shrink-0 sm:block">{tfId(i.id)}</span>
+                    <span className="mono hidden w-14 shrink-0 sm:block">{itemCode(i.id)}</span>
                     <div className="min-w-0 flex-1">
                       <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium break-words hover:text-primary" title={i.title}>
                         {i.title}<RepeatMark item={i} />

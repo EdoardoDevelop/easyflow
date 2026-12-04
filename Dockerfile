@@ -1,4 +1,4 @@
-# TeamFlow server per VPS: interfaccia web + API in un unico binario.
+# EasyFlow server per VPS: interfaccia web + API in un unico binario.
 
 FROM node:22-bookworm AS web
 WORKDIR /app/web
@@ -14,17 +14,17 @@ COPY server ./server
 COPY --from=web /app/web/dist ./web/dist
 # Sulla VPS serve solo il server: si toglie l'app desktop dal workspace.
 RUN sed -i 's/, "desktop\/src-tauri"//' Cargo.toml \
- && cargo build --release -p teamflow-server
+ && cargo build --release -p easyflow-server
 
 FROM debian:bookworm-slim
 # Fuso orario: le ore dei lavori (scadenze «entro le 17») sono in ora italiana.
 RUN apt-get update && apt-get install -y --no-install-recommends tzdata && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 teamflow && mkdir /data && chown teamflow /data
-COPY --from=server /app/target/release/teamflow-server /usr/local/bin/teamflow-server
+COPY --from=server /app/target/release/easyflow-server /usr/local/bin/easyflow-server
 USER teamflow
-ENV TEAMFLOW_ADDR=0.0.0.0:8080 \
-    TEAMFLOW_DB=/data/teamflow.db \
+ENV EASYFLOW_ADDR=0.0.0.0:8080 \
+    EASYFLOW_DB=/data/teamflow.db \
     TZ=Europe/Rome
 EXPOSE 8080
 VOLUME /data
-CMD ["teamflow-server"]
+CMD ["easyflow-server"]

@@ -1,5 +1,5 @@
 {
-  "name": "teamflow-web",
+  "name": "easyflow-web",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

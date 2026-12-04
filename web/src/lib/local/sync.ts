@@ -193,7 +193,7 @@ async function persist() {
   try {
     await Promise.all([idbSet("base", base), idbSet("outbox", outbox), idbSet("meta", meta)]);
   } catch (e) {
-    console.warn("TeamFlow: salvataggio locale non riuscito", e);
+    console.warn("EasyFlow: salvataggio locale non riuscito", e);
   }
 }
 
@@ -436,7 +436,7 @@ export async function initSession() {
       await wipeLocal(); // dati di un altro server
     }
   } catch (e) {
-    console.warn("TeamFlow: archivio locale non disponibile", e);
+    console.warn("EasyFlow: archivio locale non disponibile", e);
   }
 
   // Collegamento di uno schermo in ufficio («/schermo#k=…»): se la chiave è nuova, si riparte da zero.
@@ -458,7 +458,7 @@ export async function initSession() {
 /** Legge la chiave di uno schermo dall'indirizzo e la toglie subito (resta solo nell'archivio locale). */
 function takeDisplayKey(): string | null {
   if (typeof location === "undefined") return null;
-  const m = location.hash.match(/(?:^#|&)k=(tfk_[A-Za-z0-9]+)/);
+  const m = location.hash.match(/(?:^#|&)k=([et]fk_[A-Za-z0-9]+)/);
   if (!m) return null;
   history.replaceState(null, "", location.pathname + location.search);
   return m[1];

@@ -246,10 +246,10 @@ export function Display() {
   useEffect(() => {
     const prev = document.body.style.cssText;
     document.body.style.cssText = `overflow:hidden;cursor:none;background:${(cfg.look.theme === "light" ? LIGHT : DARK).bg}`;
-    document.title = "TeamFlow · schermo";
+    document.title = "EasyFlow · schermo";
     return () => {
       document.body.style.cssText = prev;
-      document.title = "TeamFlow";
+      document.title = "EasyFlow";
     };
   }, [cfg.look.theme]);
 
@@ -272,7 +272,7 @@ export function Display() {
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold" style={{ fontSize: "1.9em", lineHeight: 1.1, letterSpacing: "-0.02em" }}>
-            {cur?.title ?? "TeamFlow"}
+            {cur?.title ?? "EasyFlow"}
           </div>
           <div className="truncate" style={{ color: C.muted, fontSize: "1em", marginTop: "0.2em" }}>
             {[settings?.team_name, cur?.subtitle].filter(Boolean).join(" · ")}
@@ -383,7 +383,7 @@ export function Display() {
               className="rounded-[0.3em] font-semibold"
               style={{ padding: "0.4em 1em", background: "#2563eb", color: "#fff", cursor: "pointer" }}
             >
-              Torna a TeamFlow
+              Torna a EasyFlow
             </button>
           )}
           <button onClick={() => setExitBar(false)} style={{ padding: "0.4em 1em", color: C.muted, cursor: "pointer" }}>
@@ -419,10 +419,10 @@ export function DisplayNotConnected({ revoked }: { revoked?: boolean }) {
     >
       <div style={{ maxWidth: "36em" }}>
         <div className="font-semibold" style={{ fontSize: "2em" }}>
-          {revoked ? "Questo schermo è stato scollegato" : "Questo schermo non è collegato a TeamFlow"}
+          {revoked ? "Questo schermo è stato scollegato" : "Questo schermo non è collegato a EasyFlow"}
         </div>
         <p style={{ color: DARK.muted, fontSize: "1.2em", marginTop: "0.8em", lineHeight: 1.5 }}>
-          Un amministratore può creare il collegamento in TeamFlow da Impostazioni → Schermi in ufficio e aprirlo su questo PC.
+          Un amministratore può creare il collegamento in EasyFlow da Impostazioni → Schermi in ufficio e aprirlo su questo PC.
         </p>
         <button
           onClick={() => navigate("/")}

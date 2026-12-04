@@ -1,14 +1,14 @@
-# TeamFlow: passaggio di consegne
+# EasyFlow: passaggio di consegne
 
-Aggiornato al 3 dicembre 2026, versione **0.4.10**, rilasciata sulla VPS il 3 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 4 dicembre 2026, versione **0.5.0** (l'app si chiamava TeamFlow fino alla 0.4.10), rilasciata sulla VPS il 4 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
 | Cosa | Stato |
 |---|---|
-| Codice | GitHub privato `EdoardoDevelop/teamflow`, branch `main` (primo commit = 0.4.1) |
-| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.4.10 attiva (backup prima di ogni rilascio in `~/teamflow/backup`) |
-| App desktop | Installer `target\release\bundle\nsis\TeamFlow_0.4.10_x64-setup.exe` (lo installa Edoardo) |
+| Codice | GitHub privato `EdoardoDevelop/easyflow`, branch `main` (primo commit = 0.4.1; il vecchio repository `teamflow` ha la stessa storia fino alla 0.4.10) |
+| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.5.0 attiva (backup prima di ogni rilascio in `~/teamflow/backup`) |
+| App desktop | Installer `target\release\bundle\nsis\EasyFlow_0.5.0_x64-setup.exe, anche nelle release GitHub` (lo installa Edoardo) |
 | PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
 
 ## Cosa c'è già
@@ -67,6 +67,11 @@ Aggiornato al 3 dicembre 2026, versione **0.4.10**, rilasciata sulla VPS il 3 di
   in «Nuovo lavoro» e in *Clienti → Da fare*, la vista con le cose aperte raggruppate per cliente. Solo interfaccia:
   sono lavori normali, nessuna migrazione.
 
+- **Nuovo nome EasyFlow** (0.5.0): nome, logo (tre barre del Gantt che formano una E, `desktop/icon.svg` e
+  `web/public/favicon.svg`, componente `Logo.tsx`), codici `EF-123` e chiavi `efk_`; i vecchi `TF-123`, `tfk_` e
+  `TEAMFLOW_*` funzionano ancora. Nomi interni rimasti apposta (volume, database locale, identificativo desktop):
+  elenco in `CLAUDE.md`, «Nomi rimasti da TeamFlow».
+
 ## Da verificare
 
 - **Connettore di claude.ai sulla VPS**: non ancora provato da claude.ai con la porta non standard 18443. Se dà errore,
@@ -105,7 +110,7 @@ prima delle scadenze con l'ora.
 ## Come riprendere
 
 1. Leggere `CLAUDE.md` (regole: server e copia locale validano allo stesso modo, migrazioni solo nuove, VPS da non
-   toccare oltre a TeamFlow, installer eseguiti da Edoardo, niente segreti salvati).
-2. Per provare in locale usare un database a parte (`TEAMFLOW_DB=<file di prova>.db`, porta 18099), mai quello della VPS.
+   toccare oltre a EasyFlow, installer eseguiti da Edoardo, niente segreti salvati).
+2. Per provare in locale usare un database a parte (`EASYFLOW_DB=<file di prova>.db`, porta 18099), mai quello della VPS.
 3. Per rilasciare: aggiornare la versione in `Cargo.toml` e `desktop/src-tauri/tauri.conf.json`, aggiornare la VPS con
    la procedura di `CLAUDE.md`, creare l'installer, committare e fare push su `main`.

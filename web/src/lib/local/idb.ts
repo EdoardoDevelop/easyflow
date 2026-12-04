@@ -1,5 +1,6 @@
 // Archivio chiave/valore su IndexedDB per la copia locale dei dati.
 
+// Nome rimasto da TeamFlow: cambiandolo, ogni dispositivo perderebbe la copia locale e le modifiche non inviate.
 const DB_NAME = "teamflow";
 const STORE = "kv";
 

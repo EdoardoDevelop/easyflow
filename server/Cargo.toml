@@ -1,14 +1,14 @@
 [package]
-name = "teamflow-server"
+name = "easyflow-server"
 version.workspace = true
 edition.workspace = true
 
 [lib]
-name = "teamflow_server"
+name = "easyflow_server"
 path = "src/lib.rs"
 
 [[bin]]
-name = "teamflow-server"
+name = "easyflow-server"
 path = "src/main.rs"
 
 [dependencies]

@@ -7,7 +7,7 @@ import { Building2, ListChecks } from "lucide-react";
 import { api, type Status, type WorkItem } from "../lib/api";
 import { diffDays, todayISO, toISO } from "../lib/dates";
 import { useCategories, useItems, useLookups, useMe } from "../lib/hooks";
-import { involves, tfId } from "../lib/labels";
+import { involves, itemCode } from "../lib/labels";
 import { isOverdue } from "../lib/workload";
 import { QuickAdd } from "./QuickAdd";
 import { toast } from "./toast";
@@ -145,7 +145,7 @@ function TodoRow({ item: i, today }: { item: WorkItem; today: string }) {
           {i.title}
         </Link>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-label-sm text-muted">
-          <span className="font-mono">{tfId(i.id)}</span>
+          <span className="font-mono">{itemCode(i.id)}</span>
           <span className={cx(age >= 14 && "font-medium text-warning-text")}>
             {age === 0 ? "di oggi" : age === 1 ? "da ieri" : `da ${age} giorni`}
           </span>

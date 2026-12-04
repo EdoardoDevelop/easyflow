@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Layers, Server, WifiOff } from "lucide-react";
+import { Server, WifiOff } from "lucide-react";
+import { Logo } from "../components/Logo";
 import { ApiError } from "../lib/api";
 import { isDesktop, normalizeServer, serverLabel, serverUrl, setServerUrl } from "../lib/config";
 import { initSession, login, resetForServerChange, setup } from "../lib/local/sync";
@@ -10,10 +11,8 @@ function Shell({ title, subtitle, children }: { title: string; subtitle: string;
     <div className="flex min-h-full items-center justify-center bg-bg p-6">
       <div className="w-full max-w-md">
         <div className="mb-6 flex items-center justify-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-white">
-            <Layers size={20} />
-          </div>
-          <span className="text-headline-md font-semibold">TeamFlow</span>
+          <Logo size={36} />
+          <span className="text-headline-md font-semibold">EasyFlow</span>
         </div>
         <div className="card p-6 shadow-sm">
           <h1 className="text-headline-md font-semibold">{title}</h1>
@@ -155,7 +154,7 @@ export function Setup() {
   );
 }
 
-/** App desktop, primo avvio: indirizzo della VPS su cui gira TeamFlow. */
+/** App desktop, primo avvio: indirizzo della VPS su cui gira EasyFlow. */
 export function ConnectServer() {
   const [url, setUrl] = useState(serverUrl() ?? "");
   const [error, setError] = useState<unknown>(null);
@@ -171,7 +170,7 @@ export function ConnectServer() {
         throw new Error("Server non raggiungibile: controlla l'indirizzo e la connessione.");
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok || typeof data?.needs_setup !== "boolean") throw new Error("A questo indirizzo non risponde un server TeamFlow.");
+      if (!res.ok || typeof data?.needs_setup !== "boolean") throw new Error("A questo indirizzo non risponde un server EasyFlow.");
       await resetForServerChange();
       setServerUrl(target);
       await initSession();
@@ -183,10 +182,10 @@ export function ConnectServer() {
   };
 
   return (
-    <Shell title="Collega il server" subtitle="Indica l'indirizzo della VPS su cui è installato TeamFlow. I dati restano anche sul PC per lavorare offline.">
+    <Shell title="Collega il server" subtitle="Indica l'indirizzo della VPS su cui è installato EasyFlow. I dati restano anche sul PC per lavorare offline.">
       <form onSubmit={submit} className="space-y-4">
         <Field label="Indirizzo del server">
-          <input className="input" autoFocus placeholder="https://teamflow.example.com" value={url} onChange={(e) => setUrl(e.target.value)} />
+          <input className="input" autoFocus placeholder="https://easyflow.example.com" value={url} onChange={(e) => setUrl(e.target.value)} />
         </Field>
         <ErrorBox error={error} />
         <Button variant="primary" className="w-full" disabled={busy || !url.trim()}>
@@ -204,7 +203,7 @@ export function Unreachable({ onRetry }: { onRetry: () => void }) {
       <div className="space-y-4">
         <div className="flex items-start gap-3 rounded-md border border-line bg-bg p-3 text-body-md">
           <WifiOff size={18} className="mt-0.5 shrink-0 text-muted" />
-          <span>Il primo accesso richiede la connessione. Dopo, TeamFlow funziona anche offline e si sincronizza da solo quando la rete torna.</span>
+          <span>Il primo accesso richiede la connessione. Dopo, EasyFlow funziona anche offline e si sincronizza da solo quando la rete torna.</span>
         </div>
         <Button variant="primary" className="w-full" onClick={onRetry}>
           Riprova

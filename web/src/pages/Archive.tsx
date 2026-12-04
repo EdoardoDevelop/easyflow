@@ -4,7 +4,7 @@ import { Button, Card, CategoryBadge, Empty, FilterSelect, Loading, PageHeader, 
 import { ContextLine, RepeatMark } from "../components/WorkRefs";
 import { fmtDate, fmtHours } from "../lib/dates";
 import { useItems, useLookups, useCategories } from "../lib/hooks";
-import { tfId, involves } from "../lib/labels";
+import { itemCode, involves } from "../lib/labels";
 
 export function ArchivePage() {
   const cats = useCategories();
@@ -90,7 +90,7 @@ export function ArchivePage() {
                   <tr key={i.id} className="hover:bg-bg">
                     <td className="td max-w-[380px]">
                       <div className="flex items-baseline gap-2">
-                        <span className="mono">{tfId(i.id)}</span>
+                        <span className="mono">{itemCode(i.id)}</span>
                         <Link to={`/lavori/${i.id}`} className="truncate font-medium hover:text-primary">
                           {i.title}<RepeatMark item={i} />
                         </Link>

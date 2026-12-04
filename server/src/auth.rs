@@ -79,7 +79,14 @@ pub fn token_from_headers(headers: &HeaderMap) -> Option<String> {
 }
 
 /// Prefisso delle chiavi API personali.
-pub const API_TOKEN_PREFIX: &str = "tfk_";
+pub const API_TOKEN_PREFIX: &str = "efk_";
+/// Prefisso delle chiavi create fino alla 0.4.10 (quando l'app si chiamava EasyFlow): restano valide.
+pub const LEGACY_TOKEN_PREFIX: &str = "tfk_";
+
+/// La stringa ha la forma di una chiave API (nuova `efk_` o vecchia `tfk_`).
+pub fn is_api_token(token: &str) -> bool {
+    token.starts_with(API_TOKEN_PREFIX) || token.starts_with(LEGACY_TOKEN_PREFIX)
+}
 
 /// Nuova chiave API casuale (256 bit).
 pub fn new_api_token() -> String {
@@ -104,7 +111,7 @@ pub async fn user_for_token(state: &AppState, token: &str) -> Option<i64> {
     .await
     .ok()
     .flatten();
-    if session.is_some() || !token.starts_with(API_TOKEN_PREFIX) {
+    if session.is_some() || !is_api_token(token) {
         return session;
     }
     sqlx::query_scalar(
@@ -158,7 +165,7 @@ impl FromRequestParts<AppState> for CurrentUser {
         if let Some((id, role)) = row {
             return Ok(CurrentUser { id, role, api_key: false, display: false, display_id: None });
         }
-        if !token.starts_with(API_TOKEN_PREFIX) {
+        if !is_api_token(&token) {
             return Err(AppError::Unauthorized);
         }
         let row: Option<(i64, i64, String, bool)> = sqlx::query_as(

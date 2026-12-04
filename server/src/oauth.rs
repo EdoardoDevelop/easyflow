@@ -41,16 +41,17 @@ use crate::{
 const ACCESS_SECS: i64 = 3600;
 /// Durata del codice di autorizzazione.
 const CODE_SECS: i64 = 300;
+/// Ambito dei token OAuth: resta «teamflow» perché i connettori già collegati lo usano.
 const SCOPE: &str = "teamflow";
 const REFRESH_PREFIX: &str = "tfr_";
 const MAX_CLIENTS: i64 = 2000;
 
 // ---------------------------------------------------------------- indirizzi
 
-/// Indirizzo pubblico del server: `TEAMFLOW_PUBLIC_URL`, altrimenti ricavato dalla richiesta
+/// Indirizzo pubblico del server: `EASYFLOW_PUBLIC_URL`, altrimenti ricavato dalla richiesta
 /// (dietro Caddy arrivano `Host` originale e `X-Forwarded-Proto`).
 pub fn base_url(h: &HeaderMap) -> String {
-    if let Ok(u) = std::env::var("TEAMFLOW_PUBLIC_URL") {
+    if let Ok(u) = crate::env("PUBLIC_URL") {
         if !u.trim().is_empty() {
             return u.trim().trim_end_matches('/').to_string();
         }
@@ -72,7 +73,7 @@ pub async fn protected_resource(headers: HeaderMap) -> Response {
     let base = base_url(&headers);
     no_store(Json(json!({
         "resource": format!("{base}/mcp"),
-        "resource_name": "TeamFlow",
+        "resource_name": "EasyFlow",
         "authorization_servers": [base],
         "bearer_methods_supported": ["header"],
         "scopes_supported": [SCOPE],
@@ -309,8 +310,8 @@ fn host_of(u: &str) -> &str {
 fn login_page(client: &Client, redirect: &str, p: &AuthParams, error: Option<&str>) -> Response {
     let hidden = |k: &str, v: &Option<String>| format!(r#"<input type="hidden" name="{k}" value="{}">"#, esc(v.as_deref().unwrap_or("")));
     let body = format!(
-        r#"<h1>Collega «{name}» a TeamFlow</h1>
-<p>Accedi per consentire a <strong>{name}</strong> di usare TeamFlow <strong>a nome tuo</strong>: potrà cercare e leggere i lavori,
+        r#"<h1>Collega «{name}» a EasyFlow</h1>
+<p>Accedi per consentire a <strong>{name}</strong> di usare EasyFlow <strong>a nome tuo</strong>: potrà cercare e leggere i lavori,
 crearli e aggiornarli, commentare, aggiungere attività e registrare ore, con i tuoi stessi permessi.</p>
 <p class="muted">Dopo l'accesso tornerai su <strong>{host}</strong>. Puoi revocare il collegamento quando vuoi da Impostazioni → Collegamento a Claude.</p>
 {error}
@@ -341,19 +342,19 @@ crearli e aggiornarli, commentare, aggiungere attività e registrare ore, con i 
 fn page(body: &str) -> impl IntoResponse {
     let html = format!(
         r#"<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TeamFlow · Collegamento</title><meta name="robots" content="noindex">
+<title>EasyFlow · Collegamento</title><meta name="robots" content="noindex">
 <style>
 :root{{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--fg:#1a1d23;--muted:#5f6673;--line:#dfe3e8;--primary:#2563eb;--err:#b42318;--errbg:#fef3f2}}
 @media (prefers-color-scheme:dark){{:root{{--bg:#111318;--card:#1a1d24;--fg:#e8eaee;--muted:#9aa1ad;--line:#2c313a;--primary:#5b8cff;--err:#ffb4ab;--errbg:#3a1d1b}}}}
 *{{box-sizing:border-box}}body{{margin:0;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg);display:flex;min-height:100vh;align-items:center;justify-content:center;padding:16px}}
 main{{background:var(--card);border:1px solid var(--line);border-radius:12px;max-width:440px;width:100%;padding:28px}}
-.brand{{display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:18px}}.logo{{width:28px;height:28px;border-radius:7px;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:14px}}
+.brand{{display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:18px}}.logo{{width:28px;height:28px;display:block}}
 h1{{font-size:19px;margin:0 0 10px}}p{{margin:0 0 12px}}.muted{{color:var(--muted);font-size:13px}}
 .err{{background:var(--errbg);color:var(--err);border-radius:8px;padding:8px 12px;font-size:14px}}
 label{{display:block;font-size:13px;font-weight:600;margin:14px 0 0}}input[type=email],input[type=password]{{display:block;width:100%;margin-top:4px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;font:inherit}}
 .row{{display:flex;gap:8px;margin-top:20px;flex-wrap:wrap}}button{{padding:10px 16px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer}}
 button.primary{{background:var(--primary);border-color:var(--primary);color:#fff}}
-</style></head><body><main><div class="brand"><span class="logo">TF</span>TeamFlow</div>{body}</main></body></html>"#
+</style></head><body><main><div class="brand"><svg class='logo' viewBox='0 0 64 64' aria-hidden='true'><rect width='64' height='64' rx='14' fill='#2563EB'/><rect x='14' y='15' width='34' height='8' rx='4' fill='#fff'/><rect x='14' y='28' width='22' height='8' rx='4' fill='#fff'/><rect x='24' y='41' width='26' height='8' rx='4' fill='#BFDBFE'/></svg>EasyFlow</div>{body}</main></body></html>"#
     );
     (
         [

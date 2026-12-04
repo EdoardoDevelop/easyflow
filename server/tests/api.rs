@@ -1,7 +1,7 @@
 //! Test dell'API e della sincronizzazione: ogni test usa un database SQLite nuovo in una cartella temporanea
 //! e chiama il router direttamente (senza rete). Le password sono generate a ogni esecuzione.
 //!
-//! `cargo test -p teamflow-server` (serve `web/dist`: prima `npm run build` in `web/`).
+//! `cargo test -p easyflow-server` (serve `web/dist`: prima `npm run build` in `web/`).
 
 use axum::{
     body::Body,
@@ -34,10 +34,10 @@ fn password() -> String {
 }
 
 async fn app() -> App {
-    let path = std::env::temp_dir().join(format!("teamflow-test-{}.db", uuid::Uuid::new_v4().simple()));
-    let db = teamflow_server::open_db(&path).await.expect("database di prova");
-    let files_dir = std::env::temp_dir().join(format!("teamflow-test-files-{}", uuid::Uuid::new_v4().simple()));
-    let router = teamflow_server::router(teamflow_server::AppState { db, secure_cookies: false, files_dir: files_dir.clone() }, &[]);
+    let path = std::env::temp_dir().join(format!("easyflow-test-{}.db", uuid::Uuid::new_v4().simple()));
+    let db = easyflow_server::open_db(&path).await.expect("database di prova");
+    let files_dir = std::env::temp_dir().join(format!("easyflow-test-files-{}", uuid::Uuid::new_v4().simple()));
+    let router = easyflow_server::router(easyflow_server::AppState { db, secure_cookies: false, files_dir: files_dir.clone() }, &[]);
     let (st, v) = call(
         &router,
         "POST",
@@ -272,13 +272,13 @@ async fn validazione_di_date_ore_e_intervalli() {
     let a = app().await;
     for d in cases["dates"]["valid"].as_array().unwrap() {
         let d = d.as_str().unwrap();
-        assert!(teamflow_server::api::valid_date(d), "{d} dovrebbe essere valida");
+        assert!(easyflow_server::api::valid_date(d), "{d} dovrebbe essere valida");
         let (st, v) = a.req("POST", "/api/work-items", Some(json!({ "title": "data", "start_date": d }))).await;
         assert_eq!(st, StatusCode::OK, "{d}: {v}");
     }
     for d in cases["dates"]["invalid"].as_array().unwrap() {
         let d = d.as_str().unwrap();
-        assert!(!teamflow_server::api::valid_date(d), "{d:?} non dovrebbe essere valida");
+        assert!(!easyflow_server::api::valid_date(d), "{d:?} non dovrebbe essere valida");
         let (st, _) = a.req("POST", "/api/work-items", Some(json!({ "title": "data", "due_date": d }))).await;
         assert_eq!(st, StatusCode::BAD_REQUEST, "{d:?}");
         let (st, _) = a.req("POST", "/api/time-entries", Some(json!({ "work_item_id": 1, "user_id": 1, "date": d, "hours": 1 }))).await;
@@ -286,13 +286,13 @@ async fn validazione_di_date_ore_e_intervalli() {
     }
     for t in cases["times"]["valid"].as_array().unwrap() {
         let (input, norm) = (t[0].as_str().unwrap(), t[1].as_str().unwrap());
-        assert_eq!(teamflow_server::api::parse_time(input).as_deref(), Some(norm));
+        assert_eq!(easyflow_server::api::parse_time(input).as_deref(), Some(norm));
         let w = a.ok("POST", "/api/work-items", Some(json!({ "title": "ora", "due_date": "2026-12-03", "due_time": input }))).await;
         assert_eq!(w["due_time"], norm);
     }
     for t in cases["times"]["invalid"].as_array().unwrap() {
         let t = t.as_str().unwrap();
-        assert_eq!(teamflow_server::api::parse_time(t), None, "{t:?}");
+        assert_eq!(easyflow_server::api::parse_time(t), None, "{t:?}");
         let (st, _) = a.req("POST", "/api/work-items", Some(json!({ "title": "ora", "due_date": "2026-12-03", "due_time": t }))).await;
         assert_eq!(st, StatusCode::BAD_REQUEST, "{t:?}");
     }
@@ -464,7 +464,7 @@ const RECURRENCE: &str = include_str!("fixtures/recurrence.json");
 
 #[test]
 fn ricorrenza_casi_comuni() {
-    use teamflow_server::recurrence::{describe, next_date, normalize, Recurrence};
+    use easyflow_server::recurrence::{describe, next_date, normalize, Recurrence};
     let cases: Value = serde_json::from_str(RECURRENCE).unwrap();
     for c in cases["next"].as_array().unwrap() {
         let r: Recurrence = serde_json::from_value(c["rule"].clone()).unwrap();
@@ -519,8 +519,8 @@ async fn ricorrenza_crea_la_prossima_occorrenza() {
     let next = next_of(&a.ok("GET", "/api/work-items", None).await, id);
     assert_eq!(next.len(), 1, "una sola prossima occorrenza");
     let n = &next[0];
-    let r: teamflow_server::recurrence::Recurrence = serde_json::from_value(w["recurrence"].clone()).unwrap();
-    let expected = teamflow_server::recurrence::next_date("2026-12-07", &r, &today).unwrap();
+    let r: easyflow_server::recurrence::Recurrence = serde_json::from_value(w["recurrence"].clone()).unwrap();
+    let expected = easyflow_server::recurrence::next_date("2026-12-07", &r, &today).unwrap();
     assert_eq!(n["due_date"], expected);
     assert_eq!(n["start_date"], expected);
     assert_eq!((n["start_time"].as_str(), n["due_time"].as_str()), (Some("09:00"), Some("10:00")));
@@ -712,7 +712,7 @@ async fn strumenti_di_claude_per_clienti_ore_e_progetti() {
     // Più lavori aggiornati insieme: chiusi, e il riepilogo li conta come completati.
     let u = a.tool("aggiorna_lavori", json!({ "ids": [id1, id2, 9999], "stato": "done" })).await.unwrap();
     assert_eq!(u["aggiornati"], 2);
-    assert_eq!(u["errori"][0]["lavoro"], "TF-9999");
+    assert_eq!(u["errori"][0]["lavoro"], "EF-9999");
     assert_eq!(a.tool("riepilogo_cliente", json!({ "cliente": "Talenti" })).await.unwrap()["completati_nel_periodo"]["totale"], 1);
 
     // Progetto con traguardo, lavoro e attività in dipendenza; dettaglio con avanzamento.
@@ -746,4 +746,31 @@ async fn strumenti_di_claude_per_clienti_ore_e_progetti() {
     // Anagrafica del cliente.
     let cu = a.tool("aggiorna_cliente", json!({ "cliente": "Talenti", "referente": "Mario" })).await.unwrap();
     assert_eq!(cu["cliente"]["referente"], "Mario");
+}
+
+#[tokio::test]
+async fn chiavi_nuove_efk_e_vecchie_tfk_ancora_valide() {
+    let a = app().await;
+    // Una chiave nuova inizia con efk_ e funziona.
+    let k = a.ok("POST", "/api/tokens", Some(json!({ "name": "nuova" }))).await;
+    let new_key = k["token"].as_str().unwrap().to_string();
+    assert!(new_key.starts_with("efk_"), "{new_key}");
+    let (st, _) = call(&a.router, "GET", "/api/auth/me", Some(&new_key), None).await;
+    assert_eq!(st, StatusCode::OK);
+
+    // Una chiave creata quando l'app si chiamava TeamFlow (tfk_) continua a funzionare, anche per Claude.
+    let old_key = format!("tfk_{}", uuid::Uuid::new_v4().simple());
+    let db = easyflow_server::open_db(&a.path).await.unwrap();
+    sqlx::query("INSERT INTO api_tokens (user_id, name, token_hash, prefix, created_at) VALUES (1, 'vecchia', ?, 'tfk_', '2026-12-01T00:00:00Z')")
+        .bind(easyflow_server::auth::hash_token(&old_key))
+        .execute(&db)
+        .await
+        .unwrap();
+    let (st, me) = call(&a.router, "GET", "/api/auth/me", Some(&old_key), None).await;
+    assert_eq!(st, StatusCode::OK, "{me}");
+    let (st, _) = call(&a.router, "POST", "/mcp", Some(&old_key), Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))).await;
+    assert_eq!(st, StatusCode::OK);
+    // Un prefisso qualsiasi no.
+    let (st, _) = call(&a.router, "GET", "/api/auth/me", Some(&old_key.replacen("tfk_", "xxk_", 1)), None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
 }

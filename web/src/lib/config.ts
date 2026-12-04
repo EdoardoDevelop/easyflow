@@ -1,4 +1,4 @@
-// Dove si trova il server TeamFlow e con quale credenziale lo si chiama.
+// Dove si trova il server EasyFlow e con quale credenziale lo si chiama.
 //
 // - Versione web/PWA (servita dalla VPS): il server è la stessa origine della pagina.
 // - App desktop (Tauri): il server è la VPS indicata al primo avvio e salvata qui.
