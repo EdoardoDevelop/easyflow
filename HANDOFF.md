@@ -1,14 +1,14 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 4 dicembre 2026, versione **0.5.2** (non ancora rilasciata; in produzione 0.5.1) (l'app si chiamava TeamFlow fino alla 0.4.10), rilasciata sulla VPS il 4 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 4 dicembre 2026, versione **0.5.2** (l'app si chiamava TeamFlow fino alla 0.4.10), rilasciata sulla VPS e su GitHub il 4 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
 | Cosa | Stato |
 |---|---|
 | Codice | GitHub pubblico `EdoardoDevelop/easyflow`, branch `main` (primo commit = 0.4.1; il vecchio repository `teamflow` ha la stessa storia fino alla 0.4.10) |
-| Produzione | VPS (indirizzo e procedura in `VPS.local.md`, fuori da git), container `easyflow-easyflow-1` + `easyflow-caddy-1`, 0.5.1 attiva (backup prima di ogni rilascio in `~/easyflow/backup`) |
-| App desktop | Installer `target\release\bundle\nsis\EasyFlow_0.5.1_x64-setup.exe, anche nelle release GitHub` (lo installa Edoardo) |
+| Produzione | VPS (indirizzo e procedura in `VPS.local.md`, fuori da git), container `easyflow-easyflow-1` + `easyflow-caddy-1`, 0.5.2 attiva (backup prima di ogni rilascio in `~/easyflow/backup`) |
+| App desktop | Installer `target\release\bundle\nsis\EasyFlow_0.5.2_x64-setup.exe, anche nelle release GitHub; dalla 0.5.2 le app si aggiornano da sole` (lo installa Edoardo) |
 | PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
 
 ## Cosa c'è già
