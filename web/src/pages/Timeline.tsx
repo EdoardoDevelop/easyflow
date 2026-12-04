@@ -408,7 +408,7 @@ function Legend() {
   );
 }
 
-const ZOOM_KEY = "tf_timeline_zoom";
+const ZOOM_KEY = "ef_timeline_zoom";
 const ZOOMS: { value: Zoom; label: string }[] = [
   { value: "week", label: "Settimana" },
   { value: "month", label: "Mese" },

@@ -2,7 +2,7 @@
 //!
 //! Trasporto «streamable HTTP» senza sessione: ogni `POST /mcp` porta un messaggio JSON-RPC
 //! e riceve la risposta in JSON. Ci si autentica con una chiave personale
-//! (`Authorization: Bearer efk_…`, o le vecchie `tfk_…`, creata in Impostazioni → Collegamento a Claude).
+//! (`Authorization: Bearer efk_…`, creata in Impostazioni → Collegamento a Claude).
 //! Gli strumenti richiamano le API interne con la stessa chiave, quindi valgono gli stessi
 //! controlli, permessi, registro attività e sincronizzazione dell'app.
 
@@ -53,7 +53,7 @@ pub async fn get() -> Response {
 }
 
 fn unauthorized(h: &HeaderMap) -> Response {
-    let challenge = format!(r#"Bearer resource_metadata="{}", scope="teamflow""#, crate::oauth::resource_metadata_url(h));
+    let challenge = format!(r#"Bearer resource_metadata="{}", scope="easyflow""#, crate::oauth::resource_metadata_url(h));
     (
         StatusCode::UNAUTHORIZED,
         [(header::WWW_AUTHENTICATE, challenge)],
@@ -765,9 +765,7 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                             .is_none_or(|d| w["due_date"].as_str().is_some_and(|due| due <= d))
                         && (!late || is_late(w, &today, &now))
                         && text.as_ref().is_none_or(|t| {
-                            // Anche il vecchio codice TF-<id> (fino alla 0.4.10 l'app si chiamava EasyFlow).
                             *t == format!("ef-{}", w["id"])
-                                || *t == format!("tf-{}", w["id"])
                                 || w["title"].as_str().unwrap_or("").to_lowercase().contains(t)
                                 || w["description"].as_str().unwrap_or("").to_lowercase().contains(t)
                                 || w["host"].as_str().unwrap_or("").to_lowercase().contains(t)

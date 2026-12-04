@@ -2,22 +2,20 @@
 # Caddy ottiene e rinnova da solo il certificato HTTPS (servono le porte 80 e 443 aperte
 # e il record DNS del dominio che punta alla VPS).
 
-# Il servizio e il volume si chiamano ancora «teamflow» (nome dell'app fino alla 0.4.10): il volume contiene
-# il database, quindi il nome non va cambiato, altrimenti Docker ne creerebbe uno nuovo e vuoto.
 services:
-  teamflow:
+  easyflow:
     build: .
     restart: unless-stopped
     environment:
       EASYFLOW_SECURE_COOKIES: "1"
       RUST_LOG: info
     volumes:
-      - teamflow-data:/data
+      - easyflow-data:/data
 
   caddy:
     image: caddy:2
     restart: unless-stopped
-    depends_on: [teamflow]
+    depends_on: [easyflow]
     ports:
       - "80:80"
       - "443:443"
@@ -28,5 +26,5 @@ services:
       - caddy-data:/data
 
 volumes:
-  teamflow-data:
+  easyflow-data:
   caddy-data:

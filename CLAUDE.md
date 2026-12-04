@@ -9,7 +9,7 @@ Panoramica per l'utente in `README.md`; stato attuale e prossimi passi in `HANDO
 - **`server/`**: un unico binario Rust (Axum 0.8 + SQLx/SQLite + rust-embed). API REST sotto `/api`, interfaccia web
   incorporata nel binario (da `web/dist`, quindi **dopo ogni modifica all'interfaccia va ricompilato il server**).
   - `api.rs` (lavori, progetti, attività, ore, persone…), `sync.rs` (`GET /api/sync` + idempotenza `X-Mutation-Id`),
-    `auth.rs` (sessioni, chiavi `efk_`, valide anche le vecchie `tfk_`, utente corrente), `attachments.rs` (allegati: file in `attachments/` accanto
+    `auth.rs` (sessioni, chiavi `efk_`, utente corrente), `attachments.rs` (allegati: file in `attachments/` accanto
     al database, solo online, non sincronizzati), `tokens.rs` (chiavi personali), `mcp.rs` (endpoint `/mcp`
     per Claude), `oauth.rs` (OAuth 2.1 per il connettore di claude.ai), `categories.rs`, `customers.rs`, `demo.rs`.
   - `migrations/NNNN_*.sql`: applicate da sole all'avvio. **Mai modificare una migrazione già distribuita**: se ne
@@ -94,19 +94,11 @@ Prima di consegnare: `npm test` e `npm run build` in `web/` (test e tipi), `carg
 - **Stessa validazione**: i casi di date, ore e intervalli sono in `server/tests/fixtures/validation.json` e li usano
   entrambi. Una regola nuova va aggiunta lì, in `api.rs` e in `replica.ts`.
 
-## Nomi rimasti da TeamFlow
+## Nome
 
-Fino alla 0.4.10 l'app si chiamava TeamFlow. Alcuni nomi interni sono rimasti apposta, perché cambiarli farebbe
-perdere dati o collegamenti; **non rinominarli**:
-
-- VPS: cartella `~/teamflow`, progetto Docker `-p teamflow`, servizio `teamflow`, volume `teamflow_teamflow-data`,
-  container `teamflow-teamflow-1`, file `/data/teamflow.db`. Un nome di volume diverso = database nuovo e vuoto.
-- Dispositivi: database locale IndexedDB `teamflow` (`idb.ts`), chiavi `tf_*` in localStorage, cookie `tf_session`:
-  cambiandoli tutti dovrebbero rifare l'accesso e perderebbero le modifiche non ancora inviate.
-- App desktop: `identifier` `app.teamflow.desktop` in `tauri.conf.json`, così l'installer aggiorna l'app esistente.
-- OAuth: ambito `teamflow` (i connettori di claude.ai già collegati lo usano) e prefissi interni `tfr_`, `tfc_`, `tfa_`.
-- Valgono ancora i vecchi codici e chiavi: la ricerca trova `TF-123` (oggi `EF-123`), le chiavi `tfk_` funzionano
-  accanto alle nuove `efk_`, e le variabili d'ambiente `TEAMFLOW_*` accanto a `EASYFLOW_*` (`easyflow_server::env`).
+Fino alla 0.4.10 l'app si chiamava TeamFlow (repository `EdoardoDevelop/teamflow`); dalla 0.5.0 è EasyFlow e ogni
+nome è stato cambiato, anche quelli interni (VPS, database, chiavi, identificativo dell'app desktop). Le migrazioni
+già distribuite citano ancora TeamFlow nei commenti: restano così, perché non si modificano.
 
 ## Versioni e rilascio
 
@@ -124,20 +116,20 @@ perdere dati o collegamenti; **non rinominarli**:
 EasyFlow gira su `https://localvps.ddns.net:18443` (Docker: `deploy/docker-compose.porta.yml`, Caddy sulla porta 18443
 con il certificato Let's Encrypt già presente sull'host, in sola lettura).
 
-- **Non cancellare e non toccare nulla di ciò che c'è già sulla VPS** oltre ai container del progetto `teamflow` e alla
-  cartella `~/teamflow`. Niente modifiche a nginx/aaPanel, firewall o altri servizi.
+- **Non cancellare e non toccare nulla di ciò che c'è già sulla VPS** oltre ai container del progetto `easyflow` e alla
+  cartella `~/easyflow`. Niente modifiche a nginx/aaPanel, firewall o altri servizi.
 - Docker richiede `sudo -n` (l'utente `ubuntu` non è nel gruppo docker).
 - **Fine riga LF**: sqlx confronta la firma delle migrazioni già applicate con i file; con fine riga CRLF il server
   non parte («migration 1 was previously applied but has been modified»). Su Windows impacchettare con
-  `git -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o teamflow.tar.gz HEAD` (non con `tar` della
+  `git -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o easyflow.tar.gz HEAD` (non con `tar` della
   cartella di lavoro, che ha i CRLF) e controllare prima dell'avvio con `sha384sum server/migrations/*.sql`.
-- Prima dell'aggiornamento: backup del database in `~/teamflow/backup` (comando nel README).
+- Prima dell'aggiornamento: backup del database in `~/easyflow/backup` (comando nel README).
 - Aggiornamento: impacchettare i sorgenti (senza `target`, `node_modules`, `web/dist`, `data`, `.git`,
-  `desktop/src-tauri/gen`), copiarli in `/tmp` via `scp`, estrarli in `~/teamflow` e poi:
-  `sudo -n env EASYFLOW_DOMAIN=localvps.ddns.net EASYFLOW_PORT=18443 docker compose -p teamflow -f deploy/docker-compose.porta.yml up -d --build`
+  `desktop/src-tauri/gen`), copiarli in `/tmp` via `scp`, estrarli in `~/easyflow` e poi:
+  `sudo -n env EASYFLOW_DOMAIN=localvps.ddns.net EASYFLOW_PORT=18443 docker compose -p easyflow -f deploy/docker-compose.porta.yml up -d --build`
 - Verifiche dopo il rilascio: l'hash di `index-*.js` servito coincide con `web/dist`, `POST /mcp` senza token risponde
-  401, `sudo -n docker logs --tail 20 teamflow-teamflow-1` senza errori.
-- Il database è nel volume `teamflow_teamflow-data`: non va mai ricreato o svuotato.
+  401, `sudo -n docker logs --tail 20 easyflow-easyflow-1` senza errori.
+- Il database è nel volume `easyflow_easyflow-data`: non va mai ricreato o svuotato.
 
 ## Sicurezza e dati
 

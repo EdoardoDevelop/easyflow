@@ -458,7 +458,7 @@ export async function initSession() {
 /** Legge la chiave di uno schermo dall'indirizzo e la toglie subito (resta solo nell'archivio locale). */
 function takeDisplayKey(): string | null {
   if (typeof location === "undefined") return null;
-  const m = location.hash.match(/(?:^#|&)k=([et]fk_[A-Za-z0-9]+)/);
+  const m = location.hash.match(/(?:^#|&)k=(efk_[A-Za-z0-9]+)/);
   if (!m) return null;
   history.replaceState(null, "", location.pathname + location.search);
   return m[1];

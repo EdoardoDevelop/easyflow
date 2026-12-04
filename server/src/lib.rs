@@ -1,10 +1,9 @@
 //! EasyFlow: server HTTP (API + interfaccia web incorporata).
 //! Gira sulla VPS: l'app desktop e la PWA sono client che si sincronizzano con lui.
 
-/// Variabile d'ambiente `EASYFLOW_<nome>`, oppure la vecchia `TEAMFLOW_<nome>` (fino alla 0.4.10 l'app si
-/// chiamava TeamFlow), così un'installazione già configurata continua a funzionare.
+/// Variabile d'ambiente `EASYFLOW_<nome>`.
 pub fn env(name: &str) -> Result<String, std::env::VarError> {
-    std::env::var(format!("EASYFLOW_{name}")).or_else(|_| std::env::var(format!("TEAMFLOW_{name}")))
+    std::env::var(format!("EASYFLOW_{name}"))
 }
 
 pub mod api;

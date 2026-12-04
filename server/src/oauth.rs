@@ -41,9 +41,8 @@ use crate::{
 const ACCESS_SECS: i64 = 3600;
 /// Durata del codice di autorizzazione.
 const CODE_SECS: i64 = 300;
-/// Ambito dei token OAuth: resta «teamflow» perché i connettori già collegati lo usano.
-const SCOPE: &str = "teamflow";
-const REFRESH_PREFIX: &str = "tfr_";
+const SCOPE: &str = "easyflow";
+const REFRESH_PREFIX: &str = "efr_";
 const MAX_CLIENTS: i64 = 2000;
 
 // ---------------------------------------------------------------- indirizzi
@@ -187,8 +186,8 @@ pub async fn register(State(s): State<AppState>, body: Bytes) -> Response {
         Some("client_secret_basic") => "client_secret_basic",
         _ => "none",
     };
-    let client_id = format!("tfc_{}", uuid::Uuid::new_v4().simple());
-    let secret = (method != "none").then(|| new_secret("tfs_"));
+    let client_id = format!("efc_{}", uuid::Uuid::new_v4().simple());
+    let secret = (method != "none").then(|| new_secret("efs_"));
     let created = Utc::now();
     let r = sqlx::query("INSERT INTO oauth_clients (client_id, secret_hash, name, redirect_uris, created_at) VALUES (?, ?, ?, ?, ?)")
         .bind(&client_id)
@@ -417,7 +416,7 @@ pub async fn authorize_submit(State(s): State<AppState>, headers: HeaderMap, For
     attempts().lock().unwrap_or_else(|e| e.into_inner()).remove(&email);
 
     let _ = sqlx::query("DELETE FROM oauth_codes WHERE expires_at < ?").bind(ts(Utc::now())).execute(&s.db).await;
-    let code = new_secret("tfa_");
+    let code = new_secret("efa_");
     let r = sqlx::query(
         "INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, expires_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)",

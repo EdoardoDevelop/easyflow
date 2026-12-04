@@ -3,8 +3,8 @@
 // - Versione web/PWA (servita dalla VPS): il server è la stessa origine della pagina.
 // - App desktop (Tauri): il server è la VPS indicata al primo avvio e salvata qui.
 
-const SERVER_KEY = "tf_server";
-const TOKEN_KEY = "tf_token";
+const SERVER_KEY = "ef_server";
+const TOKEN_KEY = "ef_token";
 
 export const isDesktop =
   typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || location.hostname === "tauri.localhost");

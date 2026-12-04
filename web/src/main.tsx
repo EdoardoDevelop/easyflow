@@ -23,7 +23,7 @@ void initSession();
 // Collegamento di uno schermo incollato nella stessa scheda già aperta su /schermo: cambia solo la parte dopo «#»
 // e il browser non ricarica la pagina; si ricarica qui, così la nuova chiave viene letta all'avvio.
 window.addEventListener("hashchange", () => {
-  if (/(?:^#|&)k=[et]fk_/.test(location.hash)) location.reload();
+  if (/(?:^#|&)k=efk_/.test(location.hash)) location.reload();
 });
 
 // PWA: la versione web servita dalla VPS si installa e si apre anche senza rete.

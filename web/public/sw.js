@@ -1,7 +1,7 @@
 // Service worker di EasyFlow (PWA): l'interfaccia si apre anche senza rete.
 // I dati NON passano da qui: /api va sempre al server, la copia offline sta in IndexedDB.
 
-const CACHE = "teamflow-shell-v1";
+const CACHE = "easyflow-shell-v1";
 const STATIC = ["/", "/manifest.webmanifest", "/favicon.svg", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
 
 /** File /assets/... citati da index.html (nomi con hash, quindi immutabili). */

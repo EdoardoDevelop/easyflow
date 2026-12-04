@@ -318,7 +318,7 @@ export function Display() {
         {!items ? (
           <Centered>Caricamento…</Centered>
         ) : cur ? (
-          <div key={cur.key} className="h-full" style={{ animation: "tf-wall-in 0.5s ease-out" }}>
+          <div key={cur.key} className="h-full" style={{ animation: "ef-wall-in 0.5s ease-out" }}>
             {cur.body}
           </div>
         ) : (
@@ -342,7 +342,7 @@ export function Display() {
             <div
               key={idx}
               className="absolute inset-y-0 left-0 rounded-full"
-              style={{ background: C.accent, animation: `tf-wall-progress ${seconds}s linear forwards` }}
+              style={{ background: C.accent, animation: `ef-wall-progress ${seconds}s linear forwards` }}
             />
           )}
         </div>
@@ -392,8 +392,8 @@ export function Display() {
         </div>
       )}
       <style>{`
-        @keyframes tf-wall-progress { from { width: 0 } to { width: 100% } }
-        @keyframes tf-wall-in { from { opacity: 0 } to { opacity: 1 } }
+        @keyframes ef-wall-progress { from { width: 0 } to { width: 100% } }
+        @keyframes ef-wall-in { from { opacity: 0 } to { opacity: 1 } }
       `}</style>
     </div>
   );

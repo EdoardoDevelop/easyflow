@@ -3,26 +3,24 @@
 # lettura il certificato Let's Encrypt già presente per il dominio.
 #
 #   EASYFLOW_DOMAIN=localvps.ddns.net EASYFLOW_PORT=18443 \
-#     docker compose -p teamflow -f deploy/docker-compose.porta.yml up -d --build
+#     docker compose -p easyflow -f deploy/docker-compose.porta.yml up -d --build
 #
 # L'app sarà su https://EASYFLOW_DOMAIN:EASYFLOW_PORT
 
-# Il servizio e il volume si chiamano ancora «teamflow» (nome dell'app fino alla 0.4.10): il volume contiene
-# il database, quindi il nome non va cambiato, altrimenti Docker ne creerebbe uno nuovo e vuoto.
 services:
-  teamflow:
+  easyflow:
     build: ..
     restart: unless-stopped
     environment:
       EASYFLOW_SECURE_COOKIES: "1"
       RUST_LOG: info
     volumes:
-      - teamflow-data:/data
+      - easyflow-data:/data
 
   caddy:
     image: caddy:2
     restart: unless-stopped
-    depends_on: [teamflow]
+    depends_on: [easyflow]
     ports:
       - "${EASYFLOW_PORT:-18443}:${EASYFLOW_PORT:-18443}"
     environment:
@@ -38,4 +36,4 @@ services:
              while sleep 43200; do caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile --force; done"
 
 volumes:
-  teamflow-data:
+  easyflow-data:

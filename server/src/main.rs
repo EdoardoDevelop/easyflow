@@ -5,7 +5,7 @@ use tracing_subscriber::EnvFilter;
 
 /// Configurazione da variabili d'ambiente:
 /// - `EASYFLOW_ADDR`  indirizzo di ascolto (predefinito `0.0.0.0:8080`)
-/// - `EASYFLOW_DB`    file del database (predefinito `./data/teamflow.db`, nome rimasto da TeamFlow); vale anche `TEAMFLOW_*`
+/// - `EASYFLOW_DB`    file del database (predefinito `./data/easyflow.db`)
 /// - `EASYFLOW_SECURE_COOKIES=1` quando il server è servito in HTTPS
 /// - `EASYFLOW_CORS_ORIGINS` altre origini web autorizzate, separate da virgola
 #[tokio::main]
@@ -17,7 +17,7 @@ async fn main() -> anyhow::Result<()> {
     let addr: SocketAddr = easyflow_server::env("ADDR")
         .unwrap_or_else(|_| "0.0.0.0:8080".into())
         .parse()?;
-    let db_path = PathBuf::from(easyflow_server::env("DB").unwrap_or_else(|_| "data/teamflow.db".into()));
+    let db_path = PathBuf::from(easyflow_server::env("DB").unwrap_or_else(|_| "data/easyflow.db".into()));
     let secure_cookies = matches!(
         easyflow_server::env("SECURE_COOKIES").as_deref(),
         Ok("1") | Ok("true") | Ok("yes")

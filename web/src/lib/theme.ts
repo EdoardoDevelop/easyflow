@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 export type ThemeChoice = "light" | "dark" | "system";
-const KEY = "tf_theme";
+const KEY = "ef_theme";
 const listeners = new Set<() => void>();
 const media = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 

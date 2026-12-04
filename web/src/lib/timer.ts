@@ -9,7 +9,7 @@ export interface RunningTimer {
   started_at: number;
 }
 
-const KEY = "tf_timer";
+const KEY = "ef_timer";
 const listeners = new Set<() => void>();
 let cache: RunningTimer | null | undefined;
 

@@ -29,7 +29,7 @@ import { dueKey, isOverdue } from "../lib/workload";
 const KANBAN: Status[] = ["inbox", "planned", "in_progress", "waiting", "blocked", "done"];
 
 /** Viste salvate dall'utente su questo dispositivo: nome e filtri (query string). */
-const VIEWS_KEY = "tf_views";
+const VIEWS_KEY = "ef_views";
 type SavedView = { name: string; qs: string };
 function loadViews(): SavedView[] {
   try {
@@ -94,7 +94,6 @@ export function AllWork() {
         !needle ||
         i.title.toLowerCase().includes(needle) ||
         itemCode(i.id).toLowerCase().includes(needle) ||
-        `tf-${i.id}` === needle ||
         i.description.toLowerCase().includes(needle) ||
         i.tags.some((t) => t.includes(needle)) ||
         (i.host ?? "").toLowerCase().includes(needle) ||

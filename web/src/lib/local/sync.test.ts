@@ -352,7 +352,7 @@ describe("schermo in ufficio", () => {
     await sync.syncNow();
 
     expect(sync.getStatus()).toMatchObject({ phase: "login", display: false, displayRevoked: true, needsLogin: false });
-    expect(localStorage.getItem("tf_token")).toBeNull();
+    expect(localStorage.getItem("ef_token")).toBeNull();
     expect(() => sync.localGet("/work-items")).toThrow();
     expect(store.size).toBe(0);
 
@@ -380,6 +380,6 @@ describe("schermo in ufficio", () => {
     const sync = await loggedIn("anna@prova.test");
     await sync.leaveDisplay();
     expect(sync.getStatus()).toMatchObject({ phase: "login", display: false, displayRevoked: false });
-    expect(localStorage.getItem("tf_token")).toBeNull();
+    expect(localStorage.getItem("ef_token")).toBeNull();
   });
 });

@@ -20,7 +20,7 @@ Ogni dispositivo (PWA o app desktop) tiene una copia dei dati in IndexedDB e lav
   `GET /api/sync?since=N` restituisce solo le righe cambiate dopo il cursore N (o tutto, al primo accesso).
 - **Nessun doppione**: ogni modifica in coda ha un `X-Mutation-Id`; se un invio viene ripetuto dopo un errore di rete,
   il server restituisce l'esito già registrato senza riapplicarla.
-- **Elementi creati offline**: hanno un id provvisorio (es. «TF-nuovo») che diventa quello definitivo dopo l'invio;
+- **Elementi creati offline**: hanno un id provvisorio (es. «EF-nuovo») che diventa quello definitivo dopo l'invio;
   le modifiche successive allo stesso elemento vengono corrette in automatico.
 - **Conflitti**: le modifiche mandano solo i campi cambiati, quindi due persone che toccano campi diversi non si
   disturbano; sullo stesso campo vale l'ultima arrivata al server. Le modifiche rifiutate (permessi, elemento
@@ -77,7 +77,7 @@ Variabili del server:
 | Variabile | Predefinito | Note |
 |---|---|---|
 | `EASYFLOW_ADDR` | `0.0.0.0:8080` | Indirizzo di ascolto |
-| `EASYFLOW_DB` | `data/teamflow.db` | File SQLite (creato se manca) |
+| `EASYFLOW_DB` | `data/easyflow.db` | File SQLite (creato se manca) |
 | `EASYFLOW_SECURE_COOKIES` | spento | `1` quando il server è dietro HTTPS |
 | `EASYFLOW_CORS_ORIGINS` | — | Altre origini web autorizzate a chiamare le API, separate da virgola. L'app desktop è già autorizzata |
 | `TZ` | ora del sistema (`Europe/Rome` nell'immagine Docker) | Fuso orario per «oggi» e per le scadenze con l'ora |
@@ -108,13 +108,13 @@ git clone <repo> easyflow && cd easyflow
 EASYFLOW_DOMAIN=easyflow.miodominio.it docker compose up -d --build
 ```
 
-Caddy ottiene e rinnova da solo il certificato HTTPS. Il database sta nel volume `teamflow-data`.
+Caddy ottiene e rinnova da solo il certificato HTTPS. Il database sta nel volume `easyflow-data`.
 
 **Backup** (copia coerente anche con il server acceso):
 
 ```bash
-docker run --rm -v teamflow_teamflow-data:/data -v "$PWD":/backup alpine \
-  sh -c 'apk add --no-cache sqlite >/dev/null && sqlite3 /data/teamflow.db ".backup /backup/teamflow-$(date +%F).db" \
+docker run --rm -v easyflow_easyflow-data:/data -v "$PWD":/backup alpine \
+  sh -c 'apk add --no-cache sqlite >/dev/null && sqlite3 /data/easyflow.db ".backup /backup/easyflow-$(date +%F).db" \
          && tar -czf /backup/allegati-$(date +%F).tar.gz -C /data attachments 2>/dev/null; true'
 ```
 

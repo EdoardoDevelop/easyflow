@@ -36,7 +36,7 @@ function matches(text: string, words: string[]) {
 
 /** Testo in cui si cerca un lavoro: id, titolo, tag, host, riferimento esterno, descrizione. */
 function itemText(i: WorkItem) {
-  return [itemCode(i.id), `ef${i.id}`, `TF-${i.id}`, `tf${i.id}`, i.title, i.tags.join(" "), i.host ?? "", i.external_ref ?? "", i.description].join(" ");
+  return [itemCode(i.id), `ef${i.id}`, i.title, i.tags.join(" "), i.host ?? "", i.external_ref ?? "", i.description].join(" ");
 }
 
 export function SearchPalette({ onClose }: { onClose: () => void }) {
@@ -58,7 +58,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         .slice(0, 6)
         .map((i) => itemHit(i, L));
     }
-    const id = q.trim().match(/^(?:[et]f-?)?(\d+)$/i);
+    const id = q.trim().match(/^(?:ef-?)?(\d+)$/i);
     const exact = id ? items.filter((i) => i.id === Number(id[1])) : [];
     const found = items
       .filter((i) => !exact.includes(i) && matches(itemText(i), words))

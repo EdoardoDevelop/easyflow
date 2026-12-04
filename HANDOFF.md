@@ -1,14 +1,14 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 4 dicembre 2026, versione **0.5.0** (l'app si chiamava TeamFlow fino alla 0.4.10), rilasciata sulla VPS il 4 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 4 dicembre 2026, versione **0.5.1** (l'app si chiamava TeamFlow fino alla 0.4.10), rilasciata sulla VPS il 4 dicembre. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
 | Cosa | Stato |
 |---|---|
 | Codice | GitHub privato `EdoardoDevelop/easyflow`, branch `main` (primo commit = 0.4.1; il vecchio repository `teamflow` ha la stessa storia fino alla 0.4.10) |
-| Produzione | `https://localvps.ddns.net:18443`, container `teamflow-teamflow-1` + `teamflow-caddy-1`, 0.5.0 attiva (backup prima di ogni rilascio in `~/teamflow/backup`) |
-| App desktop | Installer `target\release\bundle\nsis\EasyFlow_0.5.0_x64-setup.exe, anche nelle release GitHub` (lo installa Edoardo) |
+| Produzione | `https://localvps.ddns.net:18443`, container `easyflow-easyflow-1` + `easyflow-caddy-1`, 0.5.1 attiva (backup prima di ogni rilascio in `~/easyflow/backup`) |
+| App desktop | Installer `target\release\bundle\nsis\EasyFlow_0.5.1_x64-setup.exe, anche nelle release GitHub` (lo installa Edoardo) |
 | PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
 
 ## Cosa c'è già
@@ -67,10 +67,11 @@ Aggiornato al 4 dicembre 2026, versione **0.5.0** (l'app si chiamava TeamFlow fi
   in «Nuovo lavoro» e in *Clienti → Da fare*, la vista con le cose aperte raggruppate per cliente. Solo interfaccia:
   sono lavori normali, nessuna migrazione.
 
-- **Nuovo nome EasyFlow** (0.5.0): nome, logo (tre barre del Gantt che formano una E, `desktop/icon.svg` e
-  `web/public/favicon.svg`, componente `Logo.tsx`), codici `EF-123` e chiavi `efk_`; i vecchi `TF-123`, `tfk_` e
-  `TEAMFLOW_*` funzionano ancora. Nomi interni rimasti apposta (volume, database locale, identificativo desktop):
-  elenco in `CLAUDE.md`, «Nomi rimasti da TeamFlow».
+- **Nuovo nome EasyFlow** (0.5.0 e 0.5.1): nome, logo (tre barre del Gantt che formano una E, `desktop/icon.svg` e
+  `web/public/favicon.svg`, componente `Logo.tsx`), codici `EF-123`, chiavi `efk_`, variabili `EASYFLOW_*`. Nella
+  0.5.1 cambiati anche i nomi interni: sulla VPS cartella `~/easyflow`, progetto Docker `easyflow`, volume
+  `easyflow_easyflow-data`, file `easyflow.db`; nei dispositivi database locale e chiavi `ef_*` (serve un nuovo
+  accesso); app desktop `app.easyflow.desktop` (si installa accanto alla vecchia TeamFlow, da disinstallare).
 
 ## Da verificare
 

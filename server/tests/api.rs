@@ -749,28 +749,13 @@ async fn strumenti_di_claude_per_clienti_ore_e_progetti() {
 }
 
 #[tokio::test]
-async fn chiavi_nuove_efk_e_vecchie_tfk_ancora_valide() {
+async fn le_chiavi_iniziano_con_efk() {
     let a = app().await;
-    // Una chiave nuova inizia con efk_ e funziona.
     let k = a.ok("POST", "/api/tokens", Some(json!({ "name": "nuova" }))).await;
-    let new_key = k["token"].as_str().unwrap().to_string();
-    assert!(new_key.starts_with("efk_"), "{new_key}");
-    let (st, _) = call(&a.router, "GET", "/api/auth/me", Some(&new_key), None).await;
+    let key = k["token"].as_str().unwrap().to_string();
+    assert!(key.starts_with("efk_"), "{key}");
+    let (st, _) = call(&a.router, "GET", "/api/auth/me", Some(&key), None).await;
     assert_eq!(st, StatusCode::OK);
-
-    // Una chiave creata quando l'app si chiamava TeamFlow (tfk_) continua a funzionare, anche per Claude.
-    let old_key = format!("tfk_{}", uuid::Uuid::new_v4().simple());
-    let db = easyflow_server::open_db(&a.path).await.unwrap();
-    sqlx::query("INSERT INTO api_tokens (user_id, name, token_hash, prefix, created_at) VALUES (1, 'vecchia', ?, 'tfk_', '2026-12-01T00:00:00Z')")
-        .bind(easyflow_server::auth::hash_token(&old_key))
-        .execute(&db)
-        .await
-        .unwrap();
-    let (st, me) = call(&a.router, "GET", "/api/auth/me", Some(&old_key), None).await;
-    assert_eq!(st, StatusCode::OK, "{me}");
-    let (st, _) = call(&a.router, "POST", "/mcp", Some(&old_key), Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))).await;
-    assert_eq!(st, StatusCode::OK);
-    // Un prefisso qualsiasi no.
-    let (st, _) = call(&a.router, "GET", "/api/auth/me", Some(&old_key.replacen("tfk_", "xxk_", 1)), None).await;
+    let (st, _) = call(&a.router, "GET", "/api/auth/me", Some(&key.replacen("efk_", "xxk_", 1)), None).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 }

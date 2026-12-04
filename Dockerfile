@@ -19,11 +19,11 @@ RUN sed -i 's/, "desktop\/src-tauri"//' Cargo.toml \
 FROM debian:bookworm-slim
 # Fuso orario: le ore dei lavori (scadenze «entro le 17») sono in ora italiana.
 RUN apt-get update && apt-get install -y --no-install-recommends tzdata && rm -rf /var/lib/apt/lists/*
-RUN useradd --system --uid 10001 teamflow && mkdir /data && chown teamflow /data
+RUN useradd --system --uid 10001 easyflow && mkdir /data && chown easyflow /data
 COPY --from=server /app/target/release/easyflow-server /usr/local/bin/easyflow-server
-USER teamflow
+USER easyflow
 ENV EASYFLOW_ADDR=0.0.0.0:8080 \
-    EASYFLOW_DB=/data/teamflow.db \
+    EASYFLOW_DB=/data/easyflow.db \
     TZ=Europe/Rome
 EXPOSE 8080
 VOLUME /data

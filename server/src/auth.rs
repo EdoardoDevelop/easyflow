@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{error::AppError, AppState};
 
-pub const COOKIE_NAME: &str = "tf_session";
+pub const COOKIE_NAME: &str = "ef_session";
 pub const SESSION_DAYS: i64 = 30;
 
 pub fn hash_password(password: &str) -> anyhow::Result<String> {
@@ -80,12 +80,10 @@ pub fn token_from_headers(headers: &HeaderMap) -> Option<String> {
 
 /// Prefisso delle chiavi API personali.
 pub const API_TOKEN_PREFIX: &str = "efk_";
-/// Prefisso delle chiavi create fino alla 0.4.10 (quando l'app si chiamava EasyFlow): restano valide.
-pub const LEGACY_TOKEN_PREFIX: &str = "tfk_";
 
-/// La stringa ha la forma di una chiave API (nuova `efk_` o vecchia `tfk_`).
+/// La stringa ha la forma di una chiave API.
 pub fn is_api_token(token: &str) -> bool {
-    token.starts_with(API_TOKEN_PREFIX) || token.starts_with(LEGACY_TOKEN_PREFIX)
+    token.starts_with(API_TOKEN_PREFIX)
 }
 
 /// Nuova chiave API casuale (256 bit).
