@@ -113,6 +113,19 @@ Dalla sezione «Da fare» del README:
 Idee emerse ma non decise: agenda con griglia oraria per gli appuntamenti (ora c'è solo l'ora facoltativa), promemoria
 prima delle scadenze con l'ora.
 
+- **Integrazione con Zammad** (idea del 4 dicembre, in sospeso). Già deciso: Zammad è nel cloud; si attiva solo dove
+  serve (sul singolo lavoro o sul progetto), non su tutti i ticket; verso Zammad solo **note interne**, mai email al
+  cliente; quando il lavoro è completato in EasyFlow il ticket si **chiude da solo**.
+  - Ingresso: webhook di Zammad firmato (HMAC) → il server legge il ticket con le API e aggiorna il lavoro collegato
+    (messaggi nuovi come commenti, chiusura, responsabile per email, priorità).
+  - Uscita: stato (completato → ticket chiuso), responsabile, commenti come note interne, ore come tempo
+    contabilizzato; inviati dal server con una coda e ritentativi, senza rimbalzi (utente Zammad «EasyFlow» escluso
+    dal trigger).
+  - Token API e segreto del webhook in variabili d'ambiente sulla VPS, mai nel repository (è pubblico).
+  - Da decidere: come si collega un lavoro (numero di ticket esistente, «Crea ticket in Zammad», tag `easyflow` in
+    Zammad) e cosa fa l'interruttore sul progetto (sincronizza i lavori del progetto che hanno un ticket, oppure
+    ogni lavoro nuovo apre un ticket, oppure i ticket di un'organizzazione diventano lavori del progetto).
+
 ## Come riprendere
 
 1. Leggere `CLAUDE.md` (regole: server e copia locale validano allo stesso modo, migrazioni solo nuove, VPS da non
