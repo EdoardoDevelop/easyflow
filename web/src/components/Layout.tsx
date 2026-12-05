@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { useItems, useLookups, useMe, useSettings } from "../lib/hooks";
+import { useMyDayToday } from "../lib/myDay";
 import { ROLE_LABEL } from "../lib/labels";
 import { useDialogs } from "./dialogs";
 import { Avatar, Button, cx } from "./ui";
@@ -37,6 +38,7 @@ import { setTheme, useTheme } from "../lib/theme";
 
 const NAV = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/oggi", label: "La mia giornata", icon: Sun },
   { to: "/backlog", label: "Backlog", icon: Inbox },
   { to: "/lavori", label: "Tutti i lavori", icon: ListTodo },
   { to: "/progetti", label: "Progetti", icon: FolderKanban },
@@ -49,6 +51,7 @@ const NAV = [
 ];
 
 const SECTIONS: [string, string, string][] = [
+  ["/oggi", "La mia giornata", "I lavori scelti per oggi"],
   ["/backlog", "Backlog", "Lavori da smistare e non pianificati"],
   ["/lavori", "Tutti i lavori", "Archivio condiviso del lavoro"],
   ["/progetti", "Progetti", "Contenitori facoltativi per lavori collegati"],
@@ -195,7 +198,10 @@ function UserMenu() {
 
 export function Layout() {
   const { pathname } = useLocation();
-  const backlog = (useItems("active").data ?? []).filter((i) => i.status === "inbox").length;
+  const active = useItems("active").data ?? [];
+  const backlog = active.filter((i) => i.status === "inbox").length;
+  const myDay = useMyDayToday();
+  const myDayOpen = active.filter((i) => myDay.has(i.id)).length;
   const team = useSettings().data?.team_name;
   const { openWorkItem } = useDialogs();
   const [menu, setMenu] = useState(false);
@@ -236,6 +242,9 @@ export function Layout() {
               <Icon size={18} strokeWidth={1.9} />
               {label}
             </span>
+            {to === "/oggi" && myDayOpen > 0 && (
+              <span className="rounded-full bg-warning-bg px-2 py-0.5 text-label-sm text-warning-text tabular-nums">{myDayOpen}</span>
+            )}
             {to === "/backlog" && backlog > 0 && (
               <span className="rounded-full bg-subtle px-2 py-0.5 text-label-sm text-subtle-fg tabular-nums">{backlog}</span>
             )}

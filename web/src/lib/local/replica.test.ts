@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import cases from "../../../../server/tests/fixtures/validation.json";
 import { ApiError, type User } from "../api";
-import { apply, emptyReplica, isValidDate, parseTime, type ApplyCtx, type Replica } from "./replica";
+import { apply, emptyReplica, isValidDate, parseTime, query, type ApplyCtx, type Replica } from "./replica";
 
 const me: User = { id: 1, name: "Admin Prova", email: "admin@prova.test", role: "admin", title: "", capacity_hours: 40, active: true };
 
@@ -115,5 +115,21 @@ describe("dipendenze del Gantt (stesso scenario del server)", () => {
     patch(c, { start_date: "2026-12-08" });
     patch(b, { duration_days: 4 });
     expect(start(c)).toBe("2026-12-10");
+  });
+});
+
+describe("la mia giornata nella copia locale", () => {
+  it("aggiunge, rifiuta date non valide, toglie e segue la cancellazione del lavoro", () => {
+    const r = replica();
+    const w = apply(r, "POST", "/work-items", { title: "oggi" }, ctx()) as { id: number };
+    expect(apply(r, "PUT", `/my-day/${w.id}`, { day: "2026-12-05" }, ctx())).toEqual({ work_item_id: w.id, day: "2026-12-05" });
+    expect(query(r, "/my-day")).toEqual([{ work_item_id: w.id, day: "2026-12-05" }]);
+    expect(statusOf(() => apply(r, "PUT", `/my-day/${w.id}`, { day: "domani" }, ctx()))).toBe(400);
+    expect(statusOf(() => apply(r, "PUT", "/my-day/9999", { day: "2026-12-05" }, ctx()))).toBe(404);
+    apply(r, "DELETE", `/my-day/${w.id}`, null, ctx());
+    expect(query(r, "/my-day")).toEqual([]);
+    apply(r, "PUT", `/my-day/${w.id}`, { day: "2026-12-05" }, ctx());
+    apply(r, "DELETE", `/work-items/${w.id}`, null, ctx());
+    expect(query(r, "/my-day")).toEqual([]);
   });
 });

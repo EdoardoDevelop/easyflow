@@ -127,9 +127,18 @@ body {
 }
 :root {
   --pattern-dot: rgb(24 24 27 / 0.08);
+  /* Grafici del progetto: tinte verificate per daltonismo nell'ordine completati → in corso → in attesa → da fare. */
+  --chart-done: #2e9a5a;
+  --chart-progress: #2563eb;
+  --chart-waiting: #c98419;
+  --chart-todo: #a1a1aa;
 }
 .dark {
   --pattern-dot: rgb(255 255 255 / 0.055);
+  --chart-done: #3fae6c;
+  --chart-progress: #6b9cf5;
+  --chart-waiting: #c9892a;
+  --chart-todo: #71717a;
 }
 
 /* Controlli di form coerenti */

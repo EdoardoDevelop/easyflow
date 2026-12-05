@@ -157,6 +157,8 @@ pub async fn pull(State(s): State<AppState>, u: CurrentUser, Query(q): Query<Syn
         "customers": customers,
         "categories": crate::categories::all(db).await?,
         "settings": settings.into_iter().collect::<BTreeMap<_, _>>(),
+        // «La mia giornata» di chi sincronizza: poche righe, sempre complete.
+        "my_day": api::my_day(db, u.id).await?,
         "changes": changes,
     })))
 }

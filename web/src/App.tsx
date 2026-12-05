@@ -8,6 +8,7 @@ import { useMe } from "./lib/hooks";
 import type { ReactNode } from "react";
 import { ConnectServer, Login, Setup, Unreachable } from "./pages/Auth";
 import { Dashboard } from "./pages/Dashboard";
+import { MyDay } from "./pages/MyDay";
 import { Backlog } from "./pages/Backlog";
 import { AllWork } from "./pages/AllWork";
 import { WorkItemPage } from "./pages/WorkItem";
@@ -63,6 +64,7 @@ export function App() {
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<Dashboard />} />
+            <Route path="oggi" element={<MyDay />} />
             <Route path="backlog" element={<Backlog />} />
             <Route path="lavori" element={<AllWork />} />
             <Route path="lavori/:id" element={<WorkItemPage />} />

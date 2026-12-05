@@ -4,6 +4,7 @@ import { Clock } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { Avatar, Button, Card, CategoryBadge, Empty, Kpi, Loading, Person, PriorityBadge, Progress, StatusBadge } from "../components/ui";
 import { ContextLine, DueDate, RepeatMark } from "../components/WorkRefs";
+import { MyDayButton } from "../components/MyDayButton";
 import type { Activity, CategoryDef } from "../lib/api";
 import { addDays, fmtAgo, fmtHours, fmtLongDate, greeting, startOfWeek, todayISO } from "../lib/dates";
 import { useActivity, useItems, useLookups, useMe, useCategories } from "../lib/hooks";
@@ -118,6 +119,7 @@ export function Dashboard() {
                     <span className="shrink-0 text-right text-body-sm sm:w-28">
                       <DueDate item={i} short />
                     </span>
+                    <MyDayButton item={i} />
                   </li>
                 ))}
               </ul>

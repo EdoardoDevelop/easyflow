@@ -1,13 +1,13 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 4 dicembre 2026, versione **0.5.3** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS 0.5.3 con «Scarica l'app per Windows» e i nuovi colori, ultima release desktop 0.5.2. Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 5 dicembre 2026, versione **0.5.4** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.4 (La mia giornata, Kanban raggruppato, grafici del progetto, nuovi colori). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
 | Cosa | Stato |
 |---|---|
 | Codice | GitHub pubblico `EdoardoDevelop/easyflow`, branch `main` (primo commit = 0.4.1; il vecchio repository `teamflow` ha la stessa storia fino alla 0.4.10) |
-| Produzione | VPS (indirizzo e procedura in `VPS.local.md`, fuori da git), container `easyflow-easyflow-1` + `easyflow-caddy-1`, 0.5.3 attiva (backup prima di ogni rilascio in `~/easyflow/backup`) |
+| Produzione | VPS (indirizzo e procedura in `VPS.local.md`, fuori da git), container `easyflow-easyflow-1` + `easyflow-caddy-1`, 0.5.4 attiva (backup prima di ogni rilascio in `~/easyflow/backup`) |
 | App desktop | Installer `target\release\bundle\nsis\EasyFlow_0.5.2_x64-setup.exe, anche nelle release GitHub; dalla 0.5.2 le app si aggiornano da sole` (lo installa Edoardo) |
 | PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
 
@@ -67,7 +67,14 @@ Aggiornato al 4 dicembre 2026, versione **0.5.3** (l'app si chiamava TeamFlow fi
   in «Nuovo lavoro» e in *Clienti → Da fare*, la vista con le cose aperte raggruppate per cliente. Solo interfaccia:
   sono lavori normali, nessuna migrazione.
 
-- **Colori meno blu** (4 dicembre, sulla VPS; nell'app desktop dalla prossima release): fondi, bordi e testo su
+- **Idee da Planner** (0.5.4, da una copia locale di Microsoft Planner: ripresa la logica, non il codice né il marchio):
+  Kanban con «Raggruppa per» (`lib/kanban.ts`), «Aggiungi lavoro» in ogni colonna e cerchio per chiudere
+  (`CompleteCheck.tsx`); **La mia giornata** (`/oggi`, `lib/myDay.ts`, `MyDayButton.tsx`): migrazione `0013`
+  (tabella `my_day` per persona e lavoro, con trigger nel `change_log` come entità `my_day`), API `/api/my-day`,
+  elenco completo in ogni risposta di `/api/sync` (`my_day`) e copia locale in `replica.ts`; grafici del progetto
+  (`ProjectCharts.tsx`, colori `--chart-*` verificati per daltonismo in `index.css`).
+
+- **Colori meno blu** (4 dicembre, 0.5.3 sulla VPS, nell'app desktop dalla 0.5.4): fondi, bordi e testo su
   grigi neutri (tema scuro nero/carbone invece di blu notte), stati e categorie in tinte pastello, sfondo con una
   trama leggera di puntini (`--pattern-dot` in `index.css`). Restano blu, per scelta di Edoardo, logo, icona,
   pulsanti e link.

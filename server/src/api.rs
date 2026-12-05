@@ -42,6 +42,8 @@ pub fn routes() -> Router<AppState> {
         .route("/work-items/{id}/tasks", post(create_task))
         .route("/work-items/{id}/comments", post(create_comment))
         .route("/work-items/{id}/collaborators", put(set_collaborators))
+        .route("/my-day", get(list_my_day))
+        .route("/my-day/{id}", put(add_my_day).delete(remove_my_day))
         .route("/tasks", get(list_tasks))
         .route("/tasks/{id}", patch(update_task).delete(delete_task))
         .route("/time-entries", get(list_time).post(create_time))
@@ -1029,6 +1031,58 @@ async fn set_collaborators(
     }
     tx.commit().await?;
     Ok(Json(ids))
+}
+
+// ---------------------------------------------------------------- la mia giornata
+
+#[derive(Serialize, FromRow)]
+pub struct MyDayEntry {
+    pub work_item_id: i64,
+    pub day: String,
+}
+
+/// Lavori scelti dalla persona per la sua giornata (anche di giorni passati: il client propone di riprenderli).
+pub async fn my_day(db: &SqlitePool, user: i64) -> AppResult<Vec<MyDayEntry>> {
+    Ok(sqlx::query_as("SELECT work_item_id, day FROM my_day WHERE user_id = ? ORDER BY day, work_item_id")
+        .bind(user)
+        .fetch_all(db)
+        .await?)
+}
+
+async fn list_my_day(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<Vec<MyDayEntry>>> {
+    Ok(Json(my_day(&s.db, u.id).await?))
+}
+
+#[derive(Deserialize)]
+struct MyDayBody {
+    day: String,
+}
+
+async fn add_my_day(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<i64>,
+    Json(b): Json<MyDayBody>,
+) -> AppResult<Json<MyDayEntry>> {
+    if !valid_date(&b.day) {
+        return Err(bad("data non valida"));
+    }
+    load_item(&s.db, id).await?;
+    sqlx::query(
+        "INSERT INTO my_day (user_id, work_item_id, day) VALUES (?, ?, ?)
+         ON CONFLICT (user_id, work_item_id) DO UPDATE SET day = excluded.day WHERE day <> excluded.day",
+    )
+    .bind(u.id)
+    .bind(id)
+    .bind(&b.day)
+    .execute(&s.db)
+    .await?;
+    Ok(Json(MyDayEntry { work_item_id: id, day: b.day }))
+}
+
+async fn remove_my_day(State(s): State<AppState>, u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
+    sqlx::query("DELETE FROM my_day WHERE user_id = ? AND work_item_id = ?").bind(u.id).bind(id).execute(&s.db).await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 // ---------------------------------------------------------------- tasks

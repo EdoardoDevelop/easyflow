@@ -769,3 +769,38 @@ async fn scarica_app_windows_rimanda_all_ultima_release() {
     assert_eq!(res.headers()["location"], easyflow_server::DESKTOP_DOWNLOAD_URL);
     assert_eq!(res.headers()["cache-control"], "no-store");
 }
+
+// ------------------------------------------------------------------ la mia giornata
+
+#[tokio::test]
+async fn la_mia_giornata_e_personale_e_si_sincronizza() {
+    let a = app().await;
+    let w = a.item(json!({ "title": "Da fare oggi" })).await;
+    let c0 = a.sync(0).await["cursor"].as_i64().unwrap();
+
+    let e = a.ok("PUT", &format!("/api/my-day/{w}"), Some(json!({ "day": "2026-12-05" }))).await;
+    assert_eq!(e, json!({ "work_item_id": w, "day": "2026-12-05" }));
+    // Il cursore avanza (gli altri dispositivi ricevono la novità) e la sincronizzazione porta l'elenco.
+    let s = a.sync(c0).await;
+    assert!(s["cursor"].as_i64().unwrap() > c0);
+    assert_eq!(s["my_day"], json!([{ "work_item_id": w, "day": "2026-12-05" }]));
+
+    // Data non valida o lavoro inesistente: rifiutati.
+    assert_eq!(a.req("PUT", &format!("/api/my-day/{w}"), Some(json!({ "day": "domani" }))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(a.req("PUT", "/api/my-day/99999", Some(json!({ "day": "2026-12-05" }))).await.0, StatusCode::NOT_FOUND);
+
+    // Un'altra persona ha la sua giornata, vuota.
+    let (_, member) = a.member("giornata@prova.test").await;
+    let (st, v) = call(&a.router, "GET", "/api/my-day", Some(&member), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v, json!([]));
+
+    // Riaggiungere aggiorna il giorno; togliere e cancellare il lavoro svuotano l'elenco.
+    a.ok("PUT", &format!("/api/my-day/{w}"), Some(json!({ "day": "2026-12-06" }))).await;
+    assert_eq!(a.ok("GET", "/api/my-day", None).await[0]["day"], "2026-12-06");
+    a.ok("DELETE", &format!("/api/my-day/{w}"), None).await;
+    assert_eq!(a.ok("GET", "/api/my-day", None).await, json!([]));
+    a.ok("PUT", &format!("/api/my-day/{w}"), Some(json!({ "day": "2026-12-06" }))).await;
+    a.ok("DELETE", &format!("/api/work-items/{w}"), None).await;
+    assert_eq!(a.ok("GET", "/api/my-day", None).await, json!([]));
+}

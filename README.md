@@ -262,6 +262,16 @@ Pensato per sistemisti che lo usano tutto il giorno, anche dal telefono:
   andare alle pagine, `Ctrl Invio` salva il modulo aperto.
 - **Tutti i lavori**: viste rapide (miei, urgenti, scaduti, bloccati, senza responsabile), viste salvate sul
   dispositivo e selezione multipla per cambiare stato, priorità o responsabile a più lavori insieme.
+- **Kanban** (*Tutti i lavori → Kanban*): «Raggruppa per» stato, priorità, scadenza o responsabile. Trascinando una
+  scheda si cambia il campo della colonna (le colonne della scadenza sono solo da guardare); «Aggiungi lavoro» in
+  cima a ogni colonna crea un lavoro già con quel valore; il cerchio sulla scheda lo chiude (con «Annulla»). Fuori
+  dal raggruppamento per stato i completati degli ultimi 14 giorni restano chiusi in fondo alla colonna.
+- **La mia giornata** (`/oggi`): ognuno sceglie con il sole ☀ (nel lavoro, nella Dashboard o dai suggerimenti) i
+  lavori su cui concentrarsi oggi. L'elenco è personale, si sincronizza tra i propri dispositivi (anche offline) e
+  riparte ogni giorno: quanto è rimasto aperto dai giorni prima viene riproposto, insieme ai propri lavori scaduti,
+  in scadenza entro domani o in corso. Una riga «Cosa devi fare oggi?» crea un lavoro assegnato a sé e lo aggiunge.
+- **Grafici del progetto**: nella scheda del progetto, stato dei lavori (barra con i numeri e gli scaduti) e lavori
+  aperti per priorità e per responsabile.
 - **Lavori**: campi *Host / asset* e *Riferimento esterno* (ticket di cliente o fornitore), descrizione e commenti
   in Markdown leggero (blocchi di codice con «Copia», link), **allegati** (anche incollando uno screenshot con
   `Ctrl V`, fino a 25 MB, solo online) e **timer** delle ore: fermandolo si apre «Registra ore» già compilato.

@@ -17,6 +17,10 @@ export function QuickAdd({
   buttonLabel = "Aggiungi",
   className,
   compact,
+  fields,
+  onCreated,
+  autoFocus,
+  onCancel,
 }: {
   status: Status;
   category: string;
@@ -26,6 +30,13 @@ export function QuickAdd({
   buttonLabel?: string;
   className?: string;
   compact?: boolean;
+  /** Altri campi del nuovo lavoro (es. responsabile). */
+  fields?: Partial<WorkItem>;
+  /** Dopo la creazione (es. aggiungerlo alla propria giornata). */
+  onCreated?: (item: WorkItem) => void | Promise<void>;
+  autoFocus?: boolean;
+  /** Esc nel campo vuoto (es. chiudere l'inserimento in una colonna del Kanban). */
+  onCancel?: () => void;
 }) {
   const L = useLookups();
   const [text, setText] = useState("");
@@ -46,8 +57,9 @@ export function QuickAdd({
         customer_id = (await api.post<{ id: number }>("/customers", { name: opts.newCustomer })).id;
         title = match.title;
       }
-      const item = await api.post<WorkItem>("/work-items", { title, status, category, customer_id });
+      const item = await api.post<WorkItem>("/work-items", { title, status, category, customer_id, ...fields });
       setText("");
+      await onCreated?.(item);
       const who = L.customer(customer_id)?.name ?? (opts.newCustomer || null);
       toast(`«${item.title}» aggiunto${who ? ` per ${who}` : ""}`);
     } catch (e) {
@@ -75,6 +87,14 @@ export function QuickAdd({
           placeholder={placeholder}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && onCancel) {
+              e.preventDefault();
+              if (text) setText("");
+              else onCancel();
+            }
+          }}
+          autoFocus={autoFocus}
           aria-label={placeholder}
         />
         {!compact && (

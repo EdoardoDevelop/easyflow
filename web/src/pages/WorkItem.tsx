@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { MyDayButton } from "../components/MyDayButton";
 import { Link, useNavigate, useParams } from "react-router";
 import { RepeatMark } from "../components/WorkRefs";
 import { CheckCircle2, ExternalLink, Pencil, Play, Plus, RotateCcw, Square, Trash2, X } from "lucide-react";
@@ -93,6 +94,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
             <PriorityBadge p={item.priority} />
             {isOverdue(item) && <span className="text-body-sm font-medium text-danger">Scaduto</span>}
             <div className="ml-auto flex flex-wrap gap-2">
+              {!closed && <MyDayButton item={item} withLabel />}
               <Button size="sm" variant="ghost" onClick={() => openWorkItem(item)}>
                 <Pencil size={14} /> Modifica
               </Button>

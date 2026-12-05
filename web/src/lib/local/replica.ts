@@ -49,6 +49,13 @@ export interface Replica {
   activity: Rows<Activity>;
   /** work_item_id → id degli utenti collaboratori */
   collaborators: Rows<number[]>;
+  /** «La mia giornata» di chi usa il dispositivo: work_item_id → giorno in cui è stato aggiunto. */
+  my_day?: Rows<string>;
+}
+
+export interface MyDayEntry {
+  work_item_id: number;
+  day: string;
 }
 
 export const TABLES = ["projects", "milestones", "work_items", "tasks", "comments", "time_entries", "activity"] as const;
@@ -74,6 +81,7 @@ export function emptyReplica(): Replica {
     time_entries: {},
     activity: {},
     collaborators: {},
+    my_day: {},
   };
 }
 
@@ -96,6 +104,8 @@ export interface SyncResponse {
   customers: Customer[];
   categories: CategoryDef[];
   settings: Settings;
+  /** Sempre completo (assente dai server precedenti alla 0.5.4). */
+  my_day?: MyDayEntry[];
   changes: {
     projects: Delta<Project>;
     milestones: Delta<Milestone>;
@@ -136,6 +146,8 @@ export function mergeSync(r: Replica, s: SyncResponse) {
   }
   for (const [id, m] of Object.entries(r.milestones)) if (!r.projects[m.project_id]) delete r.milestones[id];
   for (const id of Object.keys(r.collaborators)) if (!r.work_items[id]) delete r.collaborators[id];
+  r.my_day = {};
+  for (const e of s.my_day ?? []) if (r.work_items[e.work_item_id]) r.my_day[e.work_item_id] = e.day;
   const acts = Object.values(r.activity).sort((a, b) => b.id - a.id);
   for (const a of acts.slice(ACTIVITY_KEEP)) delete r.activity[a.id];
 }
@@ -231,6 +243,11 @@ export function query(r: Replica, path: string): unknown {
   if (p === "/customers") return [...r.customers].sort((a, b) => a.name.localeCompare(b.name));
   if (p === "/settings") return { ...r.settings };
   if (p === "/display-screen") return r.display_screen ?? null;
+  if (p === "/my-day")
+    return Object.entries(r.my_day ?? {})
+      .filter(([id]) => r.work_items[id])
+      .map(([id, day]): MyDayEntry => ({ work_item_id: Number(id), day }))
+      .sort((a, b) => a.day.localeCompare(b.day) || a.work_item_id - b.work_item_id);
   if (p === "/categories") return [...(r.categories ?? [])].sort((a, b) => a.position - b.position || a.id - b.id);
 
   if (p === "/projects") {
@@ -497,6 +514,7 @@ function cleanCustomer(r: Replica, c: Customer): Customer {
 function deleteItemCascade(r: Replica, id: number) {
   delete r.work_items[id];
   delete r.collaborators[id];
+  if (r.my_day) delete r.my_day[id];
   for (const t of ["tasks", "comments", "time_entries"] as const) {
     for (const [k, row] of Object.entries(r[t])) if (row.work_item_id === id) delete r[t][k];
   }
@@ -736,6 +754,22 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
     logActivity(r, ctx, { work_item_id: w.id, project_id: w.project_id, action: "commented", detail: "" });
     return c;
   }
+  // ---- la mia giornata (personale)
+  if ((m = p.match(/^\/my-day\/(-?\d+)$/))) {
+    const id = Number(m[1]);
+    r.my_day ??= {};
+    if (method === "PUT") {
+      need(r.work_items, String(id));
+      if (!isValidDate(b.day)) throw bad("data non valida");
+      r.my_day[id] = b.day as string;
+      return { work_item_id: id, day: b.day };
+    }
+    if (method === "DELETE") {
+      delete r.my_day[id];
+      return { ok: true };
+    }
+  }
+
   if (method === "PUT" && (m = p.match(/^\/work-items\/(-?\d+)\/collaborators$/))) {
     const w = need(r.work_items, m[1]);
     const known = new Set(r.users.map((u) => u.id));

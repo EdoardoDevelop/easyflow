@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Bookmark, X } from "lucide-react";
+import { Bookmark, ChevronRight, ListChecks, Plus, X } from "lucide-react";
+import { CompleteCheck } from "../components/CompleteCheck";
+import { QuickAdd } from "../components/QuickAdd";
 import {
   Avatar,
   Button,
@@ -20,13 +22,12 @@ import { ContextLine, DueDate, RepeatMark } from "../components/WorkRefs";
 import { toast } from "../components/toast";
 import { askText } from "../components/confirm";
 import { api, type Priority, type Status, type WorkItem } from "../lib/api";
-import { addDays, fmtHours, todayISO } from "../lib/dates";
+import { fmtHours, todayISO } from "../lib/dates";
 import { useAction, useItems, useLookups, useCategories, useMe } from "../lib/hooks";
 import { ACTIVE_STATUSES, PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, STATUSES, STATUS_LABEL, itemCode, involves } from "../lib/labels";
+import { KANBAN_DONE_DAYS, KANBAN_GROUPS, kanbanColumns, parseKanbanGroup, type KanbanColumn, type KanbanGroup } from "../lib/kanban";
 import { nextAfterClose } from "../lib/recurrence";
 import { dueKey, isOverdue } from "../lib/workload";
-
-const KANBAN: Status[] = ["inbox", "planned", "in_progress", "waiting", "blocked", "done"];
 
 /** Viste salvate dall'utente su questo dispositivo: nome e filtri (query string). */
 const VIEWS_KEY = "ef_views";
@@ -54,6 +55,7 @@ export function AllWork() {
   const [views, setViews] = useState<SavedView[]>(loadViews);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const view = sp.get("vista") === "kanban" ? "kanban" : "tabella";
+  const group = parseKanbanGroup(sp.get("raggruppa"));
   const status = sp.get("stato") ?? "active";
   const cat = sp.get("categoria") ?? "all";
   const owner = sp.get("responsabile") ?? "all";
@@ -66,7 +68,7 @@ export function AllWork() {
 
   const needAll = view === "kanban" || !["active", ...ACTIVE_STATUSES].includes(status);
   const itemsQ = useItems(needAll ? "all" : "active");
-  const update = useAction(({ id, status }: { id: number; status: Status }) => api.patch(`/work-items/${id}`, { status }));
+  const update = useAction(({ id, patch }: { id: number; patch: Partial<WorkItem> }) => api.patch(`/work-items/${id}`, patch));
 
   const set = (k: string, v: string) => {
     const n = new URLSearchParams(sp);
@@ -279,6 +281,14 @@ export function AllWork() {
             ...L.projects.map((p) => ({ value: String(p.id), label: p.name })),
           ]}
         />
+        {view === "kanban" && (
+          <FilterSelect
+            label="Raggruppa per"
+            value={group}
+            onChange={(v) => set("raggruppa", v === "stato" ? "" : v)}
+            options={KANBAN_GROUPS}
+          />
+        )}
         {view === "tabella" && (
           <FilterSelect
             label="Ordina per"
@@ -291,9 +301,29 @@ export function AllWork() {
             ]}
           />
         )}
-        <input className="input-sm w-56 py-1.5" placeholder="Filtra per testo…" aria-label="Filtra per testo" value={q} onChange={(e) => set("q", e.target.value)} />
+        <input
+          className="input-sm w-56 py-1.5"
+          placeholder="Filtra per testo…"
+          aria-label="Filtra per testo"
+          value={q}
+          onChange={(e) => set("q", e.target.value)}
+        />
         {filtersOn && (
-          <Button variant="ghost" size="sm" onClick={() => setSp(view === "kanban" ? { vista: "kanban" } : {}, { replace: true })}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              setSp(
+                view === "kanban"
+                  ? {
+                      vista: "kanban",
+                      ...(group !== "stato" ? { raggruppa: group } : {}),
+                    }
+                  : {},
+                { replace: true },
+              )
+            }
+          >
             Azzera filtri
           </Button>
         )}
@@ -304,14 +334,15 @@ export function AllWork() {
       ) : view === "kanban" ? (
         <Kanban
           items={filtered}
-          onMove={(id, s) => {
-            const it = filtered.find((w) => w.id === id);
+          group={group}
+          onMove={(it, patch) => {
+            const s = patch.status;
             update.mutate(
-              { id, status: s },
+              { id: it.id, patch },
               {
                 onSuccess: () => {
-                  if (it?.recurrence && (s === "done" || s === "cancelled") && it.status !== "done" && it.status !== "cancelled")
-                    toast(`${itemCode(id)} chiuso${nextAfterClose(it)}`);
+                  if (it.recurrence && (s === "done" || s === "cancelled") && it.status !== "done" && it.status !== "cancelled")
+                    toast(`${itemCode(it.id)} chiuso${nextAfterClose(it)}`);
                 },
               },
             );
@@ -470,72 +501,169 @@ export function AllWork() {
   );
 }
 
-function Kanban({ items, onMove }: { items: WorkItem[]; onMove: (id: number, s: Status) => void }) {
+function Kanban({
+  items,
+  group,
+  onMove,
+}: {
+  items: WorkItem[];
+  group: KanbanGroup;
+  onMove: (item: WorkItem, patch: NonNullable<KanbanColumn["patch"]>) => void;
+}) {
   const L = useLookups();
-  const [over, setOver] = useState<Status | null>(null);
-  const recent = addDays(todayISO(), -14);
+  const [over, setOver] = useState<string | null>(null);
+  const [openDone, setOpenDone] = useState<Set<string>>(new Set());
+  const columns = kanbanColumns(items, group, L.users, todayISO());
   return (
     <div className="grid grid-flow-col auto-cols-[minmax(240px,1fr)] gap-3 overflow-x-auto pb-2">
-      {KANBAN.map((s) => {
-        const col = items
-          .filter((i) => i.status === s)
-          .filter((i) => s !== "done" || (i.completed_at ?? "") >= recent)
-          .sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]);
+      {columns.map((c) => {
+        const showDone = openDone.has(c.key);
         return (
           <div
-            key={s}
+            key={c.key}
             onDragOver={(e) => {
+              if (!c.patch) return;
               e.preventDefault();
-              setOver(s);
+              setOver(c.key);
             }}
             onDragLeave={() => setOver(null)}
             onDrop={(e) => {
+              if (!c.patch) return;
               e.preventDefault();
               setOver(null);
               const id = Number(e.dataTransfer.getData("text/plain"));
               const it = items.find((i) => i.id === id);
-              if (it && it.status !== s) onMove(id, s);
+              const patch = c.patch;
+              if (it && (Object.keys(patch) as (keyof typeof patch)[]).some((k) => it[k] !== patch[k])) onMove(it, patch);
             }}
             className={cx(
-              "flex min-h-[60vh] flex-col rounded-lg border bg-subtle/60 p-2",
-              over === s ? "border-primary bg-primary-container/40" : "border-transparent",
+              "group/col flex min-h-[60vh] flex-col rounded-xl border bg-subtle/60 p-2 transition-colors",
+              over === c.key ? "border-primary bg-primary-container/40" : "border-transparent",
             )}
           >
-            <div className="mb-2 flex items-center justify-between px-1">
-              <StatusBadge s={s} />
-              <span className="text-label-sm text-muted">{col.length}</span>
+            <div className="mb-2 flex items-center justify-between gap-2 px-1">
+              {c.status ? (
+                <StatusBadge s={c.status} />
+              ) : c.priority ? (
+                <PriorityBadge p={c.priority} />
+              ) : (
+                <span className="truncate text-label-sm font-semibold text-subtle-fg">{c.title}</span>
+              )}
+              <span className="text-label-sm text-muted">{c.items.length}</span>
             </div>
+            {c.patch && c.status !== "done" && <ColumnAdd column={c} />}
             <div className="flex flex-col gap-2">
-              {col.map((i) => (
-                <Link
-                  key={i.id}
-                  to={`/lavori/${i.id}`}
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData("text/plain", String(i.id))}
-                  className="card block cursor-grab p-3 shadow-xs transition-shadow hover:shadow-md active:cursor-grabbing"
-                >
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <span className="mono">{itemCode(i.id)}</span>
-                    <PriorityBadge p={i.priority} />
-                  </div>
-                  <div className="mb-2 text-body-md leading-snug font-medium">
-                    {i.title}
-                    <RepeatMark item={i} />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <CategoryBadge c={i.category} />
-                    <span className="flex items-center gap-2 text-label-sm">
-                      {i.due_date && <DueDate item={i} short />}
-                      <Avatar user={L.user(i.owner_id)} size={22} />
-                    </span>
-                  </div>
-                </Link>
+              {c.items.map((i) => (
+                <KanbanCard key={i.id} item={i} />
               ))}
-              {s === "done" && <p className="px-1 text-label-sm text-muted">Ultimi 14 giorni</p>}
+              {c.status === "done" && <p className="px-1 text-label-sm text-muted">Ultimi {KANBAN_DONE_DAYS} giorni</p>}
+              {c.done.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={showDone}
+                  onClick={() =>
+                    setOpenDone((cur) => {
+                      const n = new Set(cur);
+                      if (n.has(c.key)) n.delete(c.key);
+                      else n.add(c.key);
+                      return n;
+                    })
+                  }
+                  className="flex items-center gap-1 rounded-md px-1 py-1 text-left text-label-sm font-medium text-muted hover:text-fg"
+                >
+                  <ChevronRight size={14} className={cx("transition-transform", showDone && "rotate-90")} />
+                  Completati <span className="font-normal">({c.done.length})</span>
+                </button>
+              )}
+              {showDone && c.done.map((i) => <KanbanCard key={i.id} item={i} />)}
             </div>
           </div>
         );
       })}
     </div>
+  );
+}
+
+/** «Aggiungi lavoro» in cima a una colonna: il nuovo lavoro nasce con lo stato, la priorità o il responsabile della colonna. */
+function ColumnAdd({ column: c }: { column: KanbanColumn }) {
+  const cats = useCategories();
+  const [open, setOpen] = useState(false);
+  if (!open)
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="mb-2 flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-2 text-body-sm font-medium text-fg hover:bg-subtle"
+      >
+        <Plus size={15} className="text-primary" /> Aggiungi lavoro
+      </button>
+    );
+  return (
+    <QuickAdd
+      compact
+      autoFocus
+      className="card mb-2 rounded-lg px-1 py-0.5"
+      status={c.patch?.status ?? "planned"}
+      category={cats.fallback}
+      fields={c.patch ?? undefined}
+      onCancel={() => setOpen(false)}
+      placeholder="Titolo e Invio (Esc per chiudere)"
+    />
+  );
+}
+
+function KanbanCard({ item: i }: { item: WorkItem }) {
+  const L = useLookups();
+  const [dragging, setDragging] = useState(false);
+  const closed = i.status === "done" || i.status === "cancelled";
+  return (
+    <Link
+      to={`/lavori/${i.id}`}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/plain", String(i.id));
+        setDragging(true);
+      }}
+      onDragEnd={() => setDragging(false)}
+      className={cx(
+        "card flex cursor-grab flex-col gap-2 rounded-xl p-3 shadow-xs transition-[box-shadow,opacity,border-color] hover:border-line-strong hover:shadow-md active:cursor-grabbing",
+        dragging && "opacity-40",
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <CategoryBadge c={i.category} />
+        {i.tags.slice(0, 2).map((t) => (
+          <span key={t} className="max-w-28 truncate rounded bg-subtle px-1.5 py-0.5 text-label-sm text-subtle-fg">
+            #{t}
+          </span>
+        ))}
+        <span className="mono ml-auto">{itemCode(i.id)}</span>
+      </div>
+      <div className="flex items-start gap-2">
+        <span className="mt-px">
+          <CompleteCheck item={i} size={18} />
+        </span>
+        <span className={cx("min-w-0 text-body-md leading-snug font-medium break-words", closed && "text-muted line-through")}>
+          {i.title}
+          <RepeatMark item={i} />
+        </span>
+      </div>
+      <ContextLine item={i} className="truncate text-label-sm" />
+      <div className="flex min-h-6 items-center gap-3 text-label-sm text-muted">
+        {i.priority !== "normal" && <PriorityBadge p={i.priority} />}
+        {i.due_date && !closed && <DueDate item={i} short />}
+        {i.tasks_total > 0 && (
+          <span
+            className={cx("inline-flex items-center gap-1", i.tasks_done === i.tasks_total && "text-success")}
+            title="Attività completate"
+          >
+            <ListChecks size={14} /> {i.tasks_done}/{i.tasks_total}
+          </span>
+        )}
+        <span className="ml-auto">
+          <Avatar user={L.user(i.owner_id)} size={22} />
+        </span>
+      </div>
+    </Link>
   );
 }

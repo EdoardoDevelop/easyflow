@@ -5,6 +5,7 @@ import { CalendarRange, Diamond, Pencil, Plus, Trash2 } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { Avatar, Button, Card, Empty, ErrorBox, Loading, Person, Progress, ProjectStatusBadge, StatusBadge, cx } from "../components/ui";
 import { DueDate, RepeatMark } from "../components/WorkRefs";
+import { ProjectCharts } from "../components/ProjectCharts";
 import { dueKey } from "../lib/workload";
 import { ActivityText } from "./Dashboard";
 import { MilestoneModal } from "./Gantt";
@@ -97,6 +98,8 @@ export function ProjectPage() {
           <Progress value={pct} tone={pct === 100 ? "bg-success" : "bg-primary"} className="mt-2" />
         </div>
       </div>
+
+      <ProjectCharts items={items.data ?? []} projectId={p.id} />
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_340px]">
         <Card
