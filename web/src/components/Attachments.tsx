@@ -27,7 +27,14 @@ export function Attachments({ itemId }: { itemId: number }) {
   const online = useSyncStatus().online;
   const qc = useQueryClient();
   const key = ["attachments", itemId];
-  const q = useQuery({ queryKey: key, queryFn: () => listAttachments(itemId), enabled: itemId > 0, staleTime: 30_000, retry: false });
+  const q = useQuery({
+    queryKey: key,
+    queryFn: () => listAttachments(itemId),
+    enabled: itemId > 0,
+    staleTime: 30_000,
+    retry: false,
+    meta: { network: true },
+  });
   const [busy, setBusy] = useState(0);
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);

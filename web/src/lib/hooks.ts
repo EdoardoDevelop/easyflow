@@ -2,7 +2,7 @@ import { useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { localGet, resolveTempId, useSyncStatus } from "./local/sync";
 import type { DisplayScreen } from "./local/replica";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
   qs,
@@ -66,14 +66,12 @@ export function useCategories() {
 
 export const useCustomers = () => useQuery(local<Customer[]>(["customers"], "/customers"));
 export const useProjects = () => useQuery(local<Project[]>(["projects"], "/projects"));
-export const useProject = (id: number) =>
-  useQuery(local<ProjectDetail>(["project", id], `/projects/${id}`));
+export const useProject = (id: number) => useQuery(local<ProjectDetail>(["project", id], `/projects/${id}`));
 
 export type Scope = "active" | "archive" | "all";
 export const useItems = (scope: Scope = "active", projectId?: number) =>
   useQuery(local<WorkItem[]>(["items", scope, projectId ?? null], `/work-items${qs({ scope, project_id: projectId })}`));
-export const useItem = (id: number) =>
-  useQuery(local<WorkItemDetail>(["item", id], `/work-items/${id}`));
+export const useItem = (id: number) => useQuery(local<WorkItemDetail>(["item", id], `/work-items/${id}`));
 
 export const useTasks = (projectId?: number) =>
   useQuery(local<Task[]>(["tasks", projectId ?? null], `/tasks${qs({ project_id: projectId })}`));
@@ -88,13 +86,24 @@ export const useSettings = () => useQuery(local<Settings>(["settings"], "/settin
 /** Impostazioni proprie di questo schermo in ufficio (null se il dispositivo non è uno schermo). */
 export const useDisplayScreen = () => useQuery(local<DisplayScreen | null>(["display-screen"], "/display-screen"));
 
-/** Mutazione generica: al termine ricarica tutti i dati (il team è piccolo, i dati pochi). */
+/**
+ * Mutazione generica: al termine ricarica le viste. Non si aspetta il ricaricamento: la modifica è già nella copia
+ * locale, e chi chiama (chiudere la finestra, mostrare «Salvato») non deve attendere altro.
+ */
 export function useAction<TArgs, TResult = unknown>(fn: (args: TArgs) => Promise<TResult>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: () => qc.invalidateQueries(),
+    onSuccess: () => void invalidateLocal(qc),
   });
+}
+
+/**
+ * Ricarica le viste servite dalla copia locale. Le query che leggono dalla rete (allegati, chiavi, schermi) sono
+ * escluse: hanno i loro tempi e ricaricarle a ogni modifica rallenterebbe tutto con giri sulla rete.
+ */
+export function invalidateLocal(qc: QueryClient) {
+  return qc.invalidateQueries({ predicate: (q) => !q.meta?.network });
 }
 
 /** Mappe id → oggetto per utenti, progetti e clienti. */

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App";
 import { isDesktop } from "./lib/config";
 import { initSession, onDataChange } from "./lib/local/sync";
+import { invalidateLocal } from "./lib/hooks";
 import "./index.css";
 import { applyTheme } from "./lib/theme";
 
@@ -18,7 +19,7 @@ const queryClient = new QueryClient({
     mutations: { networkMode: "always" },
   },
 });
-onDataChange(() => void queryClient.invalidateQueries());
+onDataChange(() => void invalidateLocal(queryClient));
 void initSession();
 // Collegamento di uno schermo incollato nella stessa scheda già aperta su /schermo: cambia solo la parte dopo «#»
 // e il browser non ricarica la pagina; si ricarica qui, così la nuova chiave viene letta all'avvio.

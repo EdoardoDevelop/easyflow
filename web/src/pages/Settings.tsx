@@ -496,7 +496,7 @@ function CopyBox({ text, multiline }: { text: string; multiline?: boolean }) {
 
 /** Chiavi personali e istruzioni per collegare Claude (MCP) a EasyFlow. */
 function ClaudeCard() {
-  const tokens = useQuery({ queryKey: ["tokens"], queryFn: () => api.get<ApiToken[]>("/tokens"), staleTime: 0, retry: false });
+  const tokens = useQuery({ queryKey: ["tokens"], queryFn: () => api.get<ApiToken[]>("/tokens"), staleTime: 0, retry: false, meta: { network: true } });
   const [name, setName] = useState("");
   const [created, setCreated] = useState<ApiToken | null>(null);
   const add = useAction(() => api.post<ApiToken>("/tokens", { name: name.trim() }));
@@ -736,7 +736,7 @@ function ScreenSettingsModal({ display, onClose, onSaved }: { display: DisplayKe
 
 /** Schermi in ufficio: accessi di sola lettura per la pagina /schermo, senza scadenza. */
 function DisplaysCard() {
-  const displays = useQuery({ queryKey: ["displays"], queryFn: () => api.get<DisplayKey[]>("/displays"), staleTime: 0, retry: false });
+  const displays = useQuery({ queryKey: ["displays"], queryFn: () => api.get<DisplayKey[]>("/displays"), staleTime: 0, retry: false, meta: { network: true } });
   const [name, setName] = useState("");
   const [created, setCreated] = useState<DisplayKey | null>(null);
   const [editing, setEditing] = useState<DisplayKey | null>(null);

@@ -39,7 +39,11 @@ export function ProjectPage() {
   const p = q.data!;
   const prog = groupProgress(items.data ?? []);
   const pct = prog.pct;
-  const list = [...(items.data ?? [])].sort((a, b) => Number(a.status === "done" || a.status === "cancelled") - Number(b.status === "done" || b.status === "cancelled") || dueKey(a).localeCompare(dueKey(b)));
+  const list = [...(items.data ?? [])].sort(
+    (a, b) =>
+      Number(a.status === "done" || a.status === "cancelled") - Number(b.status === "done" || b.status === "cancelled") ||
+      dueKey(a).localeCompare(dueKey(b)),
+  );
 
   return (
     <>
@@ -83,7 +87,9 @@ export function ProjectPage() {
         </div>
         <div className="card px-4 py-3">
           <div className="text-label-sm text-muted">Ore (effettive / stimate)</div>
-          <div className={cx("mt-1.5 font-medium tabular-nums", p.actual_hours > p.estimate_hours && p.estimate_hours > 0 && "text-danger")}>
+          <div
+            className={cx("mt-1.5 font-medium tabular-nums", p.actual_hours > p.estimate_hours && p.estimate_hours > 0 && "text-danger")}
+          >
             {fmtHours(p.actual_hours)} / {fmtHours(p.estimate_hours)}
           </div>
         </div>
@@ -137,7 +143,8 @@ export function ProjectPage() {
                       <div className="flex items-baseline gap-2">
                         <span className="mono">{itemCode(i.id)}</span>
                         <Link to={`/lavori/${i.id}`} className="truncate font-medium hover:text-primary">
-                          {i.title}<RepeatMark item={i} />
+                          {i.title}
+                          <RepeatMark item={i} />
                         </Link>
                       </div>
                     </td>
@@ -175,11 +182,23 @@ export function ProjectPage() {
               <ul className="divide-y divide-line">
                 {p.milestones.map((m) => (
                   <li key={m.id} className="group flex items-center gap-3 px-4 py-2.5">
-                    <input type="checkbox" checked={m.done} onChange={(e) => toggleMs.mutate({ mid: m.id, done: e.target.checked })} className="accent-success" />
+                    <input
+                      type="checkbox"
+                      checked={m.done}
+                      onChange={(e) => toggleMs.mutate({ mid: m.id, done: e.target.checked })}
+                      className="accent-success"
+                    />
                     <Diamond size={13} className={m.done ? "text-success" : m.date < todayISO() ? "text-danger" : "text-warning"} />
                     <span className={cx("flex-1 text-body-md", m.done && "text-muted line-through")}>{m.title}</span>
                     <span className="text-body-sm text-muted">{fmtDate(m.date)}</span>
-                    <button onClick={() => delMs.mutate(m.id)} className="text-muted opacity-0 group-hover:opacity-100 hover:text-danger" aria-label="Elimina">
+                    <button
+                      onClick={async () =>
+                        (await ask({ title: `Eliminare la milestone «${m.title}»?`, confirmLabel: "Elimina", danger: true })) &&
+                        delMs.mutate(m.id)
+                      }
+                      className="text-muted opacity-0 group-hover:opacity-100 hover:text-danger"
+                      aria-label="Elimina"
+                    >
                       <Trash2 size={14} />
                     </button>
                   </li>

@@ -8,7 +8,8 @@ import { Avatar, Button, Card, CategoryBadge, Empty, ErrorBox, Loading, Priority
 import { deadlineText, itemProgress, progressText } from "../lib/progress";
 import { ActivityText } from "./Dashboard";
 import { Markdown, MarkdownHint } from "../components/Markdown";
-import { toast, undoable } from "../components/toast";
+import { toast } from "../components/toast";
+import { ask } from "../components/confirm";
 import { Attachments } from "../components/Attachments";
 import { startTimer, stopTimer, useTimer } from "../lib/timer";
 import { api, type Priority, type Status, type WorkItemDetail } from "../lib/api";
@@ -73,7 +74,6 @@ function Detail({ item }: { item: WorkItemDetail }) {
   const { openWorkItem, openLogTime } = useDialogs();
   const activity = useActivity({ work_item_id: item.id, limit: 30 });
   const patch = useAction((body: Record<string, unknown>) => api.patch(`/work-items/${item.id}`, body));
-  const remove = useAction(() => api.del(`/work-items/${item.id}`));
   const timer = useTimer();
   const timing = timer?.work_item_id === item.id;
   const closed = item.status === "done" || item.status === "cancelled";
@@ -356,11 +356,22 @@ function Detail({ item }: { item: WorkItemDetail }) {
             <Button
               variant="danger"
               size="sm"
-              onClick={() => {
+              onClick={async () => {
+                if (
+                  !(await ask({
+                    title: `Eliminare ${itemCode(item.id)} «${item.title}»?`,
+                    message: "Verranno eliminati anche commenti, attività, ore registrate e allegati. Non si può annullare.",
+                    confirmLabel: "Elimina",
+                    danger: true,
+                  }))
+                )
+                  return;
+                // Prima si lascia la pagina, così non si vede per un attimo «lavoro non trovato».
                 navigate("/lavori");
-                undoable(`${itemCode(item.id)} eliminato, con commenti, attività e ore`, () =>
-                  remove.mutate(undefined, { onError: (e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }) }),
-                );
+                api
+                  .del(`/work-items/${item.id}`)
+                  .then(() => toast(`${itemCode(item.id)} eliminato`))
+                  .catch((e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }));
               }}
             >
               <Trash2 size={14} /> Elimina lavoro
@@ -566,7 +577,9 @@ function Tasks({ item }: { item: WorkItemDetail }) {
               ))}
             </select>
             <button
-              onClick={() => undoable(`Attività «${t.title}» eliminata`, () => del.mutate(t.id))}
+              onClick={async () =>
+                (await ask({ title: `Eliminare l'attività «${t.title}»?`, confirmLabel: "Elimina", danger: true })) && del.mutate(t.id)
+              }
               className="text-muted hover:text-danger sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
               aria-label="Elimina attività"
             >
@@ -706,7 +719,13 @@ function Tags({ item, onSave }: { item: WorkItemDetail; onSave: (tags: string[])
           }
         }}
       >
-        <input className="input-sm w-full" placeholder="Nuovo tag + Invio" aria-label="Nuovo tag" value={t} onChange={(e) => setT(e.target.value)} />
+        <input
+          className="input-sm w-full"
+          placeholder="Nuovo tag + Invio"
+          aria-label="Nuovo tag"
+          value={t}
+          onChange={(e) => setT(e.target.value)}
+        />
       </form>
     </Card>
   );
@@ -731,7 +750,13 @@ function TimeList({ item }: { item: WorkItemDetail }) {
             <span className="font-medium tabular-nums">{fmtHours(t.hours)}</span>
             {(t.user_id === me.id || me.role !== "member") && (
               <button
-                onClick={() => undoable(`${fmtHours(t.hours)} del ${fmtDate(t.date)} eliminate`, () => del.mutate(t.id))}
+                onClick={async () =>
+                  (await ask({
+                    title: `Eliminare ${fmtHours(t.hours)} del ${fmtDate(t.date)}?`,
+                    confirmLabel: "Elimina",
+                    danger: true,
+                  })) && del.mutate(t.id)
+                }
                 className="text-muted hover:text-danger sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
                 aria-label="Elimina"
               >
