@@ -1,6 +1,20 @@
 import { useEffect, useRef, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router";
-import { X, AlertCircle, CalendarClock, Circle, CircleDot, Hourglass, Ban, CheckCircle2, XCircle, Inbox } from "lucide-react";
+import {
+  X,
+  AlertCircle,
+  CalendarClock,
+  ChevronDown,
+  ChevronsUp,
+  CircleDot,
+  Equal,
+  Hourglass,
+  Ban,
+  CheckCircle2,
+  XCircle,
+  Inbox,
+  type LucideIcon,
+} from "lucide-react";
 import type { Category, Priority, ProjectStatus, Status, User } from "../lib/api";
 import {
   categoryColor,
@@ -52,7 +66,10 @@ export function Button({
 
 export function Pill({ className, children, style }: { className?: string; children: ReactNode; style?: CSSProperties }) {
   return (
-    <span style={style} className={cx("inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-label-sm font-medium whitespace-nowrap", className)}>
+    <span
+      style={style}
+      className={cx("inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-label-sm font-medium whitespace-nowrap", className)}
+    >
       {children}
     </span>
   );
@@ -61,14 +78,10 @@ export function Pill({ className, children, style }: { className?: string; child
 export function CategoryBadge({ c }: { c: Category }) {
   const cat = useCategories().get(c);
   const col = categoryColor(cat?.color);
-  return (
-    <Pill style={{ backgroundColor: col.bg, color: col.text }}>
-      {cat?.name ?? c}
-    </Pill>
-  );
+  return <Pill style={{ backgroundColor: col.bg, color: col.text }}>{cat?.name ?? c}</Pill>;
 }
 
-const STATUS_ICON: Record<Status, typeof Circle> = {
+export const STATUS_ICON: Record<Status, LucideIcon> = {
   inbox: Inbox,
   planned: CalendarClock,
   in_progress: CircleDot,
@@ -88,12 +101,110 @@ export function StatusBadge({ s }: { s: Status }) {
   );
 }
 
+export const PRIORITY_ICON: Record<Priority, LucideIcon> = {
+  urgent: AlertCircle,
+  high: ChevronsUp,
+  normal: Equal,
+  low: ChevronDown,
+};
+
 export function PriorityBadge({ p }: { p: Priority }) {
+  const Icon = PRIORITY_ICON[p];
   return (
     <Pill className={PRIORITY_CLASS[p]}>
-      {p === "urgent" && <AlertCircle size={13} strokeWidth={2.4} />}
+      <Icon size={13} strokeWidth={2.4} />
       {PRIORITY_LABEL[p]}
     </Pill>
+  );
+}
+
+// ---------------------------------------------------------------- toni e sezioni
+
+/** Toni pastello per icone di sezione: ogni gruppo di campi ha il suo colore, sempre lo stesso. */
+export const TONE = {
+  blue: "bg-primary-container text-on-primary-container",
+  amber: "bg-warning-bg text-warning-text",
+  green: "bg-success-bg text-success-text",
+  violet: "bg-violet-bg text-violet-text",
+  teal: "bg-teal-bg text-teal-text",
+  slate: "bg-info-bg text-info-text",
+} as const;
+export type Tone = keyof typeof TONE;
+
+export function IconTile({ icon: Icon, tone, size = 28 }: { icon: LucideIcon; tone: Tone; size?: number }) {
+  return (
+    <span className={cx("inline-flex shrink-0 items-center justify-center rounded-md", TONE[tone])} style={{ width: size, height: size }}>
+      <Icon size={Math.round(size * 0.55)} strokeWidth={2} />
+    </span>
+  );
+}
+
+/** Gruppo di campi di un modulo, con titolo e icona colorata. */
+export function FormSection({ icon, tone, title, children }: { icon: LucideIcon; tone: Tone; title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-3 flex items-center gap-2.5 text-body-md font-semibold">
+        <IconTile icon={icon} tone={tone} />
+        {title}
+      </h3>
+      <div className="form-grid">{children}</div>
+    </section>
+  );
+}
+
+export interface Choice<T extends string> {
+  value: T;
+  label: string;
+  icon?: LucideIcon;
+  /** Colore del simbolo quando la scelta non è selezionata. */
+  fg?: string;
+  /** Sfondo e testo quando è selezionata. */
+  active?: string;
+  /** Pallino colorato (es. il colore di una categoria). */
+  dot?: string;
+  /** Come `active`, ma con colori dati (es. quelli di una categoria). */
+  activeStyle?: CSSProperties;
+}
+
+/** Scelta tra poche opzioni, tutte visibili: pulsanti con simbolo e colore al posto di un menu a tendina. */
+export function ChoiceChips<T extends string>({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: T;
+  onChange: (v: T) => void;
+  options: Choice<T>[];
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+      {options.map((o) => {
+        const on = o.value === value;
+        const Icon = o.icon;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onChange(o.value)}
+            style={on ? o.activeStyle : undefined}
+            className={cx(
+              "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-body-sm font-medium transition-colors duration-150",
+              on
+                ? cx(o.active ?? "bg-primary-container text-on-primary-container", "border-current/30 shadow-sm")
+                : "border-line bg-surface text-subtle-fg hover:border-line-strong hover:bg-subtle hover:text-fg",
+            )}
+          >
+            {Icon && <Icon size={14} strokeWidth={2.2} className={on ? undefined : o.fg} />}
+            {o.dot && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: o.dot }} aria-hidden />}
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -114,7 +225,7 @@ const AVATAR_COLORS = [
 
 export function Avatar({ user, name, size = 28 }: { user?: User | null; name?: string | null; size?: number }) {
   const n = user?.name ?? name ?? null;
-  const color = AVATAR_COLORS[(user?.id ?? (n?.length ?? 0)) % AVATAR_COLORS.length];
+  const color = AVATAR_COLORS[(user?.id ?? n?.length ?? 0) % AVATAR_COLORS.length];
   return (
     <span
       title={n ?? "Non assegnato"}
@@ -141,7 +252,10 @@ export function Person({
 }) {
   const more = (others ?? []).filter((u): u is User => !!u);
   const tail = more.length > 0 && (
-    <span className="rounded-full bg-subtle px-1.5 text-label-sm text-subtle-fg" title={`Collaboratori: ${more.map((u) => u.name).join(", ")}`}>
+    <span
+      className="rounded-full bg-subtle px-1.5 text-label-sm text-subtle-fg"
+      title={`Collaboratori: ${more.map((u) => u.name).join(", ")}`}
+    >
       +{more.length}
     </span>
   );
@@ -315,7 +429,17 @@ export function FilterSelect<T extends string>({
   );
 }
 
-export function Progress({ value, className, tone = "bg-primary", color }: { value: number; className?: string; tone?: string; color?: string }) {
+export function Progress({
+  value,
+  className,
+  tone = "bg-primary",
+  color,
+}: {
+  value: number;
+  className?: string;
+  tone?: string;
+  color?: string;
+}) {
   return (
     <div className={cx("h-1.5 w-full overflow-hidden rounded-full bg-subtle", className)}>
       <div
@@ -385,31 +509,41 @@ export function Modal({
   );
 }
 
-export function Field({ label, children, className, hint }: { label: string; children: ReactNode; className?: string; hint?: ReactNode }) {
+export function Field({
+  label,
+  children,
+  className,
+  hint,
+  icon: Icon,
+  group,
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+  hint?: ReactNode;
+  /** Simbolo davanti all'etichetta, per trovare il campo a colpo d'occhio. */
+  icon?: LucideIcon;
+  /** Il contenuto è un gruppo di pulsanti: niente <label>, che al clic premerebbe il primo. */
+  group?: boolean;
+}) {
+  const Tag = group ? "div" : "label";
   return (
-    <label className={cx("block", className)}>
-      <span className="label flex items-baseline justify-between gap-2">
-        {label}
-        {hint && <span className="text-label-sm font-normal text-muted">{hint}</span>}
+    <Tag className={cx("block", className)}>
+      <span className="label">
+        <span className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5">
+            {Icon && <Icon size={13} strokeWidth={2.2} className="shrink-0 text-muted" />}
+            {label}
+          </span>
+          {hint && <span className="text-label-sm font-normal text-muted">{hint}</span>}
+        </span>
       </span>
       {children}
-    </label>
+    </Tag>
   );
 }
 
-export function Kpi({
-  label,
-  value,
-  hint,
-  tone,
-  to,
-}: {
-  label: string;
-  value: ReactNode;
-  hint?: ReactNode;
-  tone?: string;
-  to?: string;
-}) {
+export function Kpi({ label, value, hint, tone, to }: { label: string; value: ReactNode; hint?: ReactNode; tone?: string; to?: string }) {
   const body = (
     <>
       <div className="text-label-sm font-medium text-muted">{label}</div>

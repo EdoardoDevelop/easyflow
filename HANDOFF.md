@@ -1,13 +1,13 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 5 dicembre 2026, versione **0.5.4** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.4 (La mia giornata, Kanban raggruppato, grafici del progetto, nuovi colori). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 7 dicembre 2026, versione **0.5.5** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.5 (salvataggi più rapidi, conferma prima di eliminare, moduli a sezioni con icone). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
 | Cosa | Stato |
 |---|---|
 | Codice | GitHub pubblico `EdoardoDevelop/easyflow`, branch `main` (primo commit = 0.4.1; il vecchio repository `teamflow` ha la stessa storia fino alla 0.4.10) |
-| Produzione | VPS (indirizzo e procedura in `VPS.local.md`, fuori da git), container `easyflow-easyflow-1` + `easyflow-caddy-1`, 0.5.4 attiva (backup prima di ogni rilascio in `~/easyflow/backup`) |
+| Produzione | VPS (indirizzo e procedura in `VPS.local.md`, fuori da git), container `easyflow-easyflow-1` + `easyflow-caddy-1`, 0.5.5 attiva (backup prima di ogni rilascio in `~/easyflow/backup`) |
 | App desktop | Installer `target\release\bundle\nsis\EasyFlow_0.5.2_x64-setup.exe, anche nelle release GitHub; dalla 0.5.2 le app si aggiornano da sole` (lo installa Edoardo) |
 | PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
 
@@ -66,6 +66,14 @@ Aggiornato al 5 dicembre 2026, versione **0.5.4** (l'app si chiamava TeamFlow fi
 - **Piccole cose per cliente** (0.4.8): «Cliente: testo» riconosce il cliente (`lib/customerPrefix.ts`) nel backlog,
   in «Nuovo lavoro» e in *Clienti → Da fare*, la vista con le cose aperte raggruppate per cliente. Solo interfaccia:
   sono lavori normali, nessuna migrazione.
+
+- **Più rapidi e più leggibili** (0.5.5): eliminare un lavoro, un'attività, delle ore o una milestone chiede conferma
+  (`ask()` di `confirm.tsx`) e poi elimina subito: prima `undoable()` aspettava 6 secondi. Le modifiche non aspettano
+  più il ricaricamento delle viste (`useAction` non attende `invalidateLocal`), e le query che leggono dalla rete
+  (`meta: { network: true }`: allegati, chiavi, schermi) non vengono ricaricate a ogni modifica. Modulo del lavoro a
+  sezioni con icona colorata (`FormSection`, toni `TONE` in `ui.tsx`), icona su ogni campo (`Field icon`), stato,
+  priorità e categoria come pulsanti colorati (`ChoiceChips`); nuovi toni `violet` e `teal` in `index.css`,
+  «Pianificato» viola e «In corso» blu, simbolo su ogni priorità (`PRIORITY_ICON`).
 
 - **Idee da Planner** (0.5.4, da una copia locale di Microsoft Planner: ripresa la logica, non il codice né il marchio):
   Kanban con «Raggruppa per» (`lib/kanban.ts`), «Aggiungi lavoro» in ogni colonna e cerchio per chiudere

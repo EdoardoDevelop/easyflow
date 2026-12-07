@@ -4,7 +4,21 @@ import { Link, useNavigate, useParams } from "react-router";
 import { RepeatMark } from "../components/WorkRefs";
 import { CheckCircle2, ExternalLink, Pencil, Play, Plus, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
-import { Avatar, Button, Card, CategoryBadge, Empty, ErrorBox, Loading, PriorityBadge, Progress, StatusBadge, cx } from "../components/ui";
+import {
+  Avatar,
+  Button,
+  Card,
+  CategoryBadge,
+  Empty,
+  ErrorBox,
+  Loading,
+  PRIORITY_ICON,
+  PriorityBadge,
+  Progress,
+  STATUS_ICON,
+  StatusBadge,
+  cx,
+} from "../components/ui";
 import { deadlineText, itemProgress, progressText } from "../lib/progress";
 import { ActivityText } from "./Dashboard";
 import { Markdown, MarkdownHint } from "../components/Markdown";
@@ -15,10 +29,33 @@ import { startTimer, stopTimer, useTimer } from "../lib/timer";
 import { api, type Priority, type Status, type WorkItemDetail } from "../lib/api";
 import { fmtAgo, fmtDate, fmtDateTime, fmtHours, todayISO } from "../lib/dates";
 import { useAction, useActivity, useItem, useItems, useLookups, useMe, useResolvedId } from "../lib/hooks";
-import { PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, STATUSES, STATUS_LABEL, itemCode, involves } from "../lib/labels";
+import {
+  PRIORITIES,
+  PRIORITY_FG,
+  PRIORITY_LABEL,
+  PRIORITY_RANK,
+  STATUSES,
+  STATUS_FG,
+  STATUS_LABEL,
+  itemCode,
+  involves,
+} from "../lib/labels";
 import { isOverdue } from "../lib/workload";
 import { describeItemRecurrence, nextAfterClose, nextOccurrence, recurrenceAnchor } from "../lib/recurrence";
-import { Repeat } from "lucide-react";
+import {
+  Building2,
+  CalendarDays,
+  CalendarPlus,
+  Flag,
+  FolderKanban,
+  History,
+  Link2,
+  Repeat,
+  Server,
+  Timer,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
 
 export function WorkItemPage() {
   const id = Number(useParams().id);
@@ -78,6 +115,8 @@ function Detail({ item }: { item: WorkItemDetail }) {
   const timing = timer?.work_item_id === item.id;
   const closed = item.status === "done" || item.status === "cancelled";
   const project = L.project(item.project_id);
+  const StatusIcon = STATUS_ICON[item.status];
+  const PrioIcon = PRIORITY_ICON[item.priority];
   const customer = L.customer(item.customer_id);
   const [descEdit, setDescEdit] = useState(false);
   const [desc, setDesc] = useState(item.description);
@@ -148,7 +187,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
           <ErrorBox error={patch.error} />
 
           <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-4 border-t border-line pt-4 sm:grid-cols-2 min-[1700px]:grid-cols-4">
-            <Info label="Responsabile">
+            <Info label="Responsabile" icon={UserRound}>
               <select
                 className="input-sm w-full"
                 value={item.owner_id ?? ""}
@@ -162,8 +201,9 @@ function Detail({ item }: { item: WorkItemDetail }) {
                 ))}
               </select>
             </Info>
-            <Info label="Stato e priorità">
-              <div className="flex gap-1.5">
+            <Info label="Stato e priorità" icon={Flag}>
+              <div className="flex items-center gap-1.5">
+                <StatusIcon size={16} strokeWidth={2.2} className={cx("shrink-0", STATUS_FG[item.status])} aria-hidden />
                 <select
                   className="input-sm min-w-0 flex-1"
                   value={item.status}
@@ -175,6 +215,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
                     </option>
                   ))}
                 </select>
+                <PrioIcon size={16} strokeWidth={2.4} className={cx("ml-1 shrink-0", PRIORITY_FG[item.priority])} aria-hidden />
                 <select
                   className="input-sm min-w-0 flex-1"
                   value={item.priority}
@@ -188,7 +229,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
                 </select>
               </div>
             </Info>
-            <Info label="Inizio e scadenza" className="sm:col-span-2">
+            <Info label="Inizio e scadenza" icon={CalendarDays} className="sm:col-span-2">
               <div className="grid grid-cols-[auto_1fr_auto] items-center gap-1">
                 <span className="w-9 text-body-sm text-muted">dal</span>
                 <input
@@ -219,7 +260,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
                 />
               </div>
             </Info>
-            <Info label="Stima / Effettive">
+            <Info label="Stima / Effettive" icon={Timer}>
               <div className="flex items-center gap-2 text-body-md">
                 <input
                   key={item.estimate_hours ?? "x"}
@@ -241,7 +282,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
                 </span>
               </div>
             </Info>
-            <Info label="Host / asset">
+            <Info label="Host / asset" icon={Server}>
               <TextField
                 value={item.host}
                 mono
@@ -250,7 +291,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
                 onSave={(v) => patch.mutate({ host: v })}
               />
             </Info>
-            <Info label="Riferimento esterno">
+            <Info label="Riferimento esterno" icon={Link2}>
               <TextField
                 value={item.external_ref}
                 placeholder="Ticket del cliente o fornitore"
@@ -259,7 +300,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
                 link
               />
             </Info>
-            <Info label="Progetto">
+            <Info label="Progetto" icon={FolderKanban}>
               {project ? (
                 <Link to={`/progetti/${project.id}`} className="font-medium text-primary hover:underline">
                   {project.name}
@@ -268,11 +309,15 @@ function Detail({ item }: { item: WorkItemDetail }) {
                 <span className="text-muted">Lavoro autonomo</span>
               )}
             </Info>
-            <Info label="Cliente">{customer?.name ?? <span className="text-muted">Interno</span>}</Info>
-            <Info label="Creato">
+            <Info label="Cliente" icon={Building2}>
+              {customer?.name ?? <span className="text-muted">Interno</span>}
+            </Info>
+            <Info label="Creato" icon={CalendarPlus}>
               {fmtDate(item.created_at)} da {L.user(item.created_by)?.name ?? "—"}
             </Info>
-            <Info label={closed ? "Chiuso" : "Ultimo aggiornamento"}>{closed ? fmtDate(item.completed_at) : fmtAgo(item.updated_at)}</Info>
+            <Info label={closed ? "Chiuso" : "Ultimo aggiornamento"} icon={History}>
+              {closed ? fmtDate(item.completed_at) : fmtAgo(item.updated_at)}
+            </Info>
           </dl>
         </div>
 
@@ -463,10 +508,23 @@ function RecurrenceInfo({ item, closed }: { item: WorkItemDetail; closed: boolea
   );
 }
 
-function Info({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
+function Info({
+  label,
+  children,
+  className,
+  icon: Icon,
+}: {
+  label: string;
+  children: React.ReactNode;
+  className?: string;
+  icon?: LucideIcon;
+}) {
   return (
     <div className={cx("min-w-0", className)}>
-      <dt className="mb-1 text-label-sm font-medium text-muted">{label}</dt>
+      <dt className="mb-1 flex items-center gap-1.5 text-label-sm font-medium text-muted">
+        {Icon && <Icon size={13} strokeWidth={2.2} className="shrink-0" />}
+        {label}
+      </dt>
       <dd className="text-body-md">{children}</dd>
     </div>
   );

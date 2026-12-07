@@ -39,6 +39,13 @@
   --color-info: #6f8798;
   --color-info-bg: #edf1f3;
   --color-info-text: #3c4f5c;
+  /* Toni pastello in più, per distinguere a colpo d'occhio sezioni e stati. */
+  --color-violet: #8a74b8;
+  --color-violet-bg: #efebf7;
+  --color-violet-text: #54437e;
+  --color-teal: #4f978d;
+  --color-teal-bg: #e3f2ef;
+  --color-teal-text: #2c5f58;
 
   --color-cat-dev-bg: #e6edf3;
   --color-cat-dev-text: #3b5062;
@@ -106,6 +113,12 @@
   --color-info: #9bb2c2;
   --color-info-bg: #1f262b;
   --color-info-text: #c5d4de;
+  --color-violet: #a893d6;
+  --color-violet-bg: #262033;
+  --color-violet-text: #d4c8f0;
+  --color-teal: #6fb5ab;
+  --color-teal-bg: #1a2a28;
+  --color-teal-text: #aedbd4;
 }
 
 html,

@@ -29,12 +29,23 @@ export const ACTIVE_STATUSES: Status[] = ["inbox", "planned", "in_progress", "wa
 
 export const STATUS_CLASS: Record<Status, string> = {
   inbox: "bg-subtle text-subtle-fg",
-  planned: "bg-subtle text-subtle-fg",
-  in_progress: "bg-info-bg text-info-text",
+  planned: "bg-violet-bg text-violet-text",
+  in_progress: "bg-primary-container text-on-primary-container",
   waiting: "bg-warning-bg text-warning-text",
   blocked: "bg-danger-bg text-danger-text",
   done: "bg-success-bg text-success-text",
   cancelled: "bg-subtle text-muted line-through",
+};
+
+/** Colore del solo simbolo di uno stato (su sfondo neutro). */
+export const STATUS_FG: Record<Status, string> = {
+  inbox: "text-muted",
+  planned: "text-violet",
+  in_progress: "text-primary",
+  waiting: "text-warning",
+  blocked: "text-danger",
+  done: "text-success",
+  cancelled: "text-muted",
 };
 
 /** Colore delle barre nei Gantt. */
@@ -62,6 +73,14 @@ export const PRIORITY_CLASS: Record<Priority, string> = {
   high: "bg-warning-bg text-warning-text",
   normal: "bg-subtle text-subtle-fg",
   low: "bg-surface text-muted border border-line",
+};
+
+/** Colore del solo simbolo di una priorità (su sfondo neutro). */
+export const PRIORITY_FG: Record<Priority, string> = {
+  urgent: "text-danger",
+  high: "text-warning",
+  normal: "text-muted",
+  low: "text-muted",
 };
 
 export const ROLE_LABEL: Record<Role, string> = {

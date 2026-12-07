@@ -2,8 +2,40 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, type Category, type Priority, type Status, type WorkItem } from "../lib/api";
 import { useAction, useLookups, useCategories, useMe } from "../lib/hooks";
-import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, itemCode } from "../lib/labels";
-import { Button, ErrorBox, Field, Modal } from "./ui";
+import {
+  PRIORITIES,
+  PRIORITY_CLASS,
+  PRIORITY_FG,
+  PRIORITY_LABEL,
+  STATUSES,
+  STATUS_CLASS,
+  STATUS_FG,
+  STATUS_LABEL,
+  categoryColor,
+  itemCode,
+} from "../lib/labels";
+import { Button, ChoiceChips, ErrorBox, Field, FormSection, Modal, PRIORITY_ICON, STATUS_ICON } from "./ui";
+import {
+  AlignLeft,
+  Building2,
+  CalendarClock,
+  CalendarDays,
+  CalendarPlus,
+  CircleDot,
+  FileText,
+  Flag,
+  FolderKanban,
+  Link2,
+  Repeat,
+  Server,
+  Shapes,
+  Tags,
+  Timer,
+  Type,
+  UserRound,
+  Users,
+  Wrench,
+} from "lucide-react";
 import { toast } from "./toast";
 import { MarkdownHint } from "./Markdown";
 import { parseCustomerPrefix } from "../lib/customerPrefix";
@@ -103,186 +135,224 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
         </>
       }
     >
-      <form id="work-form" onSubmit={submit} className="form-grid">
-        <Field label="Titolo *" className="col-span-2">
-          <input
-            autoFocus
-            className="input"
-            value={f.title}
-            onChange={(e) => set("title", e.target.value)}
-            placeholder="Cosa bisogna fare? (es. «Talenti: cambio telefono interno 200»)"
-          />
-          {prefix?.kind === "customer" && (
-            <span className="mt-1 block text-body-sm text-muted">
-              Cliente <span className="font-medium text-fg">{prefix.customer.name}</span> riconosciuto dal titolo, che diventa «{prefix.title}».
-            </span>
-          )}
-        </Field>
-        <Field label="Categoria">
-          <select className="input" value={f.category} onChange={(e) => set("category", e.target.value as Category)}>
-            {cats.all
-              .filter((c) => !c.archived || c.key === f.category)
-              .map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.archived ? `${c.name} (archiviata)` : c.name}
-                </option>
-              ))}
-          </select>
-        </Field>
-        <Field label="Priorità">
-          <select className="input" value={f.priority} onChange={(e) => set("priority", e.target.value as Priority)}>
-            {PRIORITIES.map((p) => (
-              <option key={p} value={p}>
-                {PRIORITY_LABEL[p]}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Stato">
-          <select className="input" value={f.status} onChange={(e) => set("status", e.target.value as Status)}>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field
-          label="Responsabile"
-          hint={
-            me && f.owner_id !== me.id ? (
-              <button type="button" className="text-primary hover:underline" onClick={() => set("owner_id", me.id)}>
-                Assegna a me
-              </button>
-            ) : undefined
-          }
-        >
-          <select className="input" value={f.owner_id ?? ""} onChange={(e) => set("owner_id", num(e.target.value))}>
-            <option value="">Non assegnato</option>
-            {L.activeUsers.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Progetto (facoltativo)">
-          <select
-            className="input"
-            value={f.project_id ?? ""}
-            onChange={(e) => {
-              const p = L.project(num(e.target.value));
-              setF((s) => ({ ...s, project_id: p?.id ?? null, customer_id: p?.customer_id ?? s.customer_id }));
-            }}
-          >
-            <option value="">Nessun progetto</option>
-            {L.projects
-              .filter((p) => p.status !== "done" || p.id === f.project_id)
-              .map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-          </select>
-        </Field>
-        <Field label="Cliente (facoltativo)">
-          {newCustomer !== "" || L.activeCustomers.length === 0 ? (
+      <form id="work-form" onSubmit={submit} className="space-y-7">
+        <FormSection icon={FileText} tone="blue" title="Cosa">
+          <Field label="Titolo *" icon={Type} className="col-span-2">
             <input
+              autoFocus
               className="input"
-              value={newCustomer}
-              onChange={(e) => setNewCustomer(e.target.value)}
-              placeholder="Nome del nuovo cliente"
+              value={f.title}
+              onChange={(e) => set("title", e.target.value)}
+              placeholder="Cosa bisogna fare? (es. «Talenti: cambio telefono interno 200»)"
             />
-          ) : (
+            {prefix?.kind === "customer" && (
+              <span className="mt-1 block text-body-sm text-muted">
+                Cliente <span className="font-medium text-fg">{prefix.customer.name}</span> riconosciuto dal titolo, che diventa «
+                {prefix.title}».
+              </span>
+            )}
+          </Field>
+          <Field label="Categoria" icon={Shapes} className="col-span-2" group>
+            <ChoiceChips
+              label="Categoria"
+              value={f.category}
+              onChange={(v) => set("category", v)}
+              options={cats.all
+                .filter((c) => !c.archived || c.key === f.category)
+                .map((c) => {
+                  const col = categoryColor(c.color);
+                  return {
+                    value: c.key,
+                    label: c.archived ? `${c.name} (archiviata)` : c.name,
+                    dot: col.bar,
+                    activeStyle: { backgroundColor: col.bg, color: col.text },
+                  };
+                })}
+            />
+          </Field>
+          <Field label="Descrizione" icon={AlignLeft} className="col-span-2" hint={<MarkdownHint />}>
+            <textarea
+              className="input min-h-24 font-[inherit]"
+              value={f.description}
+              onChange={(e) => set("description", e.target.value)}
+              placeholder="Dettagli, passi da seguire, note per i colleghi"
+            />
+          </Field>
+        </FormSection>
+
+        <FormSection icon={Flag} tone="amber" title="Stato e priorità">
+          <Field label="Stato" icon={CircleDot} className="col-span-2" group>
+            <ChoiceChips
+              label="Stato"
+              value={f.status}
+              onChange={(v) => set("status", v)}
+              options={STATUSES.map((s) => ({
+                value: s,
+                label: STATUS_LABEL[s],
+                icon: STATUS_ICON[s],
+                fg: STATUS_FG[s],
+                active: STATUS_CLASS[s],
+              }))}
+            />
+          </Field>
+          <Field label="Priorità" icon={Flag} className="col-span-2" group>
+            <ChoiceChips
+              label="Priorità"
+              value={f.priority}
+              onChange={(v) => set("priority", v)}
+              options={PRIORITIES.map((p) => ({
+                value: p,
+                label: PRIORITY_LABEL[p],
+                icon: PRIORITY_ICON[p],
+                fg: PRIORITY_FG[p],
+                active: PRIORITY_CLASS[p],
+              }))}
+            />
+          </Field>
+        </FormSection>
+
+        <FormSection icon={Users} tone="violet" title="Chi">
+          <Field
+            label="Responsabile"
+            icon={UserRound}
+            hint={
+              me && f.owner_id !== me.id ? (
+                <button type="button" className="text-primary hover:underline" onClick={() => set("owner_id", me.id)}>
+                  Assegna a me
+                </button>
+              ) : undefined
+            }
+          >
+            <select className="input" value={f.owner_id ?? ""} onChange={(e) => set("owner_id", num(e.target.value))}>
+              <option value="">Non assegnato</option>
+              {L.activeUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Cliente (facoltativo)" icon={Building2}>
+            {newCustomer !== "" || L.activeCustomers.length === 0 ? (
+              <input
+                className="input"
+                value={newCustomer}
+                onChange={(e) => setNewCustomer(e.target.value)}
+                placeholder="Nome del nuovo cliente"
+              />
+            ) : (
+              <select
+                className="input"
+                value={f.customer_id ?? ""}
+                onChange={(e) => (e.target.value === "__new" ? setNewCustomer(" ") : set("customer_id", num(e.target.value)))}
+              >
+                <option value="">Interno / nessun cliente</option>
+                {L.customers
+                  .filter((c) => !c.archived || c.id === f.customer_id)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                <option value="__new">+ Nuovo cliente…</option>
+              </select>
+            )}
+          </Field>
+          <Field label="Progetto (facoltativo)" icon={FolderKanban}>
             <select
               className="input"
-              value={f.customer_id ?? ""}
-              onChange={(e) => (e.target.value === "__new" ? setNewCustomer(" ") : set("customer_id", num(e.target.value)))}
+              value={f.project_id ?? ""}
+              onChange={(e) => {
+                const p = L.project(num(e.target.value));
+                setF((s) => ({ ...s, project_id: p?.id ?? null, customer_id: p?.customer_id ?? s.customer_id }));
+              }}
             >
-              <option value="">Interno / nessun cliente</option>
-              {L.customers
-                .filter((c) => !c.archived || c.id === f.customer_id)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
+              <option value="">Nessun progetto</option>
+              {L.projects
+                .filter((p) => p.status !== "done" || p.id === f.project_id)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
                   </option>
                 ))}
-              <option value="__new">+ Nuovo cliente…</option>
             </select>
-          )}
-        </Field>
-        <Field label="Inizio">
-          <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-2">
-            <input type="date" className="input min-w-0" value={f.start_date} onChange={(e) => set("start_date", e.target.value)} />
+          </Field>
+        </FormSection>
+
+        <FormSection icon={CalendarDays} tone="green" title="Quando">
+          <Field label="Inizio" icon={CalendarPlus}>
+            <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-2">
+              <input type="date" className="input min-w-0" value={f.start_date} onChange={(e) => set("start_date", e.target.value)} />
+              <input
+                type="time"
+                className="input"
+                aria-label="Ora di inizio"
+                value={f.start_time}
+                disabled={!f.start_date}
+                onChange={(e) => set("start_time", e.target.value)}
+              />
+            </div>
+          </Field>
+          <Field label="Scadenza" icon={CalendarClock}>
+            <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-2">
+              <input
+                type="date"
+                className="input min-w-0"
+                value={f.due_date}
+                min={f.start_date || undefined}
+                onChange={(e) => set("due_date", e.target.value)}
+              />
+              <input
+                type="time"
+                className="input"
+                aria-label="Ora di scadenza"
+                value={f.due_time}
+                disabled={!f.due_date}
+                onChange={(e) => set("due_time", e.target.value)}
+              />
+            </div>
+          </Field>
+          <Field label="Ripeti" icon={Repeat} className="col-span-2" group>
+            <RecurrenceField value={rec} onChange={setRec} anchor={anchor} rule={recurrence} />
+          </Field>
+        </FormSection>
+
+        <FormSection icon={Wrench} tone="teal" title="Dettagli tecnici">
+          <Field label="Host / asset (facoltativo)" icon={Server}>
             <input
-              type="time"
+              className="input font-mono"
+              value={f.host}
+              maxLength={200}
+              onChange={(e) => set("host", e.target.value)}
+              placeholder="srv-fs01, 10.0.1.12, fw-milano"
+            />
+          </Field>
+          <Field label="Riferimento esterno (facoltativo)" icon={Link2}>
+            <input
               className="input"
-              aria-label="Ora di inizio"
-              value={f.start_time}
-              disabled={!f.start_date}
-              onChange={(e) => set("start_time", e.target.value)}
+              value={f.external_ref}
+              maxLength={200}
+              onChange={(e) => set("external_ref", e.target.value)}
+              placeholder="Ticket del cliente o del fornitore, o un indirizzo"
             />
-          </div>
-        </Field>
-        <Field label="Scadenza">
-          <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-2">
+          </Field>
+          <Field label="Stima (ore)" icon={Timer}>
             <input
-              type="date"
-              className="input min-w-0"
-              value={f.due_date}
-              min={f.start_date || undefined}
-              onChange={(e) => set("due_date", e.target.value)}
-            />
-            <input
-              type="time"
+              type="number"
+              min={0}
+              step={0.5}
               className="input"
-              aria-label="Ora di scadenza"
-              value={f.due_time}
-              disabled={!f.due_date}
-              onChange={(e) => set("due_time", e.target.value)}
+              value={f.estimate_hours ?? ""}
+              onChange={(e) => set("estimate_hours", num(e.target.value))}
+              placeholder="Non stimato"
             />
-          </div>
-        </Field>
-        <div className="col-span-2">
-          <span className="label">Ripeti</span>
-          <RecurrenceField value={rec} onChange={setRec} anchor={anchor} rule={recurrence} />
-        </div>
-        <Field label="Host / asset (facoltativo)">
-          <input
-            className="input font-mono"
-            value={f.host}
-            maxLength={200}
-            onChange={(e) => set("host", e.target.value)}
-            placeholder="srv-fs01, 10.0.1.12, fw-milano"
-          />
-        </Field>
-        <Field label="Riferimento esterno (facoltativo)">
-          <input
-            className="input"
-            value={f.external_ref}
-            maxLength={200}
-            onChange={(e) => set("external_ref", e.target.value)}
-            placeholder="Ticket del cliente o del fornitore, o un indirizzo"
-          />
-        </Field>
-        <Field label="Stima (ore)">
-          <input
-            type="number"
-            min={0}
-            step={0.5}
-            className="input"
-            value={f.estimate_hours ?? ""}
-            onChange={(e) => set("estimate_hours", num(e.target.value))}
-            placeholder="Non stimato"
-          />
-        </Field>
-        <Field label="Tag (separati da virgola)">
-          <input className="input" value={f.tags} onChange={(e) => set("tags", e.target.value)} placeholder="vpn, cliente" />
-        </Field>
-        <Field label="Descrizione" className="col-span-2" hint={<MarkdownHint />}>
-          <textarea className="input min-h-28 font-[inherit]" value={f.description} onChange={(e) => set("description", e.target.value)} />
-        </Field>
-        <div className="col-span-2">
+          </Field>
+          <Field label="Tag (separati da virgola)" icon={Tags}>
+            <input className="input" value={f.tags} onChange={(e) => set("tags", e.target.value)} placeholder="vpn, cliente" />
+          </Field>
+        </FormSection>
+
+        <div>
           <ErrorBox error={save.error} />
           {!editing && (
             <p className="text-body-sm text-muted">
