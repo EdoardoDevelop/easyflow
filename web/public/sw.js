@@ -108,3 +108,21 @@ self.addEventListener("fetch", (event) => {
     })(),
   );
 });
+
+// Clic su una notifica degli avvisi: si torna a EasyFlow (finestra già aperta, se c'è) sulla pagina indicata.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/";
+  event.waitUntil(
+    (async () => {
+      const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const win = wins.find((w) => new URL(w.url).origin === self.location.origin);
+      if (win) {
+        await win.focus();
+        if ("navigate" in win) await win.navigate(url).catch(() => undefined);
+        return;
+      }
+      await self.clients.openWindow(url);
+    })(),
+  );
+});

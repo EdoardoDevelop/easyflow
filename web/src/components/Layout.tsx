@@ -5,6 +5,7 @@ import { getStatus, logout, onRejected } from "../lib/local/sync";
 import { Logo } from "./Logo";
 import { SyncIndicator } from "./SyncIndicator";
 import { TimerPill } from "./TimerPill";
+import { NoticeBell } from "./Notices";
 import { UpdateBanner } from "./UpdateBanner";
 import {
   Archive,
@@ -305,6 +306,7 @@ export function Layout() {
             <TimerPill />
             <SyncIndicator />
             <SearchButton onClick={openSearch} />
+            <NoticeBell />
             <Button variant="primary" onClick={() => openWorkItem()} aria-label="Aggiungi lavoro" title="Aggiungi lavoro (N)">
               <Plus size={16} /> <span className="hidden sm:inline">Aggiungi lavoro</span>
             </Button>
