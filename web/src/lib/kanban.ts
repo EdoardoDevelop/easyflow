@@ -108,3 +108,55 @@ export function kanbanColumns(items: WorkItem[], group: KanbanGroup, users: User
     );
   return [column("none", "Non assegnati", (i) => !i.owner_id, { owner_id: null }), ...people];
 }
+
+// ------------------------------------------------------------------ gruppi della tabella
+
+/** Raggruppamento della tabella: come il Kanban, più «nessuno» (elenco unico). */
+export type ListGroup = KanbanGroup | "nessuno";
+
+export const LIST_GROUPS: { value: ListGroup; label: string }[] = [...KANBAN_GROUPS, { value: "nessuno", label: "Nessuno" }];
+
+export const parseListGroup = (v: string | null): ListGroup => (v === "nessuno" ? "nessuno" : parseKanbanGroup(v));
+
+export interface ListSection {
+  key: string;
+  title: string;
+  status?: Status;
+  priority?: Priority;
+  due?: ReturnType<typeof dueBucket> | "closed";
+  /** Responsabile del gruppo (raggruppamento per responsabile; `null` = non assegnati). */
+  owner?: number | null;
+  items: WorkItem[];
+}
+
+/** Prima ciò che si sta facendo o è fermo, poi ciò che aspetta di partire, in fondo i chiusi. */
+const LIST_STATUS_ORDER: Status[] = ["in_progress", "blocked", "waiting", "planned", "inbox", "done", "cancelled"];
+
+/**
+ * Divide i lavori (già filtrati e ordinati) in gruppi con un titolo, per la tabella di «Tutti i lavori». L'ordine
+ * dentro ogni gruppo resta quello ricevuto; i gruppi vuoti non compaiono.
+ */
+export function listSections(items: WorkItem[], group: ListGroup, users: User[], today: string): ListSection[] {
+  if (group === "nessuno") return [{ key: "all", title: "", items }];
+  let out: ListSection[];
+  if (group === "stato") {
+    out = LIST_STATUS_ORDER.map((s) => ({ key: s, title: STATUS_LABEL[s], status: s, items: items.filter((i) => i.status === s) }));
+  } else if (group === "responsabile") {
+    const owners = new Set(items.map((i) => i.owner_id ?? null));
+    out = [
+      { key: "none", title: "Non assegnati", owner: null, items: items.filter((i) => !i.owner_id) },
+      ...users
+        .filter((u) => owners.has(u.id))
+        .sort((a, b) => a.name.localeCompare(b.name, "it"))
+        .map((u) => ({ key: `u${u.id}`, title: u.name, owner: u.id, items: items.filter((i) => i.owner_id === u.id) })),
+    ];
+  } else {
+    const open = items.filter((i) => !isClosed(i));
+    out =
+      group === "priorita"
+        ? PRIORITIES.map((p) => ({ key: p, title: PRIORITY_LABEL[p], priority: p, items: open.filter((i) => i.priority === p) }))
+        : DUE_COLUMNS.map((c) => ({ key: c.key, title: c.title, due: c.key, items: open.filter((i) => dueBucket(i, today) === c.key) }));
+    out.push({ key: "closed", title: "Chiusi", due: "closed", items: items.filter(isClosed) });
+  }
+  return out.filter((s) => s.items.length > 0);
+}

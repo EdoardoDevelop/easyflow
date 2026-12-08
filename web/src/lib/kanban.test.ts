@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkItem } from "./api";
-import { dueBucket, kanbanColumns, parseKanbanGroup } from "./kanban";
+import { dueBucket, kanbanColumns, listSections, parseKanbanGroup, parseListGroup } from "./kanban";
 
 const TODAY = "2026-12-05";
 let next = 1;
@@ -76,5 +76,31 @@ describe("Kanban raggruppato", () => {
     const cols = kanbanColumns([item({ owner_id: 3 })], "responsabile", users, TODAY);
     expect(cols.map((c) => c.title)).toEqual(["Non assegnati", "Anna", "Ex collega", "Sara"]);
     expect(cols[0].patch).toEqual({ owner_id: null });
+  });
+});
+
+describe("Gruppi della tabella", () => {
+  it("per stato: prima in corso e fermi, poi da iniziare, gruppi vuoti nascosti", () => {
+    const a = item({ status: "planned" });
+    const b = item({ status: "in_progress" });
+    const c = item({ status: "blocked" });
+    const s = listSections([a, b, c], "stato", users, TODAY);
+    expect(s.map((x) => x.key)).toEqual(["in_progress", "blocked", "planned"]);
+  });
+
+  it("per scadenza: i chiusi a parte, in fondo", () => {
+    const late = item({ due_date: "2026-12-01" });
+    const done = item({ status: "done", due_date: "2026-12-01", completed_at: "2026-12-02T10:00:00Z" });
+    const s = listSections([late, done], "scadenza", users, TODAY);
+    expect(s.map((x) => [x.key, x.items.map((i) => i.id)])).toEqual([
+      ["late", [late.id]],
+      ["closed", [done.id]],
+    ]);
+  });
+
+  it("nessuno: un solo gruppo senza titolo; valori sconosciuti = per stato", () => {
+    expect(listSections([item({})], "nessuno", users, TODAY)).toHaveLength(1);
+    expect(parseListGroup("nessuno")).toBe("nessuno");
+    expect(parseListGroup("boh")).toBe("stato");
   });
 });

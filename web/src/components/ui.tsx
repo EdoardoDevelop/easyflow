@@ -413,19 +413,31 @@ export function FilterSelect<T extends string>({
   value,
   onChange,
   options,
+  icon: Icon,
+  active,
 }: {
   label: string;
   value: T;
   onChange: (v: T) => void;
   options: { value: T; label: string }[];
+  /** Simbolo davanti all'etichetta. */
+  icon?: LucideIcon;
+  /** Il filtro restringe l'elenco: si colora, per vedere subito quali filtri sono attivi. */
+  active?: boolean;
 }) {
   return (
-    <label className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface py-1 pr-1 pl-2.5 text-body-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30">
-      <span className="text-muted">{label}:</span>
+    <label
+      className={cx(
+        "inline-flex items-center gap-1.5 rounded-md border py-1 pr-1 pl-2.5 text-body-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30",
+        active ? "border-primary/40 bg-primary-container text-on-primary-container" : "border-line bg-surface",
+      )}
+    >
+      {Icon && <Icon size={14} className={active ? undefined : "text-muted"} aria-hidden />}
+      <span className={active ? undefined : "text-muted"}>{label}:</span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
-        className="cursor-pointer bg-transparent pr-1 font-medium text-fg outline-none"
+        className={cx("cursor-pointer bg-transparent pr-1 font-medium outline-none", active ? "text-inherit" : "text-fg")}
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>

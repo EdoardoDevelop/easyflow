@@ -1,6 +1,30 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Bookmark, ChevronRight, ListChecks, Plus, X } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowDownUp,
+  Bookmark,
+  CalendarCheck,
+  CalendarClock,
+  CalendarDays,
+  CalendarX,
+  CheckCircle2,
+  ChevronRight,
+  CircleDot,
+  Columns3,
+  FolderKanban,
+  Hourglass,
+  ListChecks,
+  Plus,
+  Rows3,
+  Search,
+  Shapes,
+  UserRound,
+  UserX,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { CompleteCheck } from "../components/CompleteCheck";
 import { QuickAdd } from "../components/QuickAdd";
 import {
@@ -13,6 +37,7 @@ import {
   Loading,
   PageHeader,
   Person,
+  Pill,
   PriorityBadge,
   StatusBadge,
   Tabs,
@@ -25,9 +50,63 @@ import { api, type Priority, type Status, type WorkItem } from "../lib/api";
 import { fmtHours, todayISO } from "../lib/dates";
 import { useAction, useItems, useLookups, useCategories, useMe } from "../lib/hooks";
 import { ACTIVE_STATUSES, PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, STATUSES, STATUS_LABEL, itemCode, involves } from "../lib/labels";
-import { KANBAN_DONE_DAYS, KANBAN_GROUPS, kanbanColumns, parseKanbanGroup, type KanbanColumn, type KanbanGroup } from "../lib/kanban";
+import {
+  KANBAN_DONE_DAYS,
+  KANBAN_GROUPS,
+  LIST_GROUPS,
+  kanbanColumns,
+  listSections,
+  parseKanbanGroup,
+  parseListGroup,
+  type KanbanColumn,
+  type KanbanGroup,
+  type ListSection,
+} from "../lib/kanban";
 import { nextAfterClose } from "../lib/recurrence";
 import { dueKey, isOverdue } from "../lib/workload";
+
+/** Pulsante di vista rapida: simbolo, colore e (per le viste predefinite) quanti lavori attivi trova. */
+type QuickView = { label: string; qs: string; icon: LucideIcon; tone: keyof typeof QUICK_TONE; n?: number; saved?: boolean };
+const QUICK_TONE = {
+  violet: { fg: "text-violet", on: "bg-violet-bg text-violet-text" },
+  red: { fg: "text-danger", on: "bg-danger-bg text-danger-text" },
+  amber: { fg: "text-warning", on: "bg-warning-bg text-warning-text" },
+  slate: { fg: "text-muted", on: "bg-info-bg text-info-text" },
+  blue: { fg: "text-primary", on: "bg-primary-container text-on-primary-container" },
+};
+
+const DUE_SECTION: Record<NonNullable<ListSection["due"]>, { icon: LucideIcon; cls: string }> = {
+  late: { icon: AlertTriangle, cls: "bg-danger-bg text-danger-text" },
+  today: { icon: CalendarCheck, cls: "bg-warning-bg text-warning-text" },
+  week: { icon: CalendarDays, cls: "bg-primary-container text-on-primary-container" },
+  later: { icon: CalendarClock, cls: "bg-info-bg text-info-text" },
+  none: { icon: CalendarX, cls: "bg-subtle text-muted" },
+  closed: { icon: CheckCircle2, cls: "bg-success-bg text-success-text" },
+};
+
+/** Titolo colorato di un gruppo della tabella (stato, priorità, scadenza o persona). */
+function SectionLabel({ section: s }: { section: ListSection }) {
+  const L = useLookups();
+  if (s.status) return <StatusBadge s={s.status} />;
+  if (s.priority) return <PriorityBadge p={s.priority} />;
+  if (s.due) {
+    const d = DUE_SECTION[s.due];
+    return (
+      <Pill className={d.cls}>
+        <d.icon size={13} strokeWidth={2.2} />
+        {s.title}
+      </Pill>
+    );
+  }
+  if (s.owner !== undefined)
+    return (
+      <span className="inline-flex items-center gap-2 text-body-sm font-semibold">
+        {s.owner ? <Avatar user={L.user(s.owner)} size={22} /> : <UserX size={16} className="text-muted" />}
+        {s.title}
+      </span>
+    );
+  return <span className="text-body-sm font-semibold">{s.title}</span>;
+}
 
 /** Viste salvate dall'utente su questo dispositivo: nome e filtri (query string). */
 const VIEWS_KEY = "ef_views";
@@ -56,6 +135,8 @@ export function AllWork() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const view = sp.get("vista") === "kanban" ? "kanban" : "tabella";
   const group = parseKanbanGroup(sp.get("raggruppa"));
+  const listGroup = parseListGroup(sp.get("raggruppa"));
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const status = sp.get("stato") ?? "active";
   const cat = sp.get("categoria") ?? "all";
   const owner = sp.get("responsabile") ?? "all";
@@ -151,15 +232,57 @@ export function AllWork() {
       onError: (e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }),
     });
 
-  // Viste rapide: filtri usati spesso, a un clic.
-  const current = sp.toString();
-  const quick: { label: string; qs: string }[] = [
-    { label: "I miei", qs: `responsabile=${me.id}` },
-    { label: "Urgenti", qs: "priorita=urgent" },
-    { label: "Scaduti", qs: "scaduti=1" },
-    { label: "Bloccati o in attesa", qs: "fermi=1" },
-    { label: "Senza responsabile", qs: "responsabile=none" },
+  // Viste rapide: filtri usati spesso, a un clic, ognuno con simbolo, colore e quanti lavori attivi trova.
+  // Filtri attuali senza vista e raggruppamento: questi due restano quando si sceglie una vista rapida o si azzera.
+  const onlyFilters = (qs: string) => {
+    const n = new URLSearchParams(qs);
+    n.delete("vista");
+    n.delete("raggruppa");
+    return n.toString();
+  };
+  const current = onlyFilters(sp.toString());
+  const withLayout = (qs: string) => {
+    const n = new URLSearchParams(qs);
+    for (const k of ["vista", "raggruppa"]) {
+      const v = sp.get(k);
+      if (v) n.set(k, v);
+    }
+    return n;
+  };
+  const activeItems = (itemsQ.data ?? []).filter((i) => ACTIVE_STATUSES.includes(i.status));
+  const quick: QuickView[] = [
+    {
+      label: "I miei",
+      qs: `responsabile=${me.id}`,
+      icon: UserRound,
+      tone: "violet",
+      n: activeItems.filter((i) => involves(i, me.id)).length,
+    },
+    {
+      label: "Urgenti",
+      qs: "priorita=urgent",
+      icon: AlertCircle,
+      tone: "red",
+      n: activeItems.filter((i) => i.priority === "urgent").length,
+    },
+    { label: "Scaduti", qs: "scaduti=1", icon: AlertTriangle, tone: "red", n: activeItems.filter((i) => isOverdue(i, today)).length },
+    {
+      label: "Bloccati o in attesa",
+      qs: "fermi=1",
+      icon: Hourglass,
+      tone: "amber",
+      n: activeItems.filter((i) => i.status === "blocked" || i.status === "waiting").length,
+    },
+    { label: "Senza responsabile", qs: "responsabile=none", icon: UserX, tone: "slate", n: activeItems.filter((i) => !i.owner_id).length },
   ];
+  const sections = view === "tabella" ? listSections(filtered, listGroup, L.users, today) : [];
+  const toggleSection = (k: string) =>
+    setCollapsed((cur) => {
+      const n = new Set(cur);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
   const saveView = async () => {
     const name = await askText({
       title: "Salva questa vista",
@@ -197,33 +320,37 @@ export function AllWork() {
       />
 
       <div className="mb-3 flex flex-wrap items-center gap-1.5" aria-label="Viste rapide">
-        {[...quick, ...views.map((v) => ({ label: v.name, qs: v.qs, saved: true }))].map((v) => {
-          const active = current === v.qs || current === `${v.qs}&vista=kanban`;
+        {[...quick, ...views.map((v): QuickView => ({ label: v.name, qs: v.qs, saved: true, icon: Bookmark, tone: "blue" }))].map((v) => {
+          const active = current === onlyFilters(v.qs);
+          const Icon = v.icon;
           return (
             <span
               key={v.label}
               className={cx(
-                "inline-flex items-center rounded-full border text-body-sm font-medium",
+                "inline-flex items-center rounded-full border text-body-sm font-medium transition-colors",
                 active
-                  ? "border-primary bg-primary-container text-on-primary-container"
+                  ? cx(QUICK_TONE[v.tone].on, "border-current/30 shadow-sm")
                   : "border-line bg-surface text-subtle-fg hover:border-line-strong",
               )}
             >
               <button
-                className="px-3 py-1"
-                onClick={() =>
-                  setSp(
-                    new URLSearchParams(
-                      active ? (view === "kanban" ? "vista=kanban" : "") : v.qs + (view === "kanban" ? "&vista=kanban" : ""),
-                    ),
-                    { replace: true },
-                  )
-                }
+                className="inline-flex items-center gap-1.5 py-1 pr-3 pl-2.5"
+                onClick={() => setSp(withLayout(active ? "" : onlyFilters(v.qs)), { replace: true })}
               >
-                {"saved" in v && <Bookmark size={12} className="mr-1 inline" />}
+                <Icon size={14} strokeWidth={2.2} className={active ? undefined : QUICK_TONE[v.tone].fg} aria-hidden />
                 {v.label}
+                {v.n !== undefined && (
+                  <span
+                    className={cx(
+                      "min-w-5 rounded-full px-1.5 text-center text-label-sm tabular-nums",
+                      active ? "bg-surface/60" : v.n > 0 && v.tone === "red" ? "bg-danger-bg text-danger-text" : "bg-subtle text-muted",
+                    )}
+                  >
+                    {v.n}
+                  </span>
+                )}
               </button>
-              {"saved" in v && (
+              {v.saved && (
                 <button
                   onClick={() => removeView(v.label)}
                   className="-ml-1 rounded-full p-1 pr-2 text-muted hover:text-danger"
@@ -235,7 +362,7 @@ export function AllWork() {
             </span>
           );
         })}
-        {filtersOn && !quick.some((v) => v.qs === current) && !views.some((v) => v.qs === current) && (
+        {filtersOn && !quick.some((v) => v.qs === current) && !views.some((v) => onlyFilters(v.qs) === current) && (
           <Button variant="ghost" size="sm" onClick={() => void saveView()}>
             <Bookmark size={14} /> Salva questa vista
           </Button>
@@ -243,9 +370,22 @@ export function AllWork() {
       </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
+        <label className="relative inline-flex">
+          <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" aria-hidden />
+          <input
+            className={cx("input-sm w-60 py-1.5", q && "border-primary/40 bg-primary-container text-on-primary-container")}
+            style={{ paddingLeft: 30 }}
+            placeholder="Cerca titolo, cliente, host, tag…"
+            aria-label="Filtra per testo"
+            value={q}
+            onChange={(e) => set("q", e.target.value)}
+          />
+        </label>
         {view === "tabella" && (
           <FilterSelect
             label="Stato"
+            icon={CircleDot}
+            active={status !== "active"}
             value={status}
             onChange={(v) => set("stato", v)}
             options={[
@@ -257,12 +397,16 @@ export function AllWork() {
         )}
         <FilterSelect
           label="Categoria"
+          icon={Shapes}
+          active={cat !== "all"}
           value={cat}
           onChange={(v) => set("categoria", v)}
           options={[{ value: "all", label: "Tutte" }, ...cats.filterOptions]}
         />
         <FilterSelect
           label="Persona"
+          icon={UserRound}
+          active={owner !== "all"}
           value={owner}
           onChange={(v) => set("responsabile", v)}
           options={[
@@ -273,6 +417,8 @@ export function AllWork() {
         />
         <FilterSelect
           label="Progetto"
+          icon={FolderKanban}
+          active={project !== "all"}
           value={project}
           onChange={(v) => set("progetto", v)}
           options={[
@@ -281,17 +427,27 @@ export function AllWork() {
             ...L.projects.map((p) => ({ value: String(p.id), label: p.name })),
           ]}
         />
-        {view === "kanban" && (
+        {view === "kanban" ? (
           <FilterSelect
             label="Raggruppa per"
+            icon={Columns3}
             value={group}
             onChange={(v) => set("raggruppa", v === "stato" ? "" : v)}
             options={KANBAN_GROUPS}
+          />
+        ) : (
+          <FilterSelect
+            label="Raggruppa per"
+            icon={Rows3}
+            value={listGroup}
+            onChange={(v) => set("raggruppa", v === "stato" ? "" : v)}
+            options={LIST_GROUPS}
           />
         )}
         {view === "tabella" && (
           <FilterSelect
             label="Ordina per"
+            icon={ArrowDownUp}
             value={sort}
             onChange={setSort}
             options={[
@@ -301,29 +457,8 @@ export function AllWork() {
             ]}
           />
         )}
-        <input
-          className="input-sm w-56 py-1.5"
-          placeholder="Filtra per testo…"
-          aria-label="Filtra per testo"
-          value={q}
-          onChange={(e) => set("q", e.target.value)}
-        />
         {filtersOn && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() =>
-              setSp(
-                view === "kanban"
-                  ? {
-                      vista: "kanban",
-                      ...(group !== "stato" ? { raggruppa: group } : {}),
-                    }
-                  : {},
-                { replace: true },
-              )
-            }
-          >
+          <Button variant="ghost" size="sm" onClick={() => setSp(withLayout(""), { replace: true })}>
             Azzera filtri
           </Button>
         )}
@@ -432,65 +567,91 @@ export function AllWork() {
                         />
                       </th>
                       <th className="th">Lavoro</th>
-                      <th className="th hidden md:table-cell">Stato</th>
-                      <th className="th hidden lg:table-cell">Priorità</th>
+                      {listGroup !== "stato" && <th className="th hidden md:table-cell">Stato</th>}
+                      {listGroup !== "priorita" && <th className="th hidden lg:table-cell">Priorità</th>}
                       <th className="th hidden md:table-cell">Responsabile</th>
                       <th className="th">Scadenza</th>
                       <th className="th hidden text-right 2xl:table-cell">Stima / Effettive</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-line">
-                    {filtered.map((i) => (
-                      <tr key={i.id} className={cx("hover:bg-bg", selected.has(i.id) && "bg-primary-container/30")}>
-                        <td className="td w-8 pr-0 align-top">
-                          <input
-                            type="checkbox"
-                            className="mt-0.5 h-4 w-4 accent-primary"
-                            checked={selected.has(i.id)}
-                            onChange={() => toggle(i.id)}
-                            aria-label={`Seleziona ${itemCode(i.id)}`}
-                          />
-                        </td>
-                        <td className="td min-w-[240px]">
-                          <div className="flex items-baseline gap-2">
-                            <span className="mono shrink-0">{itemCode(i.id)}</span>
-                            <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium hover:text-primary">
-                              {i.title}
-                              <RepeatMark item={i} />
-                            </Link>
-                          </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-16 text-body-sm">
-                            <CategoryBadge c={i.category} />
-                            <span className="md:hidden">
-                              <StatusBadge s={i.status} />
-                            </span>
-                            {i.host && <span className="font-mono text-label-sm text-subtle-fg">{i.host}</span>}
-                            <ContextLine item={i} className="min-w-0 truncate" />
-                          </div>
-                        </td>
-                        <td className="td hidden md:table-cell">
-                          <StatusBadge s={i.status} />
-                        </td>
-                        <td className="td hidden lg:table-cell">
-                          <PriorityBadge p={i.priority} />
-                        </td>
-                        <td className="td hidden md:table-cell">
-                          <Person user={L.user(i.owner_id)} others={(i.collaborators ?? []).map((c) => L.user(c))} />
-                        </td>
-                        <td className="td text-body-sm whitespace-nowrap">
-                          <DueDate item={i} />
-                        </td>
-                        <td
-                          className={cx(
-                            "td hidden text-right text-body-sm whitespace-nowrap tabular-nums 2xl:table-cell",
-                            i.estimate_hours !== null && i.actual_hours > i.estimate_hours && "text-danger",
-                          )}
-                        >
-                          {fmtHours(i.estimate_hours)} / {fmtHours(i.actual_hours)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
+                  {sections.map((sec) => (
+                    <tbody key={sec.key} className="divide-y divide-line border-b border-line last:border-b-0">
+                      {sec.title && (
+                        <tr className="bg-bg/70">
+                          <td colSpan={7} className="px-4 py-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleSection(sec.key)}
+                              aria-expanded={!collapsed.has(sec.key)}
+                              className="flex w-full items-center gap-2 text-left"
+                            >
+                              <ChevronRight
+                                size={15}
+                                className={cx("shrink-0 text-muted transition-transform", !collapsed.has(sec.key) && "rotate-90")}
+                              />
+                              <SectionLabel section={sec} />
+                              <span className="text-body-sm text-muted tabular-nums">{sec.items.length}</span>
+                            </button>
+                          </td>
+                        </tr>
+                      )}
+                      {!collapsed.has(sec.key) &&
+                        sec.items.map((i) => (
+                          <tr key={i.id} className={cx("hover:bg-bg", selected.has(i.id) && "bg-primary-container/30")}>
+                            <td className="td w-8 pr-0 align-top">
+                              <input
+                                type="checkbox"
+                                className="mt-0.5 h-4 w-4 accent-primary"
+                                checked={selected.has(i.id)}
+                                onChange={() => toggle(i.id)}
+                                aria-label={`Seleziona ${itemCode(i.id)}`}
+                              />
+                            </td>
+                            <td className="td min-w-[240px]">
+                              <div className="flex items-baseline gap-2">
+                                <span className="mono shrink-0">{itemCode(i.id)}</span>
+                                <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium hover:text-primary">
+                                  {i.title}
+                                  <RepeatMark item={i} />
+                                </Link>
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-16 text-body-sm">
+                                <CategoryBadge c={i.category} />
+                                <span className="md:hidden">
+                                  <StatusBadge s={i.status} />
+                                </span>
+                                {i.host && <span className="font-mono text-label-sm text-subtle-fg">{i.host}</span>}
+                                <ContextLine item={i} className="min-w-0 truncate" />
+                              </div>
+                            </td>
+                            {listGroup !== "stato" && (
+                              <td className="td hidden md:table-cell">
+                                <StatusBadge s={i.status} />
+                              </td>
+                            )}
+                            {listGroup !== "priorita" && (
+                              <td className="td hidden lg:table-cell">
+                                <PriorityBadge p={i.priority} />
+                              </td>
+                            )}
+                            <td className="td hidden md:table-cell">
+                              <Person user={L.user(i.owner_id)} others={(i.collaborators ?? []).map((c) => L.user(c))} />
+                            </td>
+                            <td className="td text-body-sm whitespace-nowrap">
+                              <DueDate item={i} />
+                            </td>
+                            <td
+                              className={cx(
+                                "td hidden text-right text-body-sm whitespace-nowrap tabular-nums 2xl:table-cell",
+                                i.estimate_hours !== null && i.actual_hours > i.estimate_hours && "text-danger",
+                              )}
+                            >
+                              {fmtHours(i.estimate_hours)} / {fmtHours(i.actual_hours)}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  ))}
                 </table>
               </div>
             </>
