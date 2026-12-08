@@ -46,9 +46,10 @@ import { ContextLine, DueDate, RepeatMark } from "../components/WorkRefs";
 import { DueCell, OwnerCell, PriorityCell, StatusCell } from "../components/InlineEdit";
 import { toast } from "../components/toast";
 import { askText } from "../components/confirm";
-import { type Priority, type Status, type WorkItem } from "../lib/api";
+import { api, type Priority, type Status, type WorkItem } from "../lib/api";
+import type { SavedView } from "../lib/local/replica";
 import { fmtHours, todayISO } from "../lib/dates";
-import { useItems, useLookups, useCategories, useMe } from "../lib/hooks";
+import { useItems, useLookups, useCategories, useMe, useSavedViews } from "../lib/hooks";
 import { changeItems, type ItemPatch } from "../lib/undo";
 import { ACTIVE_STATUSES, PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, STATUSES, STATUS_LABEL, itemCode, involves } from "../lib/labels";
 import {
@@ -108,21 +109,18 @@ function SectionLabel({ section: s }: { section: ListSection }) {
   return <span className="text-body-sm font-semibold">{s.title}</span>;
 }
 
-/** Viste salvate dall'utente su questo dispositivo: nome e filtri (query string). */
-const VIEWS_KEY = "ef_views";
-type SavedView = { name: string; qs: string };
-function loadViews(): SavedView[] {
+/**
+ * Viste salvate fino alla 0.5.5 solo su questo dispositivo: alla prima apertura passano nell'elenco personale, che
+ * da allora è lo stesso su tutti i propri dispositivi.
+ */
+const OLD_VIEWS_KEY = "ef_views";
+function takeOldViews(): SavedView[] {
   try {
-    return JSON.parse(localStorage.getItem(VIEWS_KEY) ?? "[]");
+    const v = JSON.parse(localStorage.getItem(OLD_VIEWS_KEY) ?? "[]");
+    localStorage.removeItem(OLD_VIEWS_KEY);
+    return Array.isArray(v) ? v : [];
   } catch {
     return [];
-  }
-}
-function storeViews(v: SavedView[]) {
-  try {
-    localStorage.setItem(VIEWS_KEY, JSON.stringify(v));
-  } catch {
-    /* archiviazione non disponibile */
   }
 }
 
@@ -131,7 +129,13 @@ export function AllWork() {
   const L = useLookups();
   const me = useMe().data!;
   const [sp, setSp] = useSearchParams();
-  const [views, setViews] = useState<SavedView[]>(loadViews);
+  const views = useSavedViews().data ?? [];
+  const storeViews = (next: SavedView[]) => api.put<SavedView[]>("/views", next);
+  // Una volta sola: le viste vecchie di questo dispositivo si aggiungono a quelle personali.
+  useEffect(() => {
+    const old = takeOldViews().filter((o) => o?.name && !views.some((v) => v.name.toLowerCase() === String(o.name).toLowerCase()));
+    if (old.length) storeViews([...views, ...old.map((o) => ({ name: String(o.name), qs: String(o.qs ?? "") }))]).catch(() => undefined);
+  }, []);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const view = sp.get("vista") === "kanban" ? "kanban" : "tabella";
   const group = parseKanbanGroup(sp.get("raggruppa"));
@@ -268,20 +272,29 @@ export function AllWork() {
   const saveView = async () => {
     const name = await askText({
       title: "Salva questa vista",
-      message: "I filtri attuali diventano un pulsante in alto, su questo dispositivo.",
+      message: "I filtri attuali diventano un pulsante in alto, su tutti i tuoi dispositivi.",
       placeholder: "es. Rete – urgenti",
       confirmLabel: "Salva",
     });
     if (!name) return;
-    const next = [...views.filter((v) => v.name !== name), { name, qs: current }];
-    setViews(next);
-    storeViews(next);
-    toast(`Vista «${name}» salvata su questo dispositivo`);
+    const clean = name.trim();
+    try {
+      await storeViews([...views.filter((v) => v.name.toLowerCase() !== clean.toLowerCase()), { name: clean, qs: current }]);
+      toast(`Vista «${clean}» salvata`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), { tone: "error" });
+    }
   };
   const removeView = (name: string) => {
-    const next = views.filter((v) => v.name !== name);
-    setViews(next);
-    storeViews(next);
+    const before = views;
+    storeViews(views.filter((v) => v.name !== name))
+      .then(() =>
+        toast(`Vista «${name}» eliminata`, {
+          tone: "info",
+          action: { label: "Annulla", onClick: () => void storeViews(before).catch(() => undefined) },
+        }),
+      )
+      .catch((e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }));
   };
 
   return (

@@ -133,3 +133,17 @@ describe("la mia giornata nella copia locale", () => {
     expect(query(r, "/my-day")).toEqual([]);
   });
 });
+
+describe("viste salvate", () => {
+  it("come il server: spazi tolti, ordine mantenuto, nomi vuoti e doppioni rifiutati", () => {
+    const r = replica();
+    apply(r, "PUT", "/views", [{ name: " Rete ", qs: "categoria=rete" }, { name: "Miei", qs: "responsabile=1" }], ctx());
+    expect(query(r, "/views")).toEqual([
+      { name: "Rete", qs: "categoria=rete" },
+      { name: "Miei", qs: "responsabile=1" },
+    ]);
+    expect(statusOf(() => apply(r, "PUT", "/views", [{ name: "  ", qs: "" }], ctx()))).toBe(400);
+    expect(statusOf(() => apply(r, "PUT", "/views", [{ name: "Miei", qs: "" }, { name: "miei", qs: "" }], ctx()))).toBe(400);
+    expect(query(r, "/views")).toHaveLength(2);
+  });
+});

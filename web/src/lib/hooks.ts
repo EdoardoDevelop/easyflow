@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { localGet, resolveTempId, useSyncStatus } from "./local/sync";
-import type { DisplayScreen } from "./local/replica";
+import type { DisplayScreen, SavedView } from "./local/replica";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
@@ -81,6 +81,9 @@ export const useTime = (params: { user_id?: number; work_item_id?: number; from?
 
 export const useActivity = (params: { limit?: number; project_id?: number; work_item_id?: number }) =>
   useQuery(local<Activity[]>(["activity", params], `/activity${qs(params)}`));
+
+/** Viste salvate di «Tutti i lavori»: personali, uguali su tutti i propri dispositivi. */
+export const useSavedViews = () => useQuery(local<SavedView[]>(["views"], "/views"));
 
 export const useSettings = () => useQuery(local<Settings>(["settings"], "/settings"));
 /** Impostazioni proprie di questo schermo in ufficio (null se il dispositivo non è uno schermo). */

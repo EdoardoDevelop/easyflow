@@ -44,6 +44,7 @@ pub fn routes() -> Router<AppState> {
         .route("/work-items/{id}/collaborators", put(set_collaborators))
         .route("/my-day", get(list_my_day))
         .route("/my-day/{id}", put(add_my_day).delete(remove_my_day))
+        .route("/views", get(list_views).put(put_views))
         .route("/tasks", get(list_tasks))
         .route("/tasks/{id}", patch(update_task).delete(delete_task))
         .route("/time-entries", get(list_time).post(create_time))
@@ -1083,6 +1084,73 @@ async fn add_my_day(
 async fn remove_my_day(State(s): State<AppState>, u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
     sqlx::query("DELETE FROM my_day WHERE user_id = ? AND work_item_id = ?").bind(u.id).bind(id).execute(&s.db).await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------------------------------------------------------- viste salvate
+
+/// Al massimo tante viste per persona, nomi e filtri di lunghezza ragionevole.
+const MAX_VIEWS: usize = 50;
+const MAX_VIEW_NAME: usize = 60;
+const MAX_VIEW_QS: usize = 1000;
+
+#[derive(Serialize, Deserialize, FromRow)]
+pub struct SavedView {
+    pub name: String,
+    pub qs: String,
+}
+
+/// Viste salvate della persona, nell'ordine in cui le ha messe.
+pub async fn saved_views(db: &SqlitePool, user: i64) -> AppResult<Vec<SavedView>> {
+    Ok(sqlx::query_as("SELECT name, qs FROM saved_views WHERE user_id = ? ORDER BY position, name")
+        .bind(user)
+        .fetch_all(db)
+        .await?)
+}
+
+async fn list_views(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<Vec<SavedView>>> {
+    Ok(Json(saved_views(&s.db, u.id).await?))
+}
+
+/// Controlla e pulisce l'elenco: nomi senza spazi in più, non vuoti e senza doppioni (contano maiuscole e minuscole
+/// come uguali). Stessa regola di `cleanViews` nella copia locale del client.
+fn clean_views(list: Vec<SavedView>) -> AppResult<Vec<SavedView>> {
+    if list.len() > MAX_VIEWS {
+        return Err(bad(format!("Al massimo {MAX_VIEWS} viste salvate")));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(list.len());
+    for v in list {
+        let name = v.name.trim().to_string();
+        if name.is_empty() {
+            return Err(bad("Il nome della vista è obbligatorio"));
+        }
+        if name.chars().count() > MAX_VIEW_NAME || v.qs.chars().count() > MAX_VIEW_QS {
+            return Err(bad("Nome o filtri della vista troppo lunghi"));
+        }
+        if !seen.insert(name.to_lowercase()) {
+            return Err(bad(format!("Esiste già una vista «{name}»")));
+        }
+        out.push(SavedView { name, qs: v.qs });
+    }
+    Ok(out)
+}
+
+/// Sostituisce tutte le viste della persona con l'elenco ricevuto (aggiunta, rinomina, eliminazione e ordine).
+async fn put_views(State(s): State<AppState>, u: CurrentUser, Json(list): Json<Vec<SavedView>>) -> AppResult<Json<Vec<SavedView>>> {
+    let list = clean_views(list)?;
+    let mut tx = s.db.begin().await?;
+    sqlx::query("DELETE FROM saved_views WHERE user_id = ?").bind(u.id).execute(&mut *tx).await?;
+    for (i, v) in list.iter().enumerate() {
+        sqlx::query("INSERT INTO saved_views (user_id, position, name, qs) VALUES (?, ?, ?, ?)")
+            .bind(u.id)
+            .bind(i as i64)
+            .bind(&v.name)
+            .bind(&v.qs)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(list))
 }
 
 // ---------------------------------------------------------------- tasks

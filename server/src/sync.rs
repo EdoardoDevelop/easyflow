@@ -159,6 +159,8 @@ pub async fn pull(State(s): State<AppState>, u: CurrentUser, Query(q): Query<Syn
         "settings": settings.into_iter().collect::<BTreeMap<_, _>>(),
         // «La mia giornata» di chi sincronizza: poche righe, sempre complete.
         "my_day": api::my_day(db, u.id).await?,
+        // Viste salvate di chi sincronizza: poche righe, sempre complete.
+        "saved_views": api::saved_views(db, u.id).await?,
         "changes": changes,
     })))
 }

@@ -51,6 +51,14 @@ export interface Replica {
   collaborators: Rows<number[]>;
   /** «La mia giornata» di chi usa il dispositivo: work_item_id → giorno in cui è stato aggiunto. */
   my_day?: Rows<string>;
+  /** Viste salvate di «Tutti i lavori» di chi usa il dispositivo (assenti con i server precedenti alla 0.5.6). */
+  saved_views?: SavedView[];
+}
+
+export interface SavedView {
+  name: string;
+  /** Filtri, come nell'indirizzo della pagina (es. `priorita=urgent&responsabile=3`). */
+  qs: string;
 }
 
 export interface MyDayEntry {
@@ -106,6 +114,8 @@ export interface SyncResponse {
   settings: Settings;
   /** Sempre completo (assente dai server precedenti alla 0.5.4). */
   my_day?: MyDayEntry[];
+  /** Sempre completo (assente dai server precedenti alla 0.5.6). */
+  saved_views?: SavedView[];
   changes: {
     projects: Delta<Project>;
     milestones: Delta<Milestone>;
@@ -148,6 +158,7 @@ export function mergeSync(r: Replica, s: SyncResponse) {
   for (const id of Object.keys(r.collaborators)) if (!r.work_items[id]) delete r.collaborators[id];
   r.my_day = {};
   for (const e of s.my_day ?? []) if (r.work_items[e.work_item_id]) r.my_day[e.work_item_id] = e.day;
+  if (s.saved_views) r.saved_views = s.saved_views;
   const acts = Object.values(r.activity).sort((a, b) => b.id - a.id);
   for (const a of acts.slice(ACTIVITY_KEEP)) delete r.activity[a.id];
 }
@@ -248,6 +259,7 @@ export function query(r: Replica, path: string): unknown {
       .filter(([id]) => r.work_items[id])
       .map(([id, day]): MyDayEntry => ({ work_item_id: Number(id), day }))
       .sort((a, b) => a.day.localeCompare(b.day) || a.work_item_id - b.work_item_id);
+  if (p === "/views") return (r.saved_views ?? []).map((v) => ({ ...v }));
   if (p === "/categories") return [...(r.categories ?? [])].sort((a, b) => a.position - b.position || a.id - b.id);
 
   if (p === "/projects") {
@@ -755,6 +767,11 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
     return c;
   }
   // ---- la mia giornata (personale)
+  // ---- viste salvate (personali): l'elenco intero sostituisce quello di prima
+  if (method === "PUT" && p === "/views") {
+    r.saved_views = cleanViews(body);
+    return r.saved_views.map((v) => ({ ...v }));
+  }
   if ((m = p.match(/^\/my-day\/(-?\d+)$/))) {
     const id = Number(m[1]);
     r.my_day ??= {};
@@ -857,6 +874,22 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
   }
 
   throw new ApiError(400, "Operazione non disponibile offline");
+}
+
+/** Stessa regola di `clean_views` nel server: al massimo 50, nomi non vuoti, senza doppioni, lunghezze limitate. */
+export function cleanViews(body: unknown): SavedView[] {
+  if (!Array.isArray(body)) throw bad("Elenco di viste non valido");
+  if (body.length > 50) throw bad("Al massimo 50 viste salvate");
+  const seen = new Set<string>();
+  return body.map((v) => {
+    const name = String((v as SavedView)?.name ?? "").trim();
+    const qs = String((v as SavedView)?.qs ?? "");
+    if (!name) throw bad("Il nome della vista è obbligatorio");
+    if ([...name].length > 60 || [...qs].length > 1000) throw bad("Nome o filtri della vista troppo lunghi");
+    if (seen.has(name.toLowerCase())) throw bad(`Esiste già una vista «${name}»`);
+    seen.add(name.toLowerCase());
+    return { name, qs };
+  });
 }
 
 const SETTING_KEYS = ["team_name", "weekly_capacity", "billable_flag", "timesheet_approval", "display_config"];

@@ -804,3 +804,37 @@ async fn la_mia_giornata_e_personale_e_si_sincronizza() {
     a.ok("DELETE", &format!("/api/work-items/{w}"), None).await;
     assert_eq!(a.ok("GET", "/api/my-day", None).await, json!([]));
 }
+
+// ------------------------------------------------------------------ viste salvate
+
+#[tokio::test]
+async fn le_viste_salvate_sono_personali_e_si_sincronizzano() {
+    let a = app().await;
+    assert_eq!(a.ok("GET", "/api/views", None).await, json!([]));
+    let c0 = a.sync(0).await["cursor"].as_i64().unwrap();
+
+    let list = json!([{ "name": " Rete – urgenti ", "qs": "priorita=urgent&categoria=rete" }, { "name": "Miei", "qs": "responsabile=1" }]);
+    let v = a.ok("PUT", "/api/views", Some(list)).await;
+    // Spazi tolti, ordine mantenuto.
+    assert_eq!(v[0]["name"], "Rete – urgenti");
+    let s = a.sync(c0).await;
+    assert!(s["cursor"].as_i64().unwrap() > c0);
+    assert_eq!(s["saved_views"].as_array().unwrap().len(), 2);
+    assert_eq!(s["saved_views"][1]["name"], "Miei");
+
+    // Nome vuoto o doppione: rifiutati, e l'elenco resta com'era.
+    assert_eq!(a.req("PUT", "/api/views", Some(json!([{ "name": "  ", "qs": "" }]))).await.0, StatusCode::BAD_REQUEST);
+    let dup = json!([{ "name": "Miei", "qs": "" }, { "name": "miei", "qs": "x=1" }]);
+    assert_eq!(a.req("PUT", "/api/views", Some(dup)).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(a.ok("GET", "/api/views", None).await.as_array().unwrap().len(), 2);
+
+    // Un'altra persona ha le sue viste, vuote.
+    let (_, member) = a.member("viste@prova.test").await;
+    let (st, v) = call(&a.router, "GET", "/api/views", Some(&member), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v, json!([]));
+
+    // Elenco vuoto: tutte eliminate.
+    a.ok("PUT", "/api/views", Some(json!([]))).await;
+    assert_eq!(a.ok("GET", "/api/views", None).await, json!([]));
+}

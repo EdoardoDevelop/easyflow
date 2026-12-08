@@ -3,8 +3,8 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
-import { Building2, FolderKanban, ListTodo, Search, CornerDownLeft } from "lucide-react";
-import { useItems, useLookups, useMe } from "../lib/hooks";
+import { Bookmark, Building2, FolderKanban, ListTodo, Search, CornerDownLeft } from "lucide-react";
+import { useItems, useLookups, useMe, useSavedViews } from "../lib/hooks";
 import { STATUS_LABEL, itemCode } from "../lib/labels";
 import type { WorkItem } from "../lib/api";
 import { useDialogs } from "./dialogs";
@@ -43,6 +43,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const L = useLookups();
   const items = useItems("all").data ?? [];
+  const views = useSavedViews().data ?? [];
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -50,13 +51,19 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
 
   const hits: Hit[] = useMemo(() => {
     const words = norm(q.trim()).split(/\s+/).filter(Boolean);
+    const viewHits = views
+      .filter((v) => !words.length || matches(v.name, words))
+      .map((v) => ({ key: `v${v.name}`, to: `/lavori?${v.qs}`, icon: Bookmark, title: v.name, meta: "Vista salvata · Tutti i lavori" }));
     if (!words.length) {
-      // Senza testo: i lavori aggiornati di recente, per riaprirli al volo.
-      return [...items]
-        .filter((i) => i.status !== "done" && i.status !== "cancelled")
-        .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
-        .slice(0, 6)
-        .map((i) => itemHit(i, L));
+      // Senza testo: le proprie viste e i lavori aggiornati di recente, per riaprirli al volo.
+      return [
+        ...viewHits,
+        ...[...items]
+          .filter((i) => i.status !== "done" && i.status !== "cancelled")
+          .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+          .slice(0, 6)
+          .map((i) => itemHit(i, L)),
+      ];
     }
     const id = q.trim().match(/^(?:ef-?)?(\d+)$/i);
     const exact = id ? items.filter((i) => i.id === Number(id[1])) : [];
@@ -69,6 +76,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
           b.updated_at.localeCompare(a.updated_at),
       );
     return [
+      ...viewHits,
       ...[...exact, ...found].slice(0, 8).map((i) => itemHit(i, L)),
       ...L.projects
         .filter((p) => matches(`${p.name} ${L.customer(p.customer_id)?.name ?? ""}`, words))
@@ -85,7 +93,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
         .slice(0, 4)
         .map((c) => ({ key: `c${c.id}`, to: `/clienti?cliente=${c.id}`, icon: Building2, title: c.name, meta: c.contact || "Cliente" })),
     ];
-  }, [q, items, L]);
+  }, [q, items, views, L]);
 
   useEffect(() => setSel(0), [q]);
   const go = (h?: Hit) => {
@@ -121,7 +129,11 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
           />
         </div>
         <ul className="max-h-[55vh] overflow-y-auto py-1" role="listbox">
-          {!q.trim() && hits.length > 0 && <li className="px-5 pt-2 pb-1 text-label-sm font-medium text-muted">Aggiornati di recente</li>}
+          {!q.trim() && hits.length > 0 && (
+            <li className="px-5 pt-2 pb-1 text-label-sm font-medium text-muted">
+              {views.length ? "Le tue viste e i lavori aggiornati di recente" : "Aggiornati di recente"}
+            </li>
+          )}
           {hits.map((h, i) => (
             <li key={h.key} role="option" aria-selected={i === sel}>
               <button
