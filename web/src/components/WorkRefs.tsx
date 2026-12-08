@@ -17,14 +17,14 @@ export function ContextLine({ item, className }: { item: WorkItem; className?: s
   return (
     <span className={cx("text-body-sm text-muted", className)}>
       {p && (
-        <span className="mr-2.5 inline-flex items-center gap-1 align-middle">
-          <FolderKanban size={12} className="shrink-0" aria-label="Progetto" />
+        <span className="mr-2.5">
+          <FolderKanban size={12} className="mr-1 inline align-[-1px]" aria-label="Progetto" />
           {p.name}
         </span>
       )}
       {c && (
-        <span className="inline-flex items-center gap-1 align-middle">
-          <Building2 size={12} className="shrink-0" aria-label="Cliente" />
+        <span>
+          <Building2 size={12} className="mr-1 inline align-[-1px]" aria-label="Cliente" />
           {c.name}
         </span>
       )}

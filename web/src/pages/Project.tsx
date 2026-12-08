@@ -1,9 +1,46 @@
 import { useState } from "react";
 import { ask } from "../components/confirm";
 import { Link, useNavigate, useParams } from "react-router";
-import { CalendarRange, Diamond, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  CalendarClock,
+  CalendarRange,
+  Diamond,
+  FolderKanban,
+  History,
+  ListChecks,
+  Pencil,
+  Plus,
+  Timer,
+  Trash2,
+  UserRound,
+} from "lucide-react";
 import { useDialogs } from "../components/dialogs";
-import { Avatar, Button, Card, Empty, ErrorBox, Loading, Person, Progress, ProjectStatusBadge, StatusBadge, cx } from "../components/ui";
+import {
+  Avatar,
+  Button,
+  Card,
+  Empty,
+  ErrorBox,
+  IconTile,
+  Loading,
+  Person,
+  Progress,
+  ProjectStatusBadge,
+  StatusBadge,
+  cx,
+  type Tone,
+} from "../components/ui";
+import type { LucideIcon } from "lucide-react";
+
+/** Etichetta dei riquadri in cima al progetto, con l'icona del gruppo (stessi colori del lavoro). */
+function KpiLabel({ icon, tone, children }: { icon: LucideIcon; tone: Tone; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 text-label-sm font-medium text-muted">
+      <IconTile icon={icon} tone={tone} size={22} />
+      {children}
+    </div>
+  );
+}
 import { DueDate, RepeatMark } from "../components/WorkRefs";
 import { ProjectCharts } from "../components/ProjectCharts";
 import { dueKey } from "../lib/workload";
@@ -75,18 +112,24 @@ export function ProjectPage() {
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="card px-4 py-3">
-          <div className="text-label-sm text-muted">Responsabile</div>
+          <KpiLabel icon={UserRound} tone="violet">
+            Responsabile
+          </KpiLabel>
           <div className="mt-1.5">
             <Person user={L.user(p.owner_id)} empty="—" />
           </div>
         </div>
         <div className="card px-4 py-3">
-          <div className="text-label-sm text-muted">Scadenza</div>
+          <KpiLabel icon={CalendarClock} tone="green">
+            Scadenza
+          </KpiLabel>
           <ProjectDeadline p={p} className="mt-1.5 block font-medium" />
           {p.start_date && <div className="text-label-sm text-muted">iniziato il {fmtDate(p.start_date)}</div>}
         </div>
         <div className="card px-4 py-3">
-          <div className="text-label-sm text-muted">Ore (effettive / stimate)</div>
+          <KpiLabel icon={Timer} tone="amber">
+            Ore (effettive / stimate)
+          </KpiLabel>
           <div
             className={cx("mt-1.5 font-medium tabular-nums", p.actual_hours > p.estimate_hours && p.estimate_hours > 0 && "text-danger")}
           >
@@ -94,7 +137,9 @@ export function ProjectPage() {
           </div>
         </div>
         <div className="card px-4 py-3">
-          <div className="text-label-sm text-muted">Avanzamento (attività)</div>
+          <KpiLabel icon={ListChecks} tone="blue">
+            Avanzamento (attività)
+          </KpiLabel>
           <div className="mt-1.5 font-medium">
             {pct}%{" "}
             <span className="text-body-sm font-normal text-muted">
@@ -109,6 +154,8 @@ export function ProjectPage() {
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_340px]">
         <Card
+          icon={FolderKanban}
+          tone="blue"
           title={`Lavori collegati (${list.length})`}
           actions={
             unlinked.length > 0 && (
@@ -139,10 +186,10 @@ export function ProjectPage() {
               <tbody className="divide-y divide-line">
                 {list.map((i) => (
                   <tr key={i.id} className={cx("hover:bg-bg", (i.status === "done" || i.status === "cancelled") && "opacity-60")}>
-                    <td className="td max-w-0 w-full">
+                    <td className="td min-w-[220px]">
                       <div className="flex items-baseline gap-2">
-                        <span className="mono">{itemCode(i.id)}</span>
-                        <Link to={`/lavori/${i.id}`} className="truncate font-medium hover:text-primary">
+                        <span className="mono shrink-0 whitespace-nowrap">{itemCode(i.id)}</span>
+                        <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium hover:text-primary">
                           {i.title}
                           <RepeatMark item={i} />
                         </Link>
@@ -169,6 +216,8 @@ export function ProjectPage() {
 
         <div className="space-y-6">
           <Card
+            icon={Diamond}
+            tone="amber"
             title="Milestone"
             actions={
               <Button size="sm" variant="ghost" onClick={() => setMs(true)}>
@@ -207,7 +256,7 @@ export function ProjectPage() {
             )}
           </Card>
 
-          <Card title="Cronologia">
+          <Card icon={History} tone="slate" title="Cronologia">
             {(activity.data ?? []).length === 0 ? (
               <Empty>Nessuna attività.</Empty>
             ) : (

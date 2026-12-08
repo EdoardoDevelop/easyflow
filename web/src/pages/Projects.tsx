@@ -1,7 +1,21 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { FolderPlus } from "lucide-react";
-import { Button, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Person, Progress, ProjectStatusBadge, cx } from "../components/ui";
+import { Building2, FolderKanban, FolderPlus } from "lucide-react";
+import {
+  Button,
+  Card,
+  Empty,
+  ErrorBox,
+  Field,
+  IconTile,
+  Loading,
+  Modal,
+  PageHeader,
+  Person,
+  Progress,
+  ProjectStatusBadge,
+  cx,
+} from "../components/ui";
 import { api, type Project, type ProjectStatus } from "../lib/api";
 import { fmtDate } from "../lib/dates";
 import { useAction, useItems, useLookups, useProjects } from "../lib/hooks";
@@ -17,7 +31,12 @@ export function ProjectDeadline({ p, className }: { p: Pick<Project, "end_date" 
     <span className={className}>
       {fmtDate(p.end_date)}
       {!closed && (
-        <span className={cx("ml-1.5 text-body-sm", d.late ? "font-medium text-danger" : d.soon ? "font-medium text-warning-text" : "text-muted")}>
+        <span
+          className={cx(
+            "ml-1.5 text-body-sm",
+            d.late ? "font-medium text-danger" : d.soon ? "font-medium text-warning-text" : "text-muted",
+          )}
+        >
           {d.text}
         </span>
       )}
@@ -69,12 +88,26 @@ export function Projects() {
                   return (
                     <tr key={p.id} className="hover:bg-bg">
                       <td className="td max-w-[360px]">
-                        <Link to={`/progetti/${p.id}`} className="font-medium hover:text-primary">
-                          {p.name}
-                        </Link>
-                        {p.description && <div className="truncate text-body-sm text-muted">{p.description}</div>}
+                        <div className="flex items-start gap-3">
+                          <IconTile icon={FolderKanban} tone={p.status === "done" ? "slate" : "blue"} size={30} />
+                          <div className="min-w-0">
+                            <Link to={`/progetti/${p.id}`} className="font-medium hover:text-primary">
+                              {p.name}
+                            </Link>
+                            {p.description && <div className="truncate text-body-sm text-muted">{p.description}</div>}
+                          </div>
+                        </div>
                       </td>
-                      <td className="td text-body-sm">{L.customer(p.customer_id)?.name ?? <span className="text-muted">— Interno</span>}</td>
+                      <td className="td text-body-sm">
+                        {L.customer(p.customer_id) ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <Building2 size={14} className="shrink-0 text-muted" />
+                            {L.customer(p.customer_id)!.name}
+                          </span>
+                        ) : (
+                          <span className="text-muted">Interno</span>
+                        )}
+                      </td>
                       <td className="td">
                         <Person user={L.user(p.owner_id)} />
                       </td>
@@ -166,25 +199,38 @@ export function ProjectForm({ project, onClose }: { project?: Project; onClose: 
         </Field>
         <Field label="Cliente">
           {newCustomer ? (
-            <input className="input" value={newCustomer} onChange={(e) => setNewCustomer(e.target.value)} placeholder="Nome del nuovo cliente" />
+            <input
+              className="input"
+              value={newCustomer}
+              onChange={(e) => setNewCustomer(e.target.value)}
+              placeholder="Nome del nuovo cliente"
+            />
           ) : (
             <select
               className="input"
               value={f.customer_id ?? ""}
-              onChange={(e) => (e.target.value === "__new" ? setNewCustomer(" ") : set("customer_id", e.target.value ? Number(e.target.value) : null))}
+              onChange={(e) =>
+                e.target.value === "__new" ? setNewCustomer(" ") : set("customer_id", e.target.value ? Number(e.target.value) : null)
+              }
             >
               <option value="">Interno</option>
-              {L.customers.filter((c) => !c.archived || c.id === f.customer_id).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
+              {L.customers
+                .filter((c) => !c.archived || c.id === f.customer_id)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
               <option value="__new">+ Nuovo cliente…</option>
             </select>
           )}
         </Field>
         <Field label="Responsabile">
-          <select className="input" value={f.owner_id ?? ""} onChange={(e) => set("owner_id", e.target.value ? Number(e.target.value) : null)}>
+          <select
+            className="input"
+            value={f.owner_id ?? ""}
+            onChange={(e) => set("owner_id", e.target.value ? Number(e.target.value) : null)}
+          >
             <option value="">—</option>
             {L.activeUsers.map((u) => (
               <option key={u.id} value={u.id}>
@@ -207,7 +253,13 @@ export function ProjectForm({ project, onClose }: { project?: Project; onClose: 
           <input type="date" className="input" value={f.start_date} onChange={(e) => set("start_date", e.target.value)} />
         </Field>
         <Field label="Scadenza">
-          <input type="date" className="input" value={f.end_date} min={f.start_date || undefined} onChange={(e) => set("end_date", e.target.value)} />
+          <input
+            type="date"
+            className="input"
+            value={f.end_date}
+            min={f.start_date || undefined}
+            onChange={(e) => set("end_date", e.target.value)}
+          />
         </Field>
         <div className="col-span-2">
           <ErrorBox error={save.error} />

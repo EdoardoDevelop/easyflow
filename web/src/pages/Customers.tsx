@@ -3,8 +3,8 @@ import { ask } from "../components/confirm";
 import { CustomerTodos } from "../components/CustomerTodos";
 import { Link, useSearchParams } from "react-router";
 import { RepeatMark } from "../components/WorkRefs";
-import { Building2, Mail, Phone, Plus, Search, Trash2 } from "lucide-react";
-import { Button, Empty, ErrorBox, Field, Modal, PageHeader, Pill, StatusBadge, Tabs } from "../components/ui";
+import { Building2, Mail, Phone, Plus, Search, Trash2, UserRound } from "lucide-react";
+import { Avatar, Button, Empty, ErrorBox, Field, Modal, PageHeader, Pill, StatusBadge, Tabs } from "../components/ui";
 import { api, type Customer } from "../lib/api";
 import { fmtHours } from "../lib/dates";
 import { useAction, useItems, useLookups, useMe } from "../lib/hooks";
@@ -50,11 +50,7 @@ export function CustomersPage() {
   const needle = text.trim().toLowerCase();
   const list = L.customers
     .filter((c) => (view === "all" ? true : view === "archived" ? c.archived : !c.archived))
-    .filter(
-      (c) =>
-        !needle ||
-        [c.name, c.contact, c.email, c.phone, c.notes].some((v) => (v ?? "").toLowerCase().includes(needle)),
-    );
+    .filter((c) => !needle || [c.name, c.contact, c.email, c.phone, c.notes].some((v) => (v ?? "").toLowerCase().includes(needle)));
   const archivedCount = L.customers.filter((c) => c.archived).length;
 
   return (
@@ -87,89 +83,126 @@ export function CustomersPage() {
           <div className="mb-4">
             <label className="relative">
               <Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
-              <input className="input-sm w-72 !pl-8" placeholder="Cerca cliente o attività…" value={text} onChange={(e) => setText(e.target.value)} />
+              <input
+                className="input-sm w-72 !pl-8"
+                placeholder="Cerca cliente o attività…"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+              />
             </label>
           </div>
           <CustomerTodos text={text} />
         </>
       ) : (
         <>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Tabs
-          value={view}
-          onChange={setView}
-          options={[
-            { value: "active", label: `Attivi (${L.customers.length - archivedCount})` },
-            { value: "archived", label: `Archiviati (${archivedCount})` },
-            { value: "all", label: "Tutti" },
-          ]}
-        />
-        <label className="relative">
-          <Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
-          <input className="input-sm w-72 !pl-8" placeholder="Cerca per nome, referente, email…" value={text} onChange={(e) => setText(e.target.value)} />
-        </label>
-      </div>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <Tabs
+              value={view}
+              onChange={setView}
+              options={[
+                { value: "active", label: `Attivi (${L.customers.length - archivedCount})` },
+                { value: "archived", label: `Archiviati (${archivedCount})` },
+                { value: "all", label: "Tutti" },
+              ]}
+            />
+            <label className="relative">
+              <Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
+              <input
+                className="input-sm w-72 !pl-8"
+                placeholder="Cerca per nome, referente, email…"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+              />
+            </label>
+          </div>
 
-      <div className="card overflow-x-auto">
-        {list.length === 0 ? (
-          <Empty icon={<Building2 size={28} />}>{L.customers.length ? "Nessun cliente corrisponde alla ricerca." : "Non ci sono ancora clienti."}</Empty>
-        ) : (
-          <table className="w-full text-body-md">
-            <thead className="border-b border-line bg-bg">
-              <tr>
-                <th className="th">Cliente</th>
-                <th className="th">Contatti</th>
-                <th className="th text-right">Progetti</th>
-                <th className="th text-right">Lavori aperti</th>
-                <th className="th text-right">Lavori totali</th>
-                <th className="th text-right">Ore registrate</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {list.map((c) => {
-                const s = stats.get(c.id) ?? { projects: 0, open: 0, total: 0, hours: 0 };
-                return (
-                  <tr key={c.id} className="cursor-pointer hover:bg-bg" onClick={() => setEdit(c)}>
-                    <td className="td">
-                      <div className="flex items-center gap-2 font-medium">
-                        <button
-                          type="button"
-                          className="text-left font-medium hover:text-primary"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setEdit(c);
-                          }}
-                        >
-                          {c.name}
-                        </button>
-                        {c.archived && <Pill className="bg-subtle text-subtle-fg">Archiviato</Pill>}
-                      </div>
-                      {c.contact && <div className="text-body-sm text-muted">Referente: {c.contact}</div>}
-                    </td>
-                    <td className="td text-body-sm">
-                      {c.email && (
-                        <a href={`mailto:${c.email}`} onClick={(e) => e.stopPropagation()} className="flex items-center gap-1.5 hover:text-primary">
-                          <Mail size={13} className="text-muted" /> {c.email}
-                        </a>
-                      )}
-                      {c.phone && (
-                        <a href={`tel:${c.phone.replace(/\s+/g, "")}`} onClick={(e) => e.stopPropagation()} className="flex items-center gap-1.5 hover:text-primary">
-                          <Phone size={13} className="text-muted" /> {c.phone}
-                        </a>
-                      )}
-                      {!c.email && !c.phone && <span className="text-muted">—</span>}
-                    </td>
-                    <td className="td text-right tabular-nums">{s.projects}</td>
-                    <td className="td text-right tabular-nums">{s.open}</td>
-                    <td className="td text-right tabular-nums">{s.total}</td>
-                    <td className="td text-right tabular-nums">{fmtHours(s.hours)}</td>
+          <div className="card overflow-x-auto">
+            {list.length === 0 ? (
+              <Empty icon={<Building2 size={28} />}>
+                {L.customers.length ? "Nessun cliente corrisponde alla ricerca." : "Non ci sono ancora clienti."}
+              </Empty>
+            ) : (
+              <table className="w-full text-body-md">
+                <thead className="border-b border-line bg-bg">
+                  <tr>
+                    <th className="th">Cliente</th>
+                    <th className="th">Contatti</th>
+                    <th className="th text-right">Progetti</th>
+                    <th className="th text-right">Lavori aperti</th>
+                    <th className="th text-right">Lavori totali</th>
+                    <th className="th text-right">Ore registrate</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </div>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {list.map((c) => {
+                    const s = stats.get(c.id) ?? { projects: 0, open: 0, total: 0, hours: 0 };
+                    return (
+                      <tr key={c.id} className="cursor-pointer hover:bg-bg" onClick={() => setEdit(c)}>
+                        <td className="td">
+                          <div className="flex items-center gap-3">
+                            <Avatar name={c.name} size={30} />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 font-medium">
+                                <button
+                                  type="button"
+                                  className="text-left font-medium hover:text-primary"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEdit(c);
+                                  }}
+                                >
+                                  {c.name}
+                                </button>
+                                {c.archived && <Pill className="bg-subtle text-subtle-fg">Archiviato</Pill>}
+                              </div>
+                              {c.contact && (
+                                <div className="flex items-center gap-1 text-body-sm text-muted">
+                                  <UserRound size={12} className="shrink-0" /> {c.contact}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="td text-body-sm">
+                          {c.email && (
+                            <a
+                              href={`mailto:${c.email}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="flex items-center gap-1.5 hover:text-primary"
+                            >
+                              <Mail size={13} className="text-muted" /> {c.email}
+                            </a>
+                          )}
+                          {c.phone && (
+                            <a
+                              href={`tel:${c.phone.replace(/\s+/g, "")}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="flex items-center gap-1.5 hover:text-primary"
+                            >
+                              <Phone size={13} className="text-muted" /> {c.phone}
+                            </a>
+                          )}
+                          {!c.email && !c.phone && <span className="text-muted">—</span>}
+                        </td>
+                        <td className="td text-right tabular-nums">{s.projects}</td>
+                        <td className="td text-right tabular-nums">
+                          {s.open > 0 ? (
+                            <span className="rounded-full bg-primary-container px-2 py-0.5 font-medium text-on-primary-container">
+                              {s.open}
+                            </span>
+                          ) : (
+                            <span className="text-muted">0</span>
+                          )}
+                        </td>
+                        <td className="td text-right tabular-nums">{s.total}</td>
+                        <td className="td text-right tabular-nums">{fmtHours(s.hours)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
         </>
       )}
       {edit && <CustomerModal draft={edit} onClose={() => setEdit(null)} />}
@@ -220,7 +253,11 @@ function CustomerModal({ draft, onClose }: { draft: Draft; onClose: () => void }
             </Button>
           )}
           <Button onClick={onClose}>Annulla</Button>
-          <Button variant="primary" disabled={!f.name.trim() || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
+          <Button
+            variant="primary"
+            disabled={!f.name.trim() || save.isPending}
+            onClick={() => save.mutate(undefined, { onSuccess: onClose })}
+          >
             {editing ? "Salva" : "Crea cliente"}
           </Button>
         </>
@@ -240,7 +277,12 @@ function CustomerModal({ draft, onClose }: { draft: Draft; onClose: () => void }
           <input className="input" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} />
         </Field>
         <Field label="Note" className="col-span-2">
-          <textarea className="input min-h-20" value={f.notes} onChange={(e) => set("notes", e.target.value)} placeholder="Indirizzo, orari, accessi, accordi…" />
+          <textarea
+            className="input min-h-20"
+            value={f.notes}
+            onChange={(e) => set("notes", e.target.value)}
+            placeholder="Indirizzo, orari, accessi, accordi…"
+          />
         </Field>
         {editing && (
           <label className="col-span-2 flex items-start gap-2 rounded-md border border-line bg-bg p-3 text-body-md">
@@ -264,7 +306,8 @@ function CustomerModal({ draft, onClose }: { draft: Draft; onClose: () => void }
                   <li key={i.id} className="flex items-center gap-2">
                     <span className="mono text-muted">{itemCode(i.id)}</span>
                     <Link to={`/lavori/${i.id}`} onClick={onClose} className="min-w-0 flex-1 truncate hover:text-primary">
-                      {i.title}<RepeatMark item={i} />
+                      {i.title}
+                      <RepeatMark item={i} />
                     </Link>
                     <StatusBadge s={i.status} />
                   </li>

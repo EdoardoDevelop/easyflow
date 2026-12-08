@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   XCircle,
   Inbox,
+  PauseCircle,
   type LucideIcon,
 } from "lucide-react";
 import type { Category, Priority, ProjectStatus, Status, User } from "../lib/api";
@@ -128,6 +129,7 @@ export const TONE = {
   violet: "bg-violet-bg text-violet-text",
   teal: "bg-teal-bg text-teal-text",
   slate: "bg-info-bg text-info-text",
+  red: "bg-danger-bg text-danger-text",
 } as const;
 export type Tone = keyof typeof TONE;
 
@@ -208,9 +210,22 @@ export function ChoiceChips<T extends string>({
   );
 }
 
-export const ProjectStatusBadge = ({ s }: { s: ProjectStatus }) => (
-  <Pill className={PROJECT_STATUS_CLASS[s]}>{PROJECT_STATUS_LABEL[s]}</Pill>
-);
+const PROJECT_STATUS_ICON: Record<ProjectStatus, LucideIcon> = {
+  planned: CalendarClock,
+  active: CircleDot,
+  on_hold: PauseCircle,
+  done: CheckCircle2,
+};
+
+export function ProjectStatusBadge({ s }: { s: ProjectStatus }) {
+  const Icon = PROJECT_STATUS_ICON[s];
+  return (
+    <Pill className={PROJECT_STATUS_CLASS[s]}>
+      <Icon size={13} strokeWidth={2.2} />
+      {PROJECT_STATUS_LABEL[s]}
+    </Pill>
+  );
+}
 
 // ---------------------------------------------------------------- avatar
 
@@ -563,10 +578,30 @@ export function Field({
   );
 }
 
-export function Kpi({ label, value, hint, tone, to }: { label: string; value: ReactNode; hint?: ReactNode; tone?: string; to?: string }) {
+export function Kpi({
+  label,
+  value,
+  hint,
+  tone,
+  to,
+  icon,
+  iconTone = "slate",
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: ReactNode;
+  tone?: string;
+  to?: string;
+  /** Icona colorata accanto all'etichetta, per riconoscere il numero senza leggerlo. */
+  icon?: LucideIcon;
+  iconTone?: Tone;
+}) {
   const body = (
     <>
-      <div className="text-label-sm font-medium text-muted">{label}</div>
+      <div className="flex items-center gap-2 text-label-sm font-medium text-muted">
+        {icon && <IconTile icon={icon} tone={iconTone} size={22} />}
+        {label}
+      </div>
       <div className={cx("mt-1 text-[28px] leading-9 font-semibold tabular-nums", tone)}>{value}</div>
       {hint && <div className="mt-0.5 text-body-sm text-muted">{hint}</div>}
     </>

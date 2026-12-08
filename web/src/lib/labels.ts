@@ -97,7 +97,7 @@ export const PROJECT_STATUS_LABEL: Record<ProjectStatus, string> = {
 };
 
 export const PROJECT_STATUS_CLASS: Record<ProjectStatus, string> = {
-  planned: "bg-subtle text-subtle-fg",
+  planned: "bg-violet-bg text-violet-text",
   active: "bg-success-bg text-success-text",
   on_hold: "bg-warning-bg text-warning-text",
   done: "bg-primary-container text-on-primary-container",

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Link } from "react-router";
-import { Clock } from "lucide-react";
+import { AlertTriangle, Ban, CalendarClock, CheckCircle2, CircleDot, Clock, History, Inbox, Shapes, UserRound, Users } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { Avatar, Button, Card, CategoryBadge, Empty, Kpi, Loading, Person, PriorityBadge, Progress, StatusBadge } from "../components/ui";
 import { ContextLine, DueDate, RepeatMark } from "../components/WorkRefs";
@@ -64,27 +64,56 @@ export function Dashboard() {
 
       {/* Sul telefono prima «Il mio lavoro», poi i numeri del team. */}
       <div className="order-3 mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:order-none lg:mt-0 lg:mb-6 lg:grid-cols-5">
-        <Kpi label="Lavori attivi" value={working.length} hint={`tra ${owners.size} responsabili`} to="/lavori" />
+        <Kpi
+          label="Lavori attivi"
+          icon={CircleDot}
+          iconTone="blue"
+          value={working.length}
+          hint={`tra ${owners.size} responsabili`}
+          to="/lavori"
+        />
         <Kpi
           label="Backlog"
+          icon={Inbox}
+          iconTone="slate"
           value={backlog.length}
           hint={`${backlog.filter((i) => !i.owner_id).length} senza responsabile`}
           to="/backlog"
         />
-        <Kpi label="Scaduti" value={overdue.length} hint="Da gestire" tone={overdue.length ? "text-danger" : undefined} to="/lavori?scaduti=1" />
+        <Kpi
+          label="Scaduti"
+          icon={AlertTriangle}
+          iconTone={overdue.length ? "red" : "slate"}
+          value={overdue.length}
+          hint="Da gestire"
+          tone={overdue.length ? "text-danger" : undefined}
+          to="/lavori?scaduti=1"
+        />
         <Kpi
           label="Bloccati"
+          icon={Ban}
+          iconTone={blocked.length ? "amber" : "slate"}
           value={blocked.length}
           hint="In attesa di sblocco"
           tone={blocked.length ? "text-warning" : undefined}
           to="/lavori?stato=blocked"
         />
-        <Kpi label="Completati nel mese" value={doneMonth.length} hint="dal 1° del mese" tone="text-success" to="/archivio" />
+        <Kpi
+          label="Completati nel mese"
+          icon={CheckCircle2}
+          iconTone="green"
+          value={doneMonth.length}
+          hint="dal 1° del mese"
+          tone="text-success"
+          to="/archivio"
+        />
       </div>
 
       <div className="order-2 grid grid-cols-1 gap-6 lg:order-none xl:grid-cols-[1fr_360px]">
         <div className="min-w-0 space-y-6">
           <Card
+            icon={UserRound}
+            tone="violet"
             title={
               <>
                 Il mio lavoro <span className="rounded-full bg-subtle px-2 text-label-sm text-subtle-fg">{mine.length}</span>
@@ -105,7 +134,8 @@ export function Dashboard() {
                     <span className="mono hidden w-14 shrink-0 sm:block">{itemCode(i.id)}</span>
                     <div className="min-w-0 flex-1">
                       <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium break-words hover:text-primary" title={i.title}>
-                        {i.title}<RepeatMark item={i} />
+                        {i.title}
+                        <RepeatMark item={i} />
                       </Link>
                       <div className="mt-0.5 flex items-center gap-2">
                         <CategoryBadge c={i.category} />
@@ -127,6 +157,8 @@ export function Dashboard() {
           </Card>
 
           <Card
+            icon={CalendarClock}
+            tone="amber"
             title="Scadenze (prossimi 14 giorni)"
             actions={
               <Link to="/timeline" className="text-body-sm font-medium text-primary">
@@ -151,7 +183,8 @@ export function Dashboard() {
                     <tr key={i.id} className="hover:bg-bg">
                       <td className="td max-w-0 w-full">
                         <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium break-words hover:text-primary" title={i.title}>
-                          {i.title}<RepeatMark item={i} />
+                          {i.title}
+                          <RepeatMark item={i} />
                         </Link>
                         <ContextLine item={i} className="block truncate" />
                       </td>
@@ -174,7 +207,9 @@ export function Dashboard() {
 
         <div className="space-y-6">
           <Card
-            title="Carico del team (questa settimana)"
+            icon={Users}
+            tone="teal"
+            title="Carico della settimana"
             actions={
               <Link to="/team/carico" className="text-body-sm font-medium text-primary">
                 Vista team
@@ -203,7 +238,7 @@ export function Dashboard() {
             <p className="text-label-sm text-muted">Ore rimanenti stimate distribuite fino alla scadenza. n.s. = lavori non stimati.</p>
           </Card>
 
-          <Card title="Lavoro attivo per categoria" bodyClass="space-y-3 p-4">
+          <Card icon={Shapes} tone="blue" title="Lavoro attivo per categoria" bodyClass="space-y-3 p-4">
             {byCat.map(([c, n]) => (
               <Link key={c.key} to={`/lavori?categoria=${c.key}`} className="block">
                 <div className="mb-1 flex justify-between text-body-sm">
@@ -215,7 +250,7 @@ export function Dashboard() {
             ))}
           </Card>
 
-          <Card title="Aggiornati di recente">
+          <Card icon={History} tone="slate" title="Aggiornati di recente">
             {(activity.data ?? []).length === 0 ? (
               <Empty>Ancora nessuna attività.</Empty>
             ) : (

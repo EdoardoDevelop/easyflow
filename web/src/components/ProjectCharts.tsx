@@ -7,7 +7,8 @@ import type { WorkItem } from "../lib/api";
 import { useLookups } from "../lib/hooks";
 import { PRIORITIES, PRIORITY_LABEL } from "../lib/labels";
 import { isOverdue } from "../lib/workload";
-import { Card } from "./ui";
+import { Flag, PieChart, Users, type LucideIcon } from "lucide-react";
+import { Card, type Tone } from "./ui";
 
 const SEGMENTS = [
   {
@@ -65,7 +66,7 @@ export function ProjectCharts({ items, projectId }: { items: WorkItem[]; project
 
   return (
     <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
-      <Card title="Stato dei lavori" bodyClass="p-4">
+      <Card icon={PieChart} tone="blue" title="Stato dei lavori" bodyClass="p-4">
         <div className="mb-3 flex items-baseline gap-2">
           <span className="text-headline-lg font-semibold tabular-nums">{open.length}</span>
           <span className="text-body-md text-muted">{open.length === 1 ? "lavoro da chiudere" : "lavori da chiudere"}</span>
@@ -97,17 +98,29 @@ export function ProjectCharts({ items, projectId }: { items: WorkItem[]; project
           ))}
         </ul>
       </Card>
-      <BarList title="Aperti per priorità" rows={byPriority} empty="Nessun lavoro aperto." />
-      <BarList title="Aperti per responsabile" rows={byOwner} empty="Nessun lavoro aperto." />
+      <BarList icon={Flag} tone="amber" title="Aperti per priorità" rows={byPriority} empty="Nessun lavoro aperto." />
+      <BarList icon={Users} tone="violet" title="Aperti per responsabile" rows={byOwner} empty="Nessun lavoro aperto." />
     </div>
   );
 }
 
-function BarList({ title, rows, empty }: { title: string; rows: { key: string; label: string; n: number }[]; empty: string }) {
+function BarList({
+  title,
+  rows,
+  empty,
+  icon,
+  tone,
+}: {
+  title: string;
+  rows: { key: string; label: string; n: number }[];
+  empty: string;
+  icon: LucideIcon;
+  tone: Tone;
+}) {
   const max = Math.max(1, ...rows.map((r) => r.n));
   const total = rows.reduce((s, r) => s + r.n, 0);
   return (
-    <Card title={title} bodyClass="p-4">
+    <Card icon={icon} tone={tone} title={title} bodyClass="p-4">
       {total === 0 ? (
         <p className="py-4 text-center text-body-sm text-muted">{empty}</p>
       ) : (
