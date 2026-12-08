@@ -67,6 +67,18 @@ Aggiornato all'8 dicembre 2026, versione **0.5.6** (l'app si chiamava TeamFlow f
   in «Nuovo lavoro» e in *Clienti → Da fare*, la vista con le cose aperte raggruppate per cliente. Solo interfaccia:
   sono lavori normali, nessuna migrazione.
 
+- **Menzioni e notifiche push** (0.5.7): «@Nome Cognome» (o solo «@Nome» se è unico) in un commento registra
+  un'attività `mentioned` (dettaglio = id della persona), stessa regola in `server/src/mentions.rs` e
+  `web/src/lib/mentions.ts`; casella con suggerimenti `components/MentionInput.tsx`, menzioni evidenziate (`Markdown
+  highlight`). **Web Push** (`server/src/push.rs`, migrazione `0015`): iscrizioni in `push_subscriptions`, chiave VAPID
+  generata al primo uso in `push_state` (mai in `settings`, che è leggibile da tutti), `GET /api/push/key`,
+  `POST /api/push/subscriptions` e `/api/push/unsubscribe` (solo verso i servizi push noti: Google, Apple, Microsoft,
+  Mozilla). Un compito in sottofondo ogni 15 s legge le attività nuove e manda gli stessi avvisi del campanello; alle
+  8 il promemoria delle scadenze. Cifratura RFC 8291 provata sull'esempio dell'RFC; Google risponde 201. Nel browser,
+  con le push accese, l'app non ripete le notifiche (`Seen.push`); il service worker non le mostra se EasyFlow è in
+  primo piano. App desktop: chiudendo la finestra resta nell'area di notifica (`tray-icon`, `single-instance`), da lì
+  «Esci da EasyFlow». iPhone: push solo con la PWA aggiunta alla schermata Home.
+
 - **Usabilità** (0.5.6): stato, priorità, responsabile e scadenza si cambiano dalla cella in Tutti i lavori e nel
   Backlog (`components/InlineEdit.tsx`); ogni cambio rapido passa da `changeItems` di `lib/undo.ts`, che salva in un
   colpo solo (`api.batch` → `localMutateMany` in `sync.ts`: un ricalcolo e un salvataggio per tutto il gruppo) e

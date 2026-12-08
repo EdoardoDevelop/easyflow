@@ -27,7 +27,7 @@ pub struct Api(pub Router);
 
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-const STATUS: &[(&str, &str)] = &[
+pub(crate) const STATUS: &[(&str, &str)] = &[
     ("inbox", "Da smistare"),
     ("planned", "Pianificato"),
     ("in_progress", "In corso"),
@@ -1007,6 +1007,10 @@ async fn run_tool(ctx: &Ctx, name: &str, a: &Args) -> Result<Value, String> {
                         d.parse::<i64>().ok().and_then(|id| r.user(&json!(id)).as_str().map(String::from)).unwrap_or("nessuno".into())
                     ),
                     "commented" => "ha commentato".into(),
+                    "mentioned" => format!(
+                        "ha menzionato {} in un commento",
+                        d.parse::<i64>().ok().and_then(|id| r.user(&json!(id)).as_str().map(String::from)).unwrap_or("qualcuno".into())
+                    ),
                     "logged" => format!("ha registrato {d} ore"),
                     "project_created" => "ha creato il progetto".into(),
                     "project_status" => format!("ha impostato lo stato del progetto «{}»", label(PROJECT_STATUS, &x["detail"]).as_str().unwrap_or(d)),

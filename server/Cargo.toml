@@ -13,12 +13,18 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+aes-gcm = "0.10"
 argon2 = "0.5"
 base64 = "0.22"
 axum = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
+hkdf = "0.12"
 mime_guess = "2"
+# Notifiche push: cifratura RFC 8291 e firma VAPID (ES256).
+p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
+# TLS con ring e certificati inclusi: nessuna dipendenza di sistema nel container.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 rust-embed = "8"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

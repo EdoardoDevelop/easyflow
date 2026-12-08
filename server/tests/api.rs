@@ -838,3 +838,29 @@ async fn le_viste_salvate_sono_personali_e_si_sincronizzano() {
     a.ok("PUT", "/api/views", Some(json!([]))).await;
     assert_eq!(a.ok("GET", "/api/views", None).await, json!([]));
 }
+
+#[tokio::test]
+async fn menzioni_nei_commenti_e_iscrizioni_push() {
+    let a = app().await;
+    let (mid, member) = a.member("menzioni@prova.test").await;
+    let id = a.item(json!({ "title": "Firewall" })).await;
+    a.ok("POST", &format!("/api/work-items/{id}/comments"), Some(json!({ "body": "@Membro Prova puoi guardare? (scritto a membro@ditta.it)" })))
+        .await;
+    let act = a.ok("GET", &format!("/api/activity?work_item_id={id}"), None).await;
+    let mentions: Vec<&Value> = act.as_array().unwrap().iter().filter(|x| x["action"] == "mentioned").collect();
+    assert_eq!(mentions.len(), 1);
+    assert_eq!(mentions[0]["detail"], mid.to_string());
+
+    // Chiave pubblica del server: sempre la stessa.
+    let k1 = a.ok("GET", "/api/push/key", None).await["key"].clone();
+    assert_eq!(a.ok("GET", "/api/push/key", None).await["key"], k1);
+    // Iscrizione: solo verso i servizi push dei browser e con chiavi valide.
+    let bad = json!({ "endpoint": "https://127.0.0.1/x", "keys": { "p256dh": "AA", "auth": "AA" } });
+    assert_eq!(call(&a.router, "POST", "/api/push/subscriptions", Some(&member), Some(bad)).await.0, StatusCode::BAD_REQUEST);
+    let key = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
+    let sub = json!({ "endpoint": "https://fcm.googleapis.com/fcm/send/prova", "keys": { "p256dh": key, "auth": "BTBZMqHH6r4Tts7J_aSIgg" } });
+    let (st, _) = call(&a.router, "POST", "/api/push/subscriptions", Some(&member), Some(sub.clone())).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = call(&a.router, "POST", "/api/push/unsubscribe", Some(&member), Some(sub)).await;
+    assert_eq!(st, StatusCode::OK);
+}

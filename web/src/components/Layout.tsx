@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { getStatus, logout, onRejected } from "../lib/local/sync";
+import { pushUnsubscribe } from "../lib/notify";
 import { Logo } from "./Logo";
 import { SyncIndicator } from "./SyncIndicator";
 import { TimerPill } from "./TimerPill";
@@ -184,6 +185,8 @@ function UserMenu() {
                   }))
                 )
                   return;
+                // Questo browser non deve più ricevere gli avvisi di chi esce.
+                if (me) await pushUnsubscribe(me.id);
                 await logout();
                 qc.clear();
               }}

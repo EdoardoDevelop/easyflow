@@ -45,6 +45,9 @@ pub fn routes() -> Router<AppState> {
         .route("/my-day", get(list_my_day))
         .route("/my-day/{id}", put(add_my_day).delete(remove_my_day))
         .route("/views", get(list_views).put(put_views))
+        .route("/push/key", get(crate::push::key))
+        .route("/push/subscriptions", post(crate::push::subscribe))
+        .route("/push/unsubscribe", post(crate::push::unsubscribe))
         .route("/tasks", get(list_tasks))
         .route("/tasks/{id}", patch(update_task).delete(delete_task))
         .route("/time-entries", get(list_time).post(create_time))
@@ -996,6 +999,13 @@ async fn create_comment(
         .fetch_one(&s.db)
         .await?;
     log_activity(&s.db, Some(u.id), Some(id), item.project_id, "commented", "").await?;
+    // Chi è menzionato («@Nome») riceve un avviso anche se il lavoro non è suo.
+    let people: Vec<(i64, String)> = sqlx::query_as("SELECT id, name FROM users WHERE active = 1").fetch_all(&s.db).await?;
+    for who in crate::mentions::mentioned(&b.body, &people) {
+        if who != u.id {
+            log_activity(&s.db, Some(u.id), Some(id), item.project_id, "mentioned", &who.to_string()).await?;
+        }
+    }
     let c = sqlx::query_as(
         "SELECT c.id, c.work_item_id, c.author_id, u.name AS author_name, c.body, c.created_at
          FROM comments c LEFT JOIN users u ON u.id = c.author_id WHERE c.id = ?",

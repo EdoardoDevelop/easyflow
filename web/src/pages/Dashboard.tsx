@@ -292,6 +292,8 @@ export function ActivityText({ a, showItem = true }: { a: Activity; showItem?: b
         return `ha assegnato a ${L.user(Number(a.detail))?.name ?? "nessuno"}`;
       case "commented":
         return "ha commentato";
+      case "mentioned":
+        return `ha menzionato ${L.user(Number(a.detail))?.name ?? "qualcuno"} in`;
       case "logged":
         return `ha registrato ${fmtHours(Number(a.detail))} su`;
       case "project_created":

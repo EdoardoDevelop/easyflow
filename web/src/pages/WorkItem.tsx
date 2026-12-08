@@ -3,6 +3,7 @@ import { MyDayButton } from "../components/MyDayButton";
 import { Link, useNavigate, useParams } from "react-router";
 import { RepeatMark } from "../components/WorkRefs";
 import { CheckCircle2, ExternalLink, Pencil, Play, Plus, RotateCcw, Square, Trash2, X } from "lucide-react";
+import { MentionInput, useMentionHighlight } from "../components/MentionInput";
 import { useDialogs } from "../components/dialogs";
 import {
   Avatar,
@@ -194,11 +195,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
                   <RotateCcw size={14} /> Riapri
                 </Button>
               ) : (
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => void changeItems([item], { status: "done" }, "completato")}
-                >
+                <Button size="sm" variant="primary" onClick={() => void changeItems([item], { status: "done" }, "completato")}>
                   <CheckCircle2 size={14} /> Completa
                 </Button>
               )}
@@ -818,6 +815,7 @@ function Comments({ item }: { item: WorkItemDetail }) {
   const L = useLookups();
   const [body, setBody] = useState("");
   const post = useAction((b: string) => api.post(`/work-items/${item.id}/comments`, { body: b }));
+  const highlight = useMentionHighlight();
   return (
     <Card icon={MessageSquare} tone="violet" title={`Commenti (${item.comments.length})`}>
       <ul className="divide-y divide-line">
@@ -829,7 +827,7 @@ function Comments({ item }: { item: WorkItemDetail }) {
                 <span className="font-medium">{c.author_name ?? "—"}</span>{" "}
                 <span className="text-muted">· {fmtDateTime(c.created_at)}</span>
               </div>
-              <Markdown text={c.body} className="mt-1" />
+              <Markdown text={c.body} className="mt-1" highlight={highlight} />
             </div>
           </li>
         ))}
@@ -841,12 +839,11 @@ function Comments({ item }: { item: WorkItemDetail }) {
           if (body.trim()) post.mutate(body.trim(), { onSuccess: () => setBody("") });
         }}
       >
-        <textarea
-          className="input min-h-10 flex-1 resize-y"
-          rows={2}
-          placeholder="Aggiornamento per il team (Markdown, Ctrl+Invio per pubblicare)…"
+        <MentionInput
+          className="input min-h-10 w-full resize-y"
+          placeholder="Aggiornamento per il team: @nome per avvisare qualcuno (Ctrl+Invio per pubblicare)…"
           value={body}
-          onChange={(e) => setBody(e.target.value)}
+          onChange={setBody}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) (e.currentTarget.form as HTMLFormElement).requestSubmit();
           }}

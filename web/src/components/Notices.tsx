@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
-import { Bell, BellOff, BellRing, CalendarClock, CircleDot, MessageSquare, UserPlus } from "lucide-react";
+import { AtSign, Bell, BellOff, BellRing, CalendarClock, CircleDot, MessageSquare, UserPlus } from "lucide-react";
 import { useActivity, useItems, useLookups, useMe } from "../lib/hooks";
 import { todayISO, fmtAgo } from "../lib/dates";
 import {
@@ -11,6 +11,8 @@ import {
   markRead,
   noticesFor,
   notifySystem,
+  pushSupported,
+  refreshPush,
   setSystemNotices,
   systemPermission,
   useSeen,
@@ -18,9 +20,10 @@ import {
   type Permission,
 } from "../lib/notify";
 import { Avatar, cx } from "./ui";
+import { isDesktop } from "../lib/config";
 import { toast } from "./toast";
 
-const KIND_ICON = { assigned: UserPlus, created: UserPlus, comment: MessageSquare, status: CircleDot, due: CalendarClock };
+const KIND_ICON = { assigned: UserPlus, created: UserPlus, comment: MessageSquare, mention: AtSign, status: CircleDot, due: CalendarClock };
 
 /** Avvisi di chi usa l'app, calcolati dalla copia locale. */
 function useNotices(): Notice[] {
@@ -43,6 +46,7 @@ export function NoticeBell() {
   const L = useLookups();
   const [open, setOpen] = useState(false);
   const [perm, setPerm] = useState<Permission>("default");
+  const [busy, setBusy] = useState(false);
   const unread = notices.filter((n) => !seen.read.includes(n.key));
 
   // Prima volta su questo dispositivo: la cronologia passata conta come vista.
@@ -56,6 +60,9 @@ export function NoticeBell() {
   useEffect(() => {
     if (open) void systemPermission().then(setPerm);
   }, [open]);
+  useEffect(() => {
+    void refreshPush(me.id);
+  }, [me.id]);
 
   const go = (n: Notice) => {
     markRead(me.id, [n.key]);
@@ -63,9 +70,13 @@ export function NoticeBell() {
     navigate(n.to);
   };
   const toggleSystem = async () => {
-    const next = await setSystemNotices(me.id, !seen.system);
+    setBusy(true);
+    const next = await setSystemNotices(me.id, !seen.system).finally(() => setBusy(false));
     setPerm(next);
-    if (!seen.system && next === "granted") toast("Notifiche attive su questo dispositivo");
+    if (!seen.system && next === "granted")
+      toast(
+        pushSupported() ? "Notifiche attive su questo dispositivo, anche con EasyFlow chiuso" : "Notifiche attive su questo dispositivo",
+      );
     if (!seen.system && next === "denied")
       toast("Le notifiche sono bloccate: consentile nelle impostazioni del browser o di Windows per questo sito", {
         tone: "error",
@@ -155,14 +166,28 @@ export function NoticeBell() {
                 {seen.system ? <BellRing size={16} className="text-primary" /> : <BellOff size={16} className="text-muted" />}
                 <span className="min-w-0 flex-1 text-subtle-fg">
                   Notifiche del sistema su questo dispositivo
+                  {busy && <span className="block text-label-sm text-muted">Un momento…</span>}
+                  {!busy && seen.system && (
+                    <span className="block text-label-sm text-muted">
+                      {seen.push
+                        ? "Arrivano anche con EasyFlow chiuso."
+                        : isDesktop
+                          ? "Arrivano anche con la finestra chiusa: EasyFlow resta accanto all'orologio."
+                          : "Arrivano mentre EasyFlow è aperto, anche ridotto a icona."}
+                    </span>
+                  )}
                   {perm === "denied" && <span className="block text-danger">Bloccate: vanno consentite nelle impostazioni.</span>}
                 </span>
                 <button
                   role="switch"
                   aria-checked={seen.system}
                   aria-label="Notifiche del sistema"
+                  disabled={busy}
                   onClick={() => void toggleSystem()}
-                  className={cx("relative h-6 w-10 shrink-0 rounded-full transition-colors", seen.system ? "bg-primary" : "bg-line-strong")}
+                  className={cx(
+                    "relative h-6 w-10 shrink-0 rounded-full transition-colors disabled:opacity-60",
+                    seen.system ? "bg-primary" : "bg-line-strong",
+                  )}
                 >
                   <span
                     className={cx(

@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from "react";
 import type { Activity, User, WorkItem } from "./api";
 import { isDesktop } from "./config";
+import { api } from "./api";
 import { STATUS_LABEL, involves, itemCode } from "./labels";
 import { addDays } from "./dates";
 import { isOverdue } from "./workload";
@@ -18,7 +19,7 @@ export interface Notice {
   /** Id dell'attività (0 per il promemoria delle scadenze): serve per sapere cosa è nuovo. */
   activityId: number;
   at: string;
-  kind: "assigned" | "created" | "comment" | "status" | "due";
+  kind: "assigned" | "created" | "comment" | "mention" | "status" | "due";
   actorId: number | null;
   itemId: number | null;
   title: string;
@@ -32,12 +33,16 @@ const name = (users: User[], id: number | null) => users.find((u) => u.id === id
  * Avvisi per `me`, dal più recente. Contano solo le azioni degli altri:
  * - assegnazione a me (o lavoro creato già assegnato a me);
  * - commento su un lavoro in cui sono coinvolto o che ho creato;
+ * - menzione («@Nome») in un commento, su qualsiasi lavoro (al posto dell'avviso del commento);
  * - cambio di stato di un lavoro di cui sono responsabile o che ho creato;
  * - una volta al giorno, i miei lavori aperti scaduti o in scadenza oggi.
  */
 export function noticesFor(activity: Activity[], items: WorkItem[], users: User[], me: number, today: string): Notice[] {
   const byId = new Map(items.map((i) => [i.id, i]));
   const out: Notice[] = [];
+  // Commento in cui sono menzionato: basta l'avviso della menzione.
+  const commentKey = (a: Activity) => `${a.work_item_id}|${a.actor_id}|${a.created_at.slice(0, 16)}`;
+  const mentionedMe = new Set(activity.filter((a) => a.action === "mentioned" && a.detail === String(me)).map(commentKey));
   for (const a of activity) {
     if (a.actor_id === me || a.actor_id === null || a.id <= 0 || a.work_item_id === null) continue;
     const w = byId.get(a.work_item_id);
@@ -49,7 +54,9 @@ export function noticesFor(activity: Activity[], items: WorkItem[], users: User[
       out.push({ ...base, kind: "assigned", title, text: `${who} ti ha assegnato questo lavoro` });
     else if (a.action === "created" && w.owner_id === me)
       out.push({ ...base, kind: "created", title, text: `${who} ha creato questo lavoro per te` });
-    else if (a.action === "commented" && (involves(w, me) || w.created_by === me))
+    else if (a.action === "mentioned" && a.detail === String(me))
+      out.push({ ...base, kind: "mention", title, text: `${who} ti ha menzionato in un commento` });
+    else if (a.action === "commented" && (involves(w, me) || w.created_by === me) && !mentionedMe.has(commentKey(a)))
       out.push({ ...base, kind: "comment", title, text: `${who} ha scritto un commento` });
     else if (a.action === "status" && (w.owner_id === me || w.created_by === me) && a.detail in STATUS_LABEL)
       out.push({
@@ -97,6 +104,8 @@ interface Seen {
   dueNotified: string;
   /** Notifiche del sistema accese su questo dispositivo. */
   system: boolean;
+  /** Iscritto alle notifiche push del server: arrivano anche ad app chiusa, e l'app non le ripete. */
+  push?: boolean;
 }
 
 const KEY = (me: number) => `ef_notices_${me}`;
@@ -169,6 +178,64 @@ export async function systemPermission(): Promise<Permission> {
   return typeof Notification === "undefined" ? "unsupported" : Notification.permission;
 }
 
+// ------------------------------------------------------------------ notifiche push (browser e telefono)
+
+/** Il browser sa ricevere notifiche push (l'app desktop no: lì le manda l'app stessa). */
+export const pushSupported = () =>
+  !isDesktop &&
+  typeof navigator !== "undefined" &&
+  "serviceWorker" in navigator &&
+  typeof window !== "undefined" &&
+  "PushManager" in window;
+
+function keyBytes(b64: string) {
+  const s = atob(b64.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (b64.length % 4)) % 4));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+
+/** Iscrive questo browser alle notifiche push del server (o rinnova l'iscrizione). */
+export async function pushSubscribe(): Promise<boolean> {
+  if (!pushSupported()) return false;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return false;
+    const { key } = await api.get<{ key: string }>("/push/key");
+    let sub = await reg.pushManager.getSubscription();
+    try {
+      sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
+    } catch {
+      // Iscrizione fatta con un'altra chiave (altro server): si rifà.
+      await sub?.unsubscribe();
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
+    }
+    await api.post("/push/subscriptions", sub.toJSON());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Toglie l'iscrizione di questo browser (spegnendo le notifiche o uscendo). */
+export async function pushUnsubscribe(me: number) {
+  if (load(me).push) save(me, { ...load(me), push: false });
+  if (!pushSupported()) return;
+  try {
+    const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+    if (!sub) return;
+    await api.post("/push/unsubscribe", { endpoint: sub.endpoint }).catch(() => undefined);
+    await sub.unsubscribe();
+  } catch {
+    /* già tolta */
+  }
+}
+
+/** All'apertura: se le push erano accese, l'iscrizione viene ricontrollata (il browser a volte la rinnova). */
+export async function refreshPush(me: number) {
+  const s = load(me);
+  if (!s.system || !s.push || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  if (!(await pushSubscribe())) save(me, { ...load(me), push: false });
+}
+
 /** Accende o spegne le notifiche del sistema su questo dispositivo (accendendo, chiede il permesso). */
 export async function setSystemNotices(me: number, on: boolean): Promise<Permission> {
   let perm = await systemPermission();
@@ -180,7 +247,10 @@ export async function setSystemNotices(me: number, on: boolean): Promise<Permiss
       perm = await Notification.requestPermission();
     }
   }
-  save(me, { ...load(me), system: on && perm === "granted" });
+  const system = on && perm === "granted";
+  if (!system) await pushUnsubscribe(me);
+  const push = system && (await pushSubscribe());
+  save(me, { ...load(me), system, push });
   return perm;
 }
 
@@ -219,7 +289,8 @@ export function notifySystem(me: number, notices: Notice[], today: string, open:
     notifiedUpTo: Math.max(s.notifiedUpTo, ...fresh.map((n) => n.activityId)),
     dueNotified: due ? today : s.dueNotified,
   });
-  if (!s.system) return;
+  // Con le push le notifiche arrivano dal server (anche ad app chiusa): l'app non le ripete.
+  if (!s.system || s.push) return;
   // Solo novità recenti: dopo giorni offline non si riversa tutto sul sistema (resta nel campanello).
   const recent = fresh.filter((n) => n.at >= addDays(today, -1));
   const list = recent.length > 3 ? recent.slice(-2) : recent;

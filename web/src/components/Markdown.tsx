@@ -67,8 +67,15 @@ export function parseBlocks(src: string): Block[] {
 const SAFE_URL = /^(https?:\/\/|mailto:)/i;
 
 /** Testo in linea: `codice`, **grassetto**, [testo](indirizzo) e indirizzi nudi diventano link. */
-export function inline(text: string, keyBase = "i"): ReactNode[] {
-  const out: ReactNode[] = [];
+/** Evidenzia parti del testo semplice (es. le menzioni): riceve il testo, restituisce i pezzi. */
+/** Testo con grassetto, codice e link. */
+export const inline = (text: string, keyBase = "i") => inlineMd(text, keyBase);
+
+export type Highlight = (text: string, key: string) => ReactNode[];
+
+export function inlineMd(text: string, keyBase = "i", hl?: Highlight): ReactNode[] {
+  const raw: ReactNode[] = [];
+  const out = { push: (...n: ReactNode[]) => raw.push(...n) };
   const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\([^)\s]+\))|((?:https?:\/\/)[^\s<>()]+[^\s<>().,;:!?'"])/g;
   let last = 0;
   let m: RegExpExecArray | null;
@@ -105,7 +112,7 @@ export function inline(text: string, keyBase = "i"): ReactNode[] {
     last = re.lastIndex;
   }
   if (last < text.length) out.push(text.slice(last));
-  return out;
+  return hl ? raw.flatMap((n, i) => (typeof n === "string" ? hl(n, `${keyBase}-h${i}`) : [n])) : raw;
 }
 
 function ExtLink({ href, children }: { href: string; children: ReactNode }) {
@@ -121,7 +128,8 @@ function ExtLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-export function Markdown({ text, className }: { text: string; className?: string }) {
+export function Markdown({ text, className, highlight }: { text: string; className?: string; highlight?: Highlight }) {
+  const inline = (t: string, k?: string) => inlineMd(t, k, highlight);
   const blocks = parseBlocks(text);
   return (
     <div className={`space-y-2 text-body-md leading-relaxed break-words text-subtle-fg ${className ?? ""}`}>

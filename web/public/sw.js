@@ -109,6 +109,32 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
+// Notifica push dal server (avvisi e promemoria), anche con EasyFlow chiuso. Se EasyFlow è aperto e in primo
+// piano non serve: l'avviso è già nel campanello.
+self.addEventListener("push", (event) => {
+  let d = {};
+  try {
+    d = event.data ? event.data.json() : {};
+  } catch {
+    d = { body: event.data ? event.data.text() : "" };
+  }
+  event.waitUntil(
+    (async () => {
+      const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      if (wins.some((w) => w.focused && w.visibilityState === "visible")) return;
+      await self.registration.showNotification(d.title || "EasyFlow", {
+        body: d.body || "",
+        tag: d.tag,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        data: { url: d.url || "/" },
+      });
+    })(),
+  );
+});
+
+// Il browser ha rinnovato l'iscrizione: la si ripresenta al server alla prossima apertura (`refreshPush`).
+
 // Clic su una notifica degli avvisi: si torna a EasyFlow (finestra già aperta, se c'è) sulla pagina indicata.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();

@@ -18,6 +18,7 @@ import {
 import { addDays, diffDays } from "../dates";
 import { displayConfigError } from "../displayConfig";
 import { normalizeRecurrence } from "../recurrence";
+import { mentioned } from "../mentions";
 
 type Rows<T> = Record<string, T>;
 
@@ -764,6 +765,12 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
     };
     r.comments[c.id] = c;
     logActivity(r, ctx, { work_item_id: w.id, project_id: w.project_id, action: "commented", detail: "" });
+    // Come il server: chi è menzionato («@Nome») riceve un avviso.
+    for (const who of mentioned(
+      c.body,
+      r.users.filter((u) => u.active),
+    ))
+      if (who !== me.id) logActivity(r, ctx, { work_item_id: w.id, project_id: w.project_id, action: "mentioned", detail: String(who) });
     return c;
   }
   // ---- la mia giornata (personale)

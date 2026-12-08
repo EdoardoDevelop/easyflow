@@ -12,12 +12,15 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# tray-icon: chiudendo la finestra EasyFlow resta accanto all'orologio e gli avvisi continuano ad arrivare.
+tauri = { version = "2", features = ["tray-icon"] }
 # Aggiornamenti dalle release GitHub e riavvio dopo l'installazione.
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 # Notifiche di Windows per gli avvisi (lavori assegnati, commenti, scadenze).
 tauri-plugin-notification = "2"
+# Riaprendo EasyFlow mentre è già attivo (accanto all'orologio) si mostra la finestra esistente.
+tauri-plugin-single-instance = "2"
 # Usato da `generate_context!` per la sezione `plugins` di tauri.conf.json.
 serde_json = "1"
 
