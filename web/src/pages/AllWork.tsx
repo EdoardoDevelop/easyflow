@@ -36,7 +36,6 @@ import {
   FilterSelect,
   Loading,
   PageHeader,
-  Person,
   Pill,
   PriorityBadge,
   StatusBadge,
@@ -44,11 +43,13 @@ import {
   cx,
 } from "../components/ui";
 import { ContextLine, DueDate, RepeatMark } from "../components/WorkRefs";
+import { DueCell, OwnerCell, PriorityCell, StatusCell } from "../components/InlineEdit";
 import { toast } from "../components/toast";
 import { askText } from "../components/confirm";
-import { api, type Priority, type Status, type WorkItem } from "../lib/api";
+import { type Priority, type Status, type WorkItem } from "../lib/api";
 import { fmtHours, todayISO } from "../lib/dates";
-import { useAction, useItems, useLookups, useCategories, useMe } from "../lib/hooks";
+import { useItems, useLookups, useCategories, useMe } from "../lib/hooks";
+import { changeItems, type ItemPatch } from "../lib/undo";
 import { ACTIVE_STATUSES, PRIORITIES, PRIORITY_LABEL, PRIORITY_RANK, STATUSES, STATUS_LABEL, itemCode, involves } from "../lib/labels";
 import {
   KANBAN_DONE_DAYS,
@@ -62,7 +63,6 @@ import {
   type KanbanGroup,
   type ListSection,
 } from "../lib/kanban";
-import { nextAfterClose } from "../lib/recurrence";
 import { dueKey, isOverdue } from "../lib/workload";
 
 /** Pulsante di vista rapida: simbolo, colore e (per le viste predefinite) quanti lavori attivi trova. */
@@ -149,7 +149,6 @@ export function AllWork() {
 
   const needAll = view === "kanban" || !["active", ...ACTIVE_STATUSES].includes(status);
   const itemsQ = useItems(needAll ? "all" : "active");
-  const update = useAction(({ id, patch }: { id: number; patch: Partial<WorkItem> }) => api.patch(`/work-items/${id}`, patch));
 
   const set = (k: string, v: string) => {
     const n = new URLSearchParams(sp);
@@ -209,28 +208,11 @@ export function AllWork() {
       else n.add(id);
       return n;
     });
-  const bulk = useAction(async (body: Partial<WorkItem>) => {
-    for (const id of selected) await api.patch(`/work-items/${id}`, body);
-    return selected.size;
-  });
-  const applyBulk = (body: Partial<WorkItem>, what: string) =>
-    bulk.mutate(body, {
-      onSuccess: (n) => {
-        const recurring =
-          body.status === "done" || body.status === "cancelled"
-            ? (itemsQ.data ?? []).filter((w) => selected.has(w.id) && w.recurrence && w.status !== "done" && w.status !== "cancelled")
-                .length
-            : 0;
-        toast(
-          `${n} ${n === 1 ? "lavoro aggiornato" : "lavori aggiornati"}: ${what}` +
-            (recurring
-              ? ` · ${recurring === 1 ? "1 ricorrente: il prossimo viene creato" : `${recurring} ricorrenti: i prossimi vengono creati`} da solo`
-              : ""),
-        );
-        setSelected(new Set());
-      },
-      onError: (e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }),
-    });
+  // Selezione multipla: la stessa modifica a tutti i selezionati, salvata in un colpo solo e annullabile.
+  const applyBulk = (body: ItemPatch, what: string) => {
+    const chosen = (itemsQ.data ?? []).filter((w) => selected.has(w.id));
+    void changeItems(chosen, body, what).then((ok) => ok && setSelected(new Set()));
+  };
 
   // Viste rapide: filtri usati spesso, a un clic, ognuno con simbolo, colore e quanti lavori attivi trova.
   // Filtri attuali senza vista e raggruppamento: questi due restano quando si sceglie una vista rapida o si azzera.
@@ -471,16 +453,15 @@ export function AllWork() {
           items={filtered}
           group={group}
           onMove={(it, patch) => {
-            const s = patch.status;
-            update.mutate(
-              { id: it.id, patch },
-              {
-                onSuccess: () => {
-                  if (it.recurrence && (s === "done" || s === "cancelled") && it.status !== "done" && it.status !== "cancelled")
-                    toast(`${itemCode(it.id)} chiuso${nextAfterClose(it)}`);
-                },
-              },
-            );
+            const what =
+              patch.status !== undefined
+                ? STATUS_LABEL[patch.status].toLowerCase()
+                : patch.priority !== undefined
+                  ? `priorità ${PRIORITY_LABEL[patch.priority].toLowerCase()}`
+                  : patch.owner_id
+                    ? `responsabile ${L.user(patch.owner_id)?.name}`
+                    : "senza responsabile";
+            void changeItems([it], patch, what);
           }}
         />
       ) : (
@@ -495,7 +476,6 @@ export function AllWork() {
                   <select
                     className="input-sm"
                     value=""
-                    disabled={bulk.isPending}
                     onChange={(e) =>
                       e.target.value && applyBulk({ status: e.target.value as Status }, STATUS_LABEL[e.target.value as Status])
                     }
@@ -511,7 +491,6 @@ export function AllWork() {
                   <select
                     className="input-sm"
                     value=""
-                    disabled={bulk.isPending}
                     onChange={(e) =>
                       e.target.value &&
                       applyBulk(
@@ -531,7 +510,6 @@ export function AllWork() {
                   <select
                     className="input-sm"
                     value=""
-                    disabled={bulk.isPending}
                     onChange={(e) => {
                       const v = e.target.value;
                       if (!v) return;
@@ -618,7 +596,7 @@ export function AllWork() {
                               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-16 text-body-sm">
                                 <CategoryBadge c={i.category} />
                                 <span className="md:hidden">
-                                  <StatusBadge s={i.status} />
+                                  <StatusCell item={i} />
                                 </span>
                                 {i.host && <span className="font-mono text-label-sm text-subtle-fg">{i.host}</span>}
                                 <ContextLine item={i} className="min-w-0 truncate" />
@@ -626,19 +604,19 @@ export function AllWork() {
                             </td>
                             {listGroup !== "stato" && (
                               <td className="td hidden md:table-cell">
-                                <StatusBadge s={i.status} />
+                                <StatusCell item={i} />
                               </td>
                             )}
                             {listGroup !== "priorita" && (
                               <td className="td hidden lg:table-cell">
-                                <PriorityBadge p={i.priority} />
+                                <PriorityCell item={i} />
                               </td>
                             )}
                             <td className="td hidden md:table-cell">
-                              <Person user={L.user(i.owner_id)} others={(i.collaborators ?? []).map((c) => L.user(c))} />
+                              <OwnerCell item={i} />
                             </td>
                             <td className="td text-body-sm whitespace-nowrap">
-                              <DueDate item={i} />
+                              <DueCell item={i} />
                             </td>
                             <td
                               className={cx(

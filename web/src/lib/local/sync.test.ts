@@ -292,6 +292,30 @@ describe("modifiche offline", () => {
     expect(sync.getStatus().rejected[0]).toMatchObject({ method: "PATCH", status: 404 });
   });
 
+  it("modifiche di gruppo: applicate insieme e inviate una per una; se una non è valida non ne parte nessuna", async () => {
+    const a = server.addItem({ title: "Uno" });
+    const b = server.addItem({ title: "Due" });
+    const sync = await loggedIn();
+    server.offline = true;
+    sync.localMutateMany([
+      { method: "PATCH", path: `/work-items/${a}`, body: { priority: "urgent" } },
+      { method: "PATCH", path: `/work-items/${b}`, body: { priority: "urgent" } },
+    ]);
+    expect(sync.getStatus().pending).toBe(2);
+    expect(sync.localGet<WorkItem[]>("/work-items").every((i) => i.priority === "urgent")).toBe(true);
+    expect(() =>
+      sync.localMutateMany([
+        { method: "PATCH", path: `/work-items/${a}`, body: { title: "Cambiato" } },
+        { method: "PATCH", path: `/work-items/${b}`, body: { status: "inesistente" } },
+      ]),
+    ).toThrow();
+    expect(sync.getStatus().pending).toBe(2);
+    expect(titles(sync)).toEqual(["Due", "Uno"]);
+    server.offline = false;
+    await sync.syncNow();
+    expect([...server.items.values()].map((i) => i.priority)).toEqual(["urgent", "urgent"]);
+  });
+
   it("le modifiche in coda restano dopo la chiusura dell'app e partono alla riapertura", async () => {
     const sync = await loggedIn();
     server.offline = true;

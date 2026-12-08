@@ -1,6 +1,6 @@
 // Tipi e client delle API del server EasyFlow.
 
-import { afterNetworkChange, localGet, localMutate, net } from "./local/sync";
+import { afterNetworkChange, localGet, localMutate, localMutateMany, net } from "./local/sync";
 import type { Recurrence } from "./recurrence";
 
 /** Chiave di una categoria (es. `assistance`): le categorie sono gestibili dalle impostazioni. */
@@ -193,6 +193,11 @@ export const api = {
   patch: <T>(path: string, body: unknown) => mutate<T>("PATCH", path, body),
   put: <T>(path: string, body: unknown) => mutate<T>("PUT", path, body),
   del: <T>(path: string) => mutate<T>("DELETE", path),
+  /** Più modifiche insieme (solo dati della copia locale, es. lavori): tutte o nessuna. */
+  batch: async (ops: { method: "POST" | "PATCH" | "PUT" | "DELETE"; path: string; body?: unknown }[]) => {
+    if (ops.some((o) => networkOnly(o.method, o.path))) throw new ApiError(400, "Modifica di gruppo non disponibile per questi dati");
+    return localMutateMany(ops);
+  },
 };
 
 export function qs(params: Record<string, string | number | null | undefined>) {

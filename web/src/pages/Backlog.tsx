@@ -5,9 +5,11 @@ import { Inbox } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { QuickAdd } from "../components/QuickAdd";
 import { Button, Card, CategoryBadge, cx, Empty, FilterSelect, Loading, PageHeader, PriorityBadge } from "../components/ui";
-import { api, type Category, type Priority, type WorkItem } from "../lib/api";
+import { type Category, type Priority, type WorkItem } from "../lib/api";
 import { fmtDate } from "../lib/dates";
-import { useAction, useItems, useLookups, useCategories } from "../lib/hooks";
+import { useItems, useLookups, useCategories } from "../lib/hooks";
+import { changeItems } from "../lib/undo";
+import { OwnerCell, PriorityCell } from "../components/InlineEdit";
 import { PRIORITIES, PRIORITY_LABEL, itemCode } from "../lib/labels";
 
 export function Backlog() {
@@ -19,7 +21,8 @@ export function Backlog() {
   const [prio, setPrio] = useState<Priority | "all">("all");
   const [unassigned, setUnassigned] = useState(false);
 
-  const assign = useAction(({ id, owner }: { id: number; owner: number }) => api.patch(`/work-items/${id}`, { owner_id: owner }));
+  const assign = ({ item, owner }: { item: WorkItem; owner: number | null }) =>
+    void changeItems([item], { owner_id: owner }, owner ? `responsabile ${L.user(owner)?.name}` : "senza responsabile");
 
   const backlog = (items.data ?? [])
     .filter((i) => i.status === "inbox")
@@ -97,7 +100,7 @@ export function Backlog() {
                   <span>· {fmtDate(i.created_at)}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <OwnerSelect item={i} onAssign={(owner) => assign.mutate({ id: i.id, owner })} className="min-w-0 flex-1" />
+                  <OwnerSelect item={i} onAssign={(owner) => assign({ item: i, owner })} className="min-w-0 flex-1" />
                   <Button size="sm" variant="primary" onClick={() => openWorkItem({ ...i, status: "planned" })}>
                     Pianifica
                   </Button>
@@ -134,10 +137,10 @@ export function Backlog() {
                       <CategoryBadge c={i.category} />
                     </td>
                     <td className="td">
-                      <PriorityBadge p={i.priority} />
+                      <PriorityCell item={i} />
                     </td>
                     <td className="td">
-                      <OwnerSelect item={i} onAssign={(owner) => assign.mutate({ id: i.id, owner })} />
+                      <OwnerCell item={i} />
                     </td>
                     <td className="td whitespace-nowrap text-body-sm text-muted">{fmtDate(i.created_at)}</td>
                     <td className="td text-right">
@@ -158,14 +161,14 @@ export function Backlog() {
 }
 
 /** Scelta del responsabile di un lavoro del backlog (tabella e elenco da telefono). */
-function OwnerSelect({ item, onAssign, className }: { item: WorkItem; onAssign: (owner: number) => void; className?: string }) {
+function OwnerSelect({ item, onAssign, className }: { item: WorkItem; onAssign: (owner: number | null) => void; className?: string }) {
   const L = useLookups();
   return (
     <select
       className={cx("input-sm", className)}
       aria-label={`Responsabile di ${itemCode(item.id)}`}
       value={item.owner_id ?? ""}
-      onChange={(e) => e.target.value && onAssign(Number(e.target.value))}
+      onChange={(e) => onAssign(e.target.value ? Number(e.target.value) : null)}
     >
       <option value="">Non assegnato</option>
       {L.activeUsers.map((u) => (

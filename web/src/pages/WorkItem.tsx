@@ -29,6 +29,7 @@ import { Attachments } from "../components/Attachments";
 import { startTimer, stopTimer, useTimer } from "../lib/timer";
 import { api, type WorkItemDetail } from "../lib/api";
 import { fmtAgo, fmtDate, fmtDateTime, fmtHours, todayISO } from "../lib/dates";
+import { changeItems } from "../lib/undo";
 import { useAction, useActivity, useItem, useItems, useLookups, useMe, useResolvedId } from "../lib/hooks";
 import {
   PRIORITIES,
@@ -42,7 +43,7 @@ import {
   involves,
 } from "../lib/labels";
 import { isOverdue } from "../lib/workload";
-import { describeItemRecurrence, nextAfterClose, nextOccurrence, recurrenceAnchor } from "../lib/recurrence";
+import { describeItemRecurrence, nextOccurrence, recurrenceAnchor } from "../lib/recurrence";
 import {
   AlertTriangle,
   Building2,
@@ -189,16 +190,14 @@ function Detail({ item }: { item: WorkItemDetail }) {
                   </Button>
                 ))}
               {closed ? (
-                <Button size="sm" onClick={() => patch.mutate({ status: "in_progress" })}>
+                <Button size="sm" onClick={() => void changeItems([item], { status: "in_progress" }, "riaperto")}>
                   <RotateCcw size={14} /> Riapri
                 </Button>
               ) : (
                 <Button
                   size="sm"
                   variant="primary"
-                  onClick={() =>
-                    patch.mutate({ status: "done" }, { onSuccess: () => toast(`${itemCode(item.id)} completato${nextAfterClose(item)}`) })
-                  }
+                  onClick={() => void changeItems([item], { status: "done" }, "completato")}
                 >
                   <CheckCircle2 size={14} /> Completa
                 </Button>
@@ -218,7 +217,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
               icon={STATUS_ICON[item.status]}
               className={STATUS_CLASS[item.status]}
               options={STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
-              onChange={(v) => patch.mutate({ status: v })}
+              onChange={(v) => void changeItems([item], { status: v }, STATUS_LABEL[v].toLowerCase())}
             />
             <PillSelect
               label="Priorità"
@@ -226,7 +225,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
               icon={PRIORITY_ICON[item.priority]}
               className={PRIORITY_CLASS[item.priority]}
               options={PRIORITIES.map((p) => ({ value: p, label: `Priorità ${PRIORITY_LABEL[p].toLowerCase()}` }))}
-              onChange={(v) => patch.mutate({ priority: v })}
+              onChange={(v) => void changeItems([item], { priority: v }, `priorità ${PRIORITY_LABEL[v].toLowerCase()}`)}
             />
             <span className="mx-1 hidden h-4 w-px bg-line sm:block" aria-hidden />
             <span className="inline-flex items-center gap-1.5 text-body-sm">

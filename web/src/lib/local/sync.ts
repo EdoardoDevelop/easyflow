@@ -285,6 +285,37 @@ export function localMutate<T>(method: Op["method"], path: string, body?: unknow
 }
 
 /**
+ * Più modifiche insieme (es. 20 lavori selezionati): applicate in un colpo solo, con un solo ricalcolo della copia
+ * locale e un solo salvataggio, invece di uno per modifica. Se una non è valida non se ne applica nessuna.
+ */
+export function localMutateMany(list: { method: Op["method"]; path: string; body?: unknown }[]): unknown[] {
+  if (!view || !view.me || !base) throw new ApiError(401, "Accesso richiesto");
+  const ops: Op[] = [];
+  const results: unknown[] = [];
+  let act = -1 - outbox.length * 4;
+  try {
+    for (const m of list) {
+      const op: Op = { id: uuid(), method: m.method, path: m.path, body: m.body === undefined ? undefined : structuredClone(m.body), at: nowIso() };
+      if (m.method === "POST") op.temp = meta.next_temp - ops.filter((o) => o.temp !== undefined).length;
+      results.push(structuredClone(apply(view, op.method, remapPath(op.path), remapBody(op.body), ctxFor(view, op, () => act--))));
+      ops.push(op);
+    }
+  } catch (e) {
+    // La vista locale è stata toccata a metà: la si ricalcola com'era.
+    rebuild();
+    throw e;
+  }
+  meta.next_temp -= ops.filter((o) => o.temp !== undefined).length;
+  outbox.push(...ops);
+  rebuild();
+  void persist();
+  setStatus({});
+  dataChanged();
+  schedule(PUSH_DELAY_MS);
+  return results;
+}
+
+/**
  * Dopo una modifica fatta direttamente in rete (persone, categorie): aggiorna subito la copia
  * locale e avvia una sincronizzazione per allineare anche gli altri dati.
  */
