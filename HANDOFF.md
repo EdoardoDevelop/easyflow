@@ -1,13 +1,13 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 7 dicembre 2026, versione **0.5.5** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.5 (salvataggi più rapidi, conferma prima di eliminare, moduli a sezioni con icone). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato all'8 dicembre 2026, versione **0.5.6** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.6 (modifica diretta nelle tabelle, «Annulla», viste salvate su tutti i dispositivi, avvisi, barra in basso sul telefono, pagine ridisegnate con icone e colori). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
 | Cosa | Stato |
 |---|---|
 | Codice | GitHub pubblico `EdoardoDevelop/easyflow`, branch `main` (primo commit = 0.4.1; il vecchio repository `teamflow` ha la stessa storia fino alla 0.4.10) |
-| Produzione | VPS (indirizzo e procedura in `VPS.local.md`, fuori da git), container `easyflow-easyflow-1` + `easyflow-caddy-1`, 0.5.5 attiva (backup prima di ogni rilascio in `~/easyflow/backup`) |
+| Produzione | VPS (indirizzo e procedura in `VPS.local.md`, fuori da git), container `easyflow-easyflow-1` + `easyflow-caddy-1`, 0.5.6 attiva (backup prima di ogni rilascio in `~/easyflow/backup`) |
 | App desktop | Installer `target\release\bundle\nsis\EasyFlow_0.5.2_x64-setup.exe, anche nelle release GitHub; dalla 0.5.2 le app si aggiornano da sole` (lo installa Edoardo) |
 | PWA | Dalla stessa URL della VPS (Chrome/Edge «Installa app», iPhone «Aggiungi alla schermata Home») |
 
@@ -66,6 +66,20 @@ Aggiornato al 7 dicembre 2026, versione **0.5.5** (l'app si chiamava TeamFlow fi
 - **Piccole cose per cliente** (0.4.8): «Cliente: testo» riconosce il cliente (`lib/customerPrefix.ts`) nel backlog,
   in «Nuovo lavoro» e in *Clienti → Da fare*, la vista con le cose aperte raggruppate per cliente. Solo interfaccia:
   sono lavori normali, nessuna migrazione.
+
+- **Usabilità** (0.5.6): stato, priorità, responsabile e scadenza si cambiano dalla cella in Tutti i lavori e nel
+  Backlog (`components/InlineEdit.tsx`); ogni cambio rapido passa da `changeItems` di `lib/undo.ts`, che salva in un
+  colpo solo (`api.batch` → `localMutateMany` in `sync.ts`: un ricalcolo e un salvataggio per tutto il gruppo) e
+  mostra «Annulla» (non per la chiusura di un ricorrente: il prossimo lo crea il server). **Viste salvate** personali:
+  migrazione `0014` (tabella `saved_views`, trigger nel `change_log` come entità `saved_views`), `GET/PUT /api/views`
+  (l'elenco intero sostituisce il precedente), elenco completo in `/api/sync` (`saved_views`), copia locale in
+  `replica.ts`; quelle vecchie in `localStorage` (`ef_views`) vengono importate una volta; anche in Ctrl K.
+  **Avvisi** (`lib/notify.ts`, `components/Notices.tsx`): calcolati dalla cronologia locale (assegnazioni, commenti
+  e cambi di stato fatti da altri sui propri lavori, promemoria del giorno con le scadenze), letti/notificati per
+  dispositivo in `localStorage`; notifiche del sistema solo ad app aperta (browser via service worker con
+  `notificationclick` in `sw.js`, desktop con `tauri-plugin-notification`). Scorciatoie mostrate (N, ?, «G poi …»),
+  `Empty` con titolo e pulsante, barra in basso sul telefono (`BottomBar` in `Layout.tsx`). Pagine Lavoro, Tutti i
+  lavori (gruppi per stato/priorità/scadenza/persona), Dashboard, Progetti e Clienti ridisegnate con icone e colori.
 
 - **Più rapidi e più leggibili** (0.5.5): eliminare un lavoro, un'attività, delle ore o una milestone chiede conferma
   (`ask()` di `confirm.tsx`) e poi elimina subito: prima `undoable()` aspettava 6 secondi. Le modifiche non aspettano
