@@ -110,9 +110,9 @@ export function Backlog() {
               <thead className="border-b border-line bg-bg">
                 <tr>
                   <th className="th">Titolo</th>
+                  <th className="th">Cliente / Progetto</th>
                   <th className="th">Categoria</th>
                   <th className="th">Priorità</th>
-                  <th className="th">Cliente / Progetto</th>
                   <th className="th">Responsabile</th>
                   <th className="th">Creato</th>
                   <th className="th text-right">Azioni</th>
@@ -127,14 +127,14 @@ export function Backlog() {
                         {i.title}<RepeatMark item={i} />
                       </Link>
                     </td>
+                    <td className="td text-body-sm text-muted">
+                      {L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "— Nessun progetto"}
+                    </td>
                     <td className="td">
                       <CategoryBadge c={i.category} />
                     </td>
                     <td className="td">
                       <PriorityBadge p={i.priority} />
-                    </td>
-                    <td className="td text-body-sm text-muted">
-                      {L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "— Nessun progetto"}
                     </td>
                     <td className="td">
                       <OwnerSelect item={i} onAssign={(owner) => assign.mutate({ id: i.id, owner })} />
