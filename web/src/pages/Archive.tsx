@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
+import { Archive as ArchiveIcon } from "lucide-react";
 import { Button, Card, CategoryBadge, Empty, FilterSelect, Loading, PageHeader, Person, StatusBadge } from "../components/ui";
 import { ContextLine, RepeatMark } from "../components/WorkRefs";
 import { fmtDate, fmtHours } from "../lib/dates";
@@ -20,7 +21,13 @@ export function ArchivePage() {
     .filter((i) => cat === "all" || i.category === cat)
     .filter((i) => customer === "all" || (customer === "none" ? !i.customer_id : i.customer_id === Number(customer)))
     .filter((i) => owner === "all" || involves(i, Number(owner)))
-    .filter((i) => !needle || i.title.toLowerCase().includes(needle) || i.description.toLowerCase().includes(needle) || i.tags.some((t) => t.includes(needle)))
+    .filter(
+      (i) =>
+        !needle ||
+        i.title.toLowerCase().includes(needle) ||
+        i.description.toLowerCase().includes(needle) ||
+        i.tags.some((t) => t.includes(needle)),
+    )
     .sort((a, b) => (b.completed_at ?? "").localeCompare(a.completed_at ?? ""));
   const on = cat !== "all" || customer !== "all" || owner !== "all" || text;
 
@@ -32,17 +39,16 @@ export function ArchivePage() {
         description="I lavori chiusi restano consultabili con commenti, attività e ore registrate: la memoria storica del team."
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <FilterSelect
-          label="Categoria"
-          value={cat}
-          onChange={setCat}
-          options={[{ value: "all", label: "Tutte" }, ...cats.filterOptions]}
-        />
+        <FilterSelect label="Categoria" value={cat} onChange={setCat} options={[{ value: "all", label: "Tutte" }, ...cats.filterOptions]} />
         <FilterSelect
           label="Cliente"
           value={customer}
           onChange={setCustomer}
-          options={[{ value: "all", label: "Tutti" }, { value: "none", label: "Interno" }, ...L.customers.map((c) => ({ value: String(c.id), label: c.name }))]}
+          options={[
+            { value: "all", label: "Tutti" },
+            { value: "none", label: "Interno" },
+            ...L.customers.map((c) => ({ value: String(c.id), label: c.name })),
+          ]}
         />
         <FilterSelect
           label="Persona"
@@ -50,7 +56,13 @@ export function ArchivePage() {
           onChange={setOwner}
           options={[{ value: "all", label: "Tutti" }, ...L.users.map((u) => ({ value: String(u.id), label: u.name }))]}
         />
-        <input className="input-sm w-56 py-1.5" placeholder="Cerca nell'archivio…" aria-label="Cerca nell'archivio" value={text} onChange={(e) => setText(e.target.value)} />
+        <input
+          className="input-sm w-56 py-1.5"
+          placeholder="Cerca nell'archivio…"
+          aria-label="Cerca nell'archivio"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
         {on && (
           <Button
             size="sm"
@@ -70,7 +82,9 @@ export function ArchivePage() {
         {q.isLoading ? (
           <Loading />
         ) : items.length === 0 ? (
-          <Empty>Nessun lavoro in archivio.</Empty>
+          <Empty icon={<ArchiveIcon size={32} />} title="Nessun lavoro in archivio">
+            Qui finiscono i lavori completati o annullati, per ritrovarli quando servono.
+          </Empty>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-body-md">
@@ -92,7 +106,8 @@ export function ArchivePage() {
                       <div className="flex items-baseline gap-2">
                         <span className="mono">{itemCode(i.id)}</span>
                         <Link to={`/lavori/${i.id}`} className="truncate font-medium hover:text-primary">
-                          {i.title}<RepeatMark item={i} />
+                          {i.title}
+                          <RepeatMark item={i} />
                         </Link>
                       </div>
                     </td>

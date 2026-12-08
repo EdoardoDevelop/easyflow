@@ -171,7 +171,14 @@ export function ProjectPage() {
           }
         >
           {list.length === 0 ? (
-            <Empty>Nessun lavoro in questo progetto.</Empty>
+            <Empty
+              title="Nessun lavoro in questo progetto"
+              action={
+                <Button size="sm" onClick={() => openWorkItem({ project_id: p.id, customer_id: p.customer_id, status: "planned" })}>
+                  Aggiungi il primo lavoro
+                </Button>
+              }
+            />
           ) : (
             <table className="w-full text-body-md">
               <thead className="border-b border-line bg-bg">

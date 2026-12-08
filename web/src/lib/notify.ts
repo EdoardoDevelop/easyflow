@@ -65,10 +65,12 @@ export function noticesFor(activity: Activity[], items: WorkItem[], users: User[
   const late = mine.filter((i) => isOverdue(i, today)).length;
   const dueToday = mine.filter((i) => i.due_date === today && !isOverdue(i, today)).length;
   if (late + dueToday > 0) {
-    const parts = [
-      dueToday ? `${dueToday} ${dueToday === 1 ? "lavoro scade" : "lavori scadono"} oggi` : "",
-      late ? `${late} ${late === 1 ? "è scaduto" : "sono scaduti"}` : "",
-    ].filter(Boolean);
+    const lavori = (n: number) => `${n} ${n === 1 ? "lavoro" : "lavori"}`;
+    const text = !late
+      ? `Hai ${lavori(dueToday)} in scadenza oggi`
+      : !dueToday
+        ? `Hai ${lavori(late)} ${late === 1 ? "scaduto" : "scaduti"}`
+        : `Hai ${lavori(dueToday)} in scadenza oggi e ${late} ${late === 1 ? "scaduto" : "scaduti"}`;
     out.unshift({
       key: `due${today}`,
       activityId: 0,
@@ -77,7 +79,7 @@ export function noticesFor(activity: Activity[], items: WorkItem[], users: User[
       actorId: null,
       itemId: null,
       title: "Le tue scadenze",
-      text: parts.join(", ") + ".",
+      text,
       to: `/lavori?responsabile=${me}&raggruppa=scadenza`,
     });
   }

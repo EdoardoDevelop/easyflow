@@ -11,6 +11,7 @@ import {
   Archive,
   Building2,
   CalendarRange,
+  CircleHelp,
   Clock,
   FolderKanban,
   Inbox,
@@ -37,16 +38,17 @@ import { toast, Toaster } from "./toast";
 import { SearchPalette, ShortcutHelp, Shortcuts } from "./command";
 import { setTheme, useTheme } from "../lib/theme";
 
-const NAV = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+/** `keys`: scorciatoia da tastiera per arrivarci (G poi la lettera), mostrata al passaggio del mouse. */
+const NAV: { to: string; label: string; icon: typeof Sun; end?: boolean; also?: string[]; keys?: string }[] = [
+  { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true, keys: "G D" },
   { to: "/oggi", label: "La mia giornata", icon: Sun },
-  { to: "/backlog", label: "Backlog", icon: Inbox },
-  { to: "/lavori", label: "Tutti i lavori", icon: ListTodo },
+  { to: "/backlog", label: "Backlog", icon: Inbox, keys: "G B" },
+  { to: "/lavori", label: "Tutti i lavori", icon: ListTodo, keys: "G L" },
   { to: "/progetti", label: "Progetti", icon: FolderKanban },
   { to: "/clienti", label: "Clienti", icon: Building2 },
-  { to: "/timeline", label: "Timeline / Gantt", icon: CalendarRange, also: ["/gantt"] },
+  { to: "/timeline", label: "Timeline / Gantt", icon: CalendarRange, also: ["/gantt"], keys: "G T" },
   { to: "/team", label: "Team", icon: Users },
-  { to: "/timesheet", label: "Timesheet", icon: Clock },
+  { to: "/timesheet", label: "Timesheet", icon: Clock, keys: "G S" },
   { to: "/archivio", label: "Archivio", icon: Archive },
   { to: "/impostazioni", label: "Impostazioni", icon: Settings },
 ];
@@ -101,10 +103,10 @@ function SearchButton({ onClick }: { onClick: () => void }) {
     <>
       <button
         onClick={onClick}
-        className="relative hidden w-72 items-center rounded-md border border-line bg-bg py-1.5 pr-12 pl-8 text-left text-body-sm text-muted hover:border-line-strong lg:flex"
+        className="relative hidden w-64 items-center truncate rounded-md border border-line bg-bg py-1.5 pr-14 pl-8 text-left text-body-sm whitespace-nowrap text-muted hover:border-line-strong lg:flex"
       >
         <Search size={16} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2" />
-        Cerca lavori, host, progetti, clienti
+        Cerca lavori, clienti, host…
         <kbd className="absolute top-1/2 right-2 -translate-y-1/2 rounded border border-line bg-surface px-1 font-mono text-[11px]">
           Ctrl K
         </kbd>
@@ -197,6 +199,59 @@ function UserMenu() {
   );
 }
 
+/**
+ * Telefono: barra in basso a portata di pollice con le pagine più usate e, in mezzo, il pulsante per aggiungere un
+ * lavoro. Il resto del menu si apre da «Altro».
+ */
+function BottomBar({ myDayOpen, backlog, onAdd, onMenu }: { myDayOpen: number; backlog: number; onAdd: () => void; onMenu: () => void }) {
+  const tab = (to: string, label: string, Icon: typeof Sun, badge?: number, end?: boolean) => (
+    <NavLink
+      to={to}
+      end={end}
+      className={({ isActive }) =>
+        cx(
+          "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium",
+          isActive ? "text-primary" : "text-muted",
+        )
+      }
+    >
+      <Icon size={22} strokeWidth={1.9} />
+      {label}
+      {!!badge && (
+        <span className="absolute top-1.5 left-1/2 ml-2 min-w-4 rounded-full bg-warning-bg px-1 text-center text-[10px] leading-4 text-warning-text tabular-nums">
+          {badge}
+        </span>
+      )}
+    </NavLink>
+  );
+  return (
+    <nav
+      className="fixed inset-x-0 bottom-0 z-30 flex items-stretch border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+      aria-label="Navigazione rapida"
+    >
+      {tab("/oggi", "Giornata", Sun, myDayOpen)}
+      {tab("/lavori", "Lavori", ListTodo)}
+      <div className="flex flex-1 items-center justify-center">
+        <button
+          onClick={onAdd}
+          className="-mt-5 flex h-14 w-14 items-center justify-center rounded-full bg-primary-solid text-white shadow-lg ring-4 ring-bg active:scale-95"
+          aria-label="Aggiungi lavoro"
+        >
+          <Plus size={26} strokeWidth={2.4} />
+        </button>
+      </div>
+      {tab("/backlog", "Backlog", Inbox, backlog)}
+      <button
+        onClick={onMenu}
+        className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted"
+      >
+        <Menu size={22} strokeWidth={1.9} />
+        Altro
+      </button>
+    </nav>
+  );
+}
+
 export function Layout() {
   const { pathname } = useLocation();
   const active = useItems("active").data ?? [];
@@ -207,6 +262,7 @@ export function Layout() {
   const { openWorkItem } = useDialogs();
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
+  const [help, setHelp] = useState(false);
   const openSearch = useCallback(() => setSearch(true), []);
   // Il menu a scomparsa (telefono) si chiude cambiando pagina.
   useEffect(() => setMenu(false), [pathname]);
@@ -225,16 +281,17 @@ export function Layout() {
 
   const nav = (
     <nav className="flex flex-col gap-0.5 overflow-y-auto p-3" aria-label="Navigazione principale">
-      {NAV.map(({ to, label, icon: Icon, end, also }) => {
+      {NAV.map(({ to, label, icon: Icon, end, also, keys }) => {
         const extra = also?.some((p) => pathname.startsWith(p));
         return (
           <NavLink
             key={to}
             to={to}
             end={end}
+            title={keys ? `${label} · da tastiera: ${keys.replace(" ", " poi ")}` : undefined}
             className={({ isActive }) =>
               cx(
-                "flex items-center justify-between gap-2 rounded-md px-3 py-2.5 text-body-md font-medium transition-colors md:py-2",
+                "group/nav flex items-center justify-between gap-2 rounded-md px-3 py-2.5 text-body-md font-medium transition-colors md:py-2",
                 isActive || extra ? "bg-primary-container text-on-primary-container" : "text-muted hover:bg-subtle hover:text-fg",
               )
             }
@@ -248,6 +305,11 @@ export function Layout() {
             )}
             {to === "/backlog" && backlog > 0 && (
               <span className="rounded-full bg-subtle px-2 py-0.5 text-label-sm text-subtle-fg tabular-nums">{backlog}</span>
+            )}
+            {keys && !(to === "/backlog" && backlog > 0) && (
+              <kbd className="hidden font-mono text-[10px] tracking-wider text-muted opacity-0 transition-opacity group-hover/nav:opacity-100 md:inline">
+                {keys}
+              </kbd>
             )}
           </NavLink>
         );
@@ -307,9 +369,21 @@ export function Layout() {
             <SyncIndicator />
             <SearchButton onClick={openSearch} />
             <NoticeBell />
-            <Button variant="primary" onClick={() => openWorkItem()} aria-label="Aggiungi lavoro" title="Aggiungi lavoro (N)">
-              <Plus size={16} /> <span className="hidden sm:inline">Aggiungi lavoro</span>
-            </Button>
+            <button
+              onClick={() => setHelp(true)}
+              className="hidden rounded-md p-2 text-subtle-fg hover:bg-subtle md:block"
+              aria-label="Scorciatoie da tastiera"
+              title="Scorciatoie da tastiera (?)"
+            >
+              <CircleHelp size={20} />
+            </button>
+            {/* Sul telefono «Aggiungi» è il pulsante in mezzo alla barra in basso. */}
+            <span className="hidden md:block">
+              <Button variant="primary" onClick={() => openWorkItem()} title="Aggiungi lavoro (tasto N)">
+                <Plus size={16} /> Aggiungi lavoro
+                <kbd className="ml-0.5 hidden rounded bg-white/20 px-1.5 font-mono text-[11px] leading-5 lg:inline">N</kbd>
+              </Button>
+            </span>
             <UserMenu />
           </div>
         </header>
@@ -320,8 +394,10 @@ export function Layout() {
           </div>
         </main>
       </div>
+      <BottomBar myDayOpen={myDayOpen} backlog={backlog} onAdd={() => openWorkItem()} onMenu={() => setMenu(true)} />
       <Shortcuts onSearch={openSearch} />
       {search && <SearchPalette onClose={() => setSearch(false)} />}
+      {help && <ShortcutHelp onClose={() => setHelp(false)} />}
       <ConfirmHost />
       <Toaster />
     </div>

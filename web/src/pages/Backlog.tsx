@@ -47,12 +47,7 @@ export function Backlog() {
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <FilterSelect
-          label="Categoria"
-          value={cat}
-          onChange={setCat}
-          options={[{ value: "all", label: "Tutte" }, ...cats.filterOptions]}
-        />
+        <FilterSelect label="Categoria" value={cat} onChange={setCat} options={[{ value: "all", label: "Tutte" }, ...cats.filterOptions]} />
         <FilterSelect
           label="Priorità"
           value={prio}
@@ -81,78 +76,86 @@ export function Backlog() {
         {items.isLoading ? (
           <Loading />
         ) : backlog.length === 0 ? (
-          <Empty icon={<Inbox className="text-line-strong" size={32} />}>Il backlog è vuoto.</Empty>
+          cat !== "all" || prio !== "all" || unassigned ? (
+            <Empty icon={<Inbox size={32} />} title="Nessuna richiesta con questi filtri" />
+          ) : (
+            <Empty icon={<Inbox size={32} />} title="Backlog vuoto: tutto smistato">
+              Quando arriva una richiesta scrivila nella casella qui sopra, anche solo il titolo. Con «Cliente: cosa fare» viene collegata
+              subito al cliente.
+            </Empty>
+          )
         ) : (
           <>
-          {/* Telefono: un elenco a righe al posto della tabella, che sotto i 768 px non ci sta. */}
-          <ul className="divide-y divide-line md:hidden">
-            {backlog.map((i) => (
-              <li key={i.id} className="space-y-2 px-4 py-3">
-                <Link to={`/lavori/${i.id}`} className="block font-medium hover:text-primary">
-                  <span className="mono mr-1.5 whitespace-nowrap">{itemCode(i.id)}</span>
-                  {i.title}
-                  <RepeatMark item={i} />
-                </Link>
-                <div className="flex flex-wrap items-center gap-1.5 text-body-sm text-muted">
-                  <CategoryBadge c={i.category} />
-                  <PriorityBadge p={i.priority} />
-                  <span>{L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "Nessun progetto"}</span>
-                  <span>· {fmtDate(i.created_at)}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <OwnerSelect item={i} onAssign={(owner) => assign({ item: i, owner })} className="min-w-0 flex-1" />
-                  <Button size="sm" variant="primary" onClick={() => openWorkItem({ ...i, status: "planned" })}>
-                    Pianifica
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full text-body-md">
-              <thead className="border-b border-line bg-bg">
-                <tr>
-                  <th className="th">Titolo</th>
-                  <th className="th">Cliente / Progetto</th>
-                  <th className="th">Categoria</th>
-                  <th className="th">Priorità</th>
-                  <th className="th">Responsabile</th>
-                  <th className="th">Creato</th>
-                  <th className="th text-right">Azioni</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {backlog.map((i) => (
-                  <tr key={i.id} className="hover:bg-bg">
-                    <td className="td">
-                      <span className="mono mr-2">{itemCode(i.id)}</span>
-                      <Link to={`/lavori/${i.id}`} className="font-medium hover:text-primary">
-                        {i.title}<RepeatMark item={i} />
-                      </Link>
-                    </td>
-                    <td className="td text-body-sm text-muted">
-                      {L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "— Nessun progetto"}
-                    </td>
-                    <td className="td">
-                      <CategoryBadge c={i.category} />
-                    </td>
-                    <td className="td">
-                      <PriorityCell item={i} />
-                    </td>
-                    <td className="td">
-                      <OwnerCell item={i} />
-                    </td>
-                    <td className="td whitespace-nowrap text-body-sm text-muted">{fmtDate(i.created_at)}</td>
-                    <td className="td text-right">
-                      <Button size="sm" variant="primary" onClick={() => openWorkItem({ ...i, status: "planned" })}>
-                        Pianifica
-                      </Button>
-                    </td>
+            {/* Telefono: un elenco a righe al posto della tabella, che sotto i 768 px non ci sta. */}
+            <ul className="divide-y divide-line md:hidden">
+              {backlog.map((i) => (
+                <li key={i.id} className="space-y-2 px-4 py-3">
+                  <Link to={`/lavori/${i.id}`} className="block font-medium hover:text-primary">
+                    <span className="mono mr-1.5 whitespace-nowrap">{itemCode(i.id)}</span>
+                    {i.title}
+                    <RepeatMark item={i} />
+                  </Link>
+                  <div className="flex flex-wrap items-center gap-1.5 text-body-sm text-muted">
+                    <CategoryBadge c={i.category} />
+                    <PriorityBadge p={i.priority} />
+                    <span>{L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "Nessun progetto"}</span>
+                    <span>· {fmtDate(i.created_at)}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <OwnerSelect item={i} onAssign={(owner) => assign({ item: i, owner })} className="min-w-0 flex-1" />
+                    <Button size="sm" variant="primary" onClick={() => openWorkItem({ ...i, status: "planned" })}>
+                      Pianifica
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-body-md">
+                <thead className="border-b border-line bg-bg">
+                  <tr>
+                    <th className="th">Titolo</th>
+                    <th className="th">Cliente / Progetto</th>
+                    <th className="th">Categoria</th>
+                    <th className="th">Priorità</th>
+                    <th className="th">Responsabile</th>
+                    <th className="th">Creato</th>
+                    <th className="th text-right">Azioni</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {backlog.map((i) => (
+                    <tr key={i.id} className="hover:bg-bg">
+                      <td className="td">
+                        <span className="mono mr-2">{itemCode(i.id)}</span>
+                        <Link to={`/lavori/${i.id}`} className="font-medium hover:text-primary">
+                          {i.title}
+                          <RepeatMark item={i} />
+                        </Link>
+                      </td>
+                      <td className="td text-body-sm text-muted">
+                        {L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "— Nessun progetto"}
+                      </td>
+                      <td className="td">
+                        <CategoryBadge c={i.category} />
+                      </td>
+                      <td className="td">
+                        <PriorityCell item={i} />
+                      </td>
+                      <td className="td">
+                        <OwnerCell item={i} />
+                      </td>
+                      <td className="td whitespace-nowrap text-body-sm text-muted">{fmtDate(i.created_at)}</td>
+                      <td className="td text-right">
+                        <Button size="sm" variant="primary" onClick={() => openWorkItem({ ...i, status: "planned" })}>
+                          Pianifica
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </>
         )}
       </Card>

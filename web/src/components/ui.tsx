@@ -353,11 +353,17 @@ export function Card({
   );
 }
 
-export function Empty({ children, icon }: { children: ReactNode; icon?: ReactNode }) {
+/**
+ * Pagina o riquadro vuoto: dice perché è vuoto e cosa si può fare (`title` in evidenza, il testo sotto e,
+ * se c'è, il pulsante per partire).
+ */
+export function Empty({ children, icon, title, action }: { children?: ReactNode; icon?: ReactNode; title?: string; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center text-body-md text-muted">
-      {icon}
-      {children}
+      {icon && <span className="mb-1 text-line-strong">{icon}</span>}
+      {title && <span className="text-title-md font-semibold text-fg">{title}</span>}
+      {children && <span className="max-w-md">{children}</span>}
+      {action && <span className="mt-2 flex flex-wrap justify-center gap-2">{action}</span>}
     </div>
   );
 }

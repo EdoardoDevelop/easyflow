@@ -126,7 +126,14 @@ export function Dashboard() {
             }
           >
             {mine.length === 0 ? (
-              <Empty>Nessun lavoro attivo assegnato a te.</Empty>
+              <Empty
+                title="Niente di assegnato a te"
+                action={
+                  <Link to="/backlog" className="text-body-sm font-medium text-primary hover:underline">
+                    Guarda il backlog da smistare
+                  </Link>
+                }
+              />
             ) : (
               <ul className="divide-y divide-line">
                 {mine.slice(0, 6).map((i) => (

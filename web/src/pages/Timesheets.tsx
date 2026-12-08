@@ -6,6 +6,7 @@ import { Avatar, Button, Card, Empty, ErrorBox, FilterSelect, Kpi, Loading, Page
 import { api, type TimeEntry } from "../lib/api";
 import { addDays, fmtDate, fmtHours, fmtShort, fmtWeekdayShort, isoWeek, parseDate, startOfWeek, todayISO } from "../lib/dates";
 import { useItems, useLookups, useMe, useTasks, useTime } from "../lib/hooks";
+import { useDialogs } from "../components/dialogs";
 import { itemCode, involves } from "../lib/labels";
 
 interface RowKey {
@@ -18,6 +19,7 @@ export function Timesheets() {
   const me = useMe().data!;
   const L = useLookups();
   const qc = useQueryClient();
+  const { openLogTime } = useDialogs();
   const [userId, setUserId] = useState(me.id);
   const [offset, setOffset] = useState(0);
   const [extra, setExtra] = useState<RowKey[]>([]);
@@ -100,7 +102,11 @@ export function Timesheets() {
 
       <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Kpi label="Registrate nella settimana" value={fmtHours(total)} />
-        <Kpi label="Capacità settimanale" value={fmtHours(user?.capacity_hours ?? 40)} hint={user ? `${Math.round((total / (user.capacity_hours || 40)) * 100)}% registrato` : undefined} />
+        <Kpi
+          label="Capacità settimanale"
+          value={fmtHours(user?.capacity_hours ?? 40)}
+          hint={user ? `${Math.round((total / (user.capacity_hours || 40)) * 100)}% registrato` : undefined}
+        />
         <Kpi label="Lavori tracciati" value={rows.length} />
       </div>
 
@@ -126,7 +132,16 @@ export function Timesheets() {
                 {rows.length === 0 && (
                   <tr>
                     <td colSpan={9}>
-                      <Empty>Nessuna ora registrata in questa settimana.</Empty>
+                      <Empty
+                        title="Nessuna ora registrata in questa settimana"
+                        action={
+                          <Button size="sm" onClick={() => openLogTime()}>
+                            Registra ore <kbd className="ml-1 rounded border border-line px-1 font-mono text-[11px]">R</kbd>
+                          </Button>
+                        }
+                      >
+                        Dal timer di un lavoro, oppure a mano.
+                      </Empty>
                     </td>
                   </tr>
                 )}
@@ -228,8 +243,8 @@ export function Timesheets() {
       </Card>
       <p className="mt-3 flex items-center gap-2 text-label-sm text-muted">
         {user && <Avatar user={user} size={18} />}
-        Scrivi le ore nelle celle (es. 1,5) e premi Invio. Una cella vuota cancella le ore di quel giorno. Le ore per attività specifiche si registrano dal
-        dettaglio del lavoro.
+        Scrivi le ore nelle celle (es. 1,5) e premi Invio. Una cella vuota cancella le ore di quel giorno. Le ore per attività specifiche si
+        registrano dal dettaglio del lavoro.
       </p>
     </>
   );

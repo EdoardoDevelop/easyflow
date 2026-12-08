@@ -66,7 +66,17 @@ export function Projects() {
         {q.isLoading ? (
           <Loading />
         ) : projects.length === 0 ? (
-          <Empty>Nessun progetto. Creane uno per raggruppare lavori collegati.</Empty>
+          <Empty
+            icon={<FolderKanban size={32} />}
+            title="Nessun progetto"
+            action={
+              <Button variant="primary" size="sm" onClick={() => setOpen(true)}>
+                Nuovo progetto
+              </Button>
+            }
+          >
+            I progetti sono facoltativi: servono a raggruppare lavori collegati (es. «Rinnovo rete uffici») e a vederne l'avanzamento.
+          </Empty>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-body-md">

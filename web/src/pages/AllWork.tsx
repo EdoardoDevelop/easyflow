@@ -46,6 +46,7 @@ import { ContextLine, DueDate, RepeatMark } from "../components/WorkRefs";
 import { DueCell, OwnerCell, PriorityCell, StatusCell } from "../components/InlineEdit";
 import { toast } from "../components/toast";
 import { askText } from "../components/confirm";
+import { useDialogs } from "../components/dialogs";
 import { api, type Priority, type Status, type WorkItem } from "../lib/api";
 import type { SavedView } from "../lib/local/replica";
 import { fmtHours, todayISO } from "../lib/dates";
@@ -128,6 +129,7 @@ export function AllWork() {
   const cats = useCategories();
   const L = useLookups();
   const me = useMe().data!;
+  const { openWorkItem } = useDialogs();
   const [sp, setSp] = useSearchParams();
   const views = useSavedViews().data ?? [];
   const storeViews = (next: SavedView[]) => api.put<SavedView[]>("/views", next);
@@ -480,7 +482,31 @@ export function AllWork() {
       ) : (
         <Card>
           {filtered.length === 0 ? (
-            <Empty>Nessun lavoro corrisponde ai filtri.</Empty>
+            filtersOn ? (
+              <Empty
+                icon={<Search size={32} />}
+                title="Nessun lavoro con questi filtri"
+                action={
+                  <Button size="sm" onClick={() => setSp(withLayout(""), { replace: true })}>
+                    Azzera filtri
+                  </Button>
+                }
+              >
+                Prova a togliere qualche filtro o a cercare un'altra parola.
+              </Empty>
+            ) : (
+              <Empty
+                icon={<ListChecks size={32} />}
+                title="Ancora nessun lavoro"
+                action={
+                  <Button variant="primary" size="sm" onClick={() => openWorkItem()}>
+                    <Plus size={15} /> Aggiungi lavoro <kbd className="ml-1 rounded bg-surface/25 px-1 font-mono text-[11px]">N</kbd>
+                  </Button>
+                }
+              >
+                Bastano un titolo e, se vuoi, il cliente: il resto si completa dopo.
+              </Empty>
+            )
           ) : (
             <>
               {selected.size > 0 && (

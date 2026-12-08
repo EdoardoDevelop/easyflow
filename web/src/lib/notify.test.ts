@@ -46,6 +46,6 @@ describe("Avvisi", () => {
       1,
       TODAY,
     );
-    expect(n[0]).toMatchObject({ kind: "due", text: "1 lavoro scade oggi, 1 è scaduto." });
+    expect(n[0]).toMatchObject({ kind: "due", text: "Hai 1 lavoro in scadenza oggi e 1 scaduto" });
   });
 });
