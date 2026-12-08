@@ -78,6 +78,8 @@ export function Attachments({ itemId }: { itemId: number }) {
   const list = q.data ?? [];
   return (
     <Card
+      icon={Paperclip}
+      tone="slate"
       title={<>Allegati {list.length > 0 && <span className="text-body-sm font-normal text-muted">({list.length})</span>}</>}
       actions={
         <Button size="sm" variant="ghost" onClick={() => input.current?.click()} disabled={!online || busy > 0}>

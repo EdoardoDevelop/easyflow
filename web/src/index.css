@@ -161,6 +161,10 @@ body {
 .input-sm {
   @apply rounded-md border border-line bg-surface px-2 py-1 text-body-sm text-fg outline-none focus:border-primary;
 }
+/* Campo «leggero»: sembra testo finché non ci si passa sopra o lo si modifica (pannelli di dettaglio). */
+.input-ghost {
+  @apply min-w-0 rounded-md border border-transparent bg-transparent px-2 py-1 text-body-md text-fg outline-none transition-colors placeholder:text-muted hover:border-line hover:bg-surface focus:border-primary focus:bg-surface focus:ring-2 focus:ring-primary/15 disabled:opacity-60;
+}
 /* Moduli: due colonne da tablet in su, una sul telefono (col-span-2 vale solo con due colonne). */
 .form-grid {
   @apply grid grid-cols-1 gap-4 sm:grid-cols-2;

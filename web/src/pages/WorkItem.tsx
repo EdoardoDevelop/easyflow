@@ -11,13 +11,14 @@ import {
   CategoryBadge,
   Empty,
   ErrorBox,
+  IconTile,
   Loading,
   PRIORITY_ICON,
-  PriorityBadge,
+  Pill,
   Progress,
   STATUS_ICON,
-  StatusBadge,
   cx,
+  type Tone,
 } from "../components/ui";
 import { deadlineText, itemProgress, progressText } from "../lib/progress";
 import { ActivityText } from "./Dashboard";
@@ -26,16 +27,16 @@ import { toast } from "../components/toast";
 import { ask } from "../components/confirm";
 import { Attachments } from "../components/Attachments";
 import { startTimer, stopTimer, useTimer } from "../lib/timer";
-import { api, type Priority, type Status, type WorkItemDetail } from "../lib/api";
+import { api, type WorkItemDetail } from "../lib/api";
 import { fmtAgo, fmtDate, fmtDateTime, fmtHours, todayISO } from "../lib/dates";
 import { useAction, useActivity, useItem, useItems, useLookups, useMe, useResolvedId } from "../lib/hooks";
 import {
   PRIORITIES,
-  PRIORITY_FG,
+  PRIORITY_CLASS,
   PRIORITY_LABEL,
   PRIORITY_RANK,
   STATUSES,
-  STATUS_FG,
+  STATUS_CLASS,
   STATUS_LABEL,
   itemCode,
   involves,
@@ -43,17 +44,26 @@ import {
 import { isOverdue } from "../lib/workload";
 import { describeItemRecurrence, nextAfterClose, nextOccurrence, recurrenceAnchor } from "../lib/recurrence";
 import {
+  AlertTriangle,
   Building2,
+  CalendarClock,
   CalendarDays,
   CalendarPlus,
-  Flag,
+  ChevronDown,
+  Clock,
+  FileText,
   FolderKanban,
   History,
   Link2,
+  ListChecks,
+  MessageSquare,
   Repeat,
   Server,
+  Tags,
   Timer,
   UserRound,
+  Users,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 
@@ -109,32 +119,49 @@ function Detail({ item }: { item: WorkItemDetail }) {
   const me = useMe().data!;
   const navigate = useNavigate();
   const { openWorkItem, openLogTime } = useDialogs();
-  const activity = useActivity({ work_item_id: item.id, limit: 30 });
   const patch = useAction((body: Record<string, unknown>) => api.patch(`/work-items/${item.id}`, body));
   const timer = useTimer();
   const timing = timer?.work_item_id === item.id;
   const closed = item.status === "done" || item.status === "cancelled";
   const project = L.project(item.project_id);
-  const StatusIcon = STATUS_ICON[item.status];
-  const PrioIcon = PRIORITY_ICON[item.priority];
   const customer = L.customer(item.customer_id);
-  const [descEdit, setDescEdit] = useState(false);
-  const [desc, setDesc] = useState(item.description);
-  useEffect(() => setDesc(item.description), [item.description]);
+  const owner = L.user(item.owner_id);
+  const canDelete = me.role !== "member" || item.created_by === me.id;
+
+  const remove = async () => {
+    if (
+      !(await ask({
+        title: `Eliminare ${itemCode(item.id)} «${item.title}»?`,
+        message: "Verranno eliminati anche commenti, attività, ore registrate e allegati. Non si può annullare.",
+        confirmLabel: "Elimina",
+        danger: true,
+      }))
+    )
+      return;
+    // Prima si lascia la pagina, così non si vede per un attimo «lavoro non trovato».
+    navigate("/lavori");
+    api
+      .del(`/work-items/${item.id}`)
+      .then(() => toast(`${itemCode(item.id)} eliminato`))
+      .catch((e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }));
+  };
 
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[1fr_300px]">
+    <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 space-y-6">
+        {/* Intestazione: di cosa si tratta, a che punto è, cosa si può fare. */}
         <div className="card p-5">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="mono">{itemCode(item.id)}</span>
             <CategoryBadge c={item.category} />
-            <StatusBadge s={item.status} />
-            <PriorityBadge p={item.priority} />
-            {isOverdue(item) && <span className="text-body-sm font-medium text-danger">Scaduto</span>}
-            <div className="ml-auto flex flex-wrap gap-2">
-              {!closed && <MyDayButton item={item} withLabel />}
-              <Button size="sm" variant="ghost" onClick={() => openWorkItem(item)}>
+            {isOverdue(item) && (
+              <Pill className="bg-danger-bg text-danger-text">
+                <AlertTriangle size={13} strokeWidth={2.4} /> Scaduto
+              </Pill>
+            )}
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              {!closed && <MyDayButton item={item} className="border" />}
+              <Button size="sm" variant="ghost" onClick={() => openWorkItem(item)} title="Modifica tutti i campi">
                 <Pencil size={14} /> Modifica
               </Button>
               {!closed &&
@@ -158,7 +185,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
                     }}
                     title="Conta il tempo dell'intervento: fermandolo si registrano le ore"
                   >
-                    <Play size={13} /> Avvia timer
+                    <Play size={13} /> Timer
                   </Button>
                 ))}
               {closed ? (
@@ -173,23 +200,75 @@ function Detail({ item }: { item: WorkItemDetail }) {
                     patch.mutate({ status: "done" }, { onSuccess: () => toast(`${itemCode(item.id)} completato${nextAfterClose(item)}`) })
                   }
                 >
-                  <CheckCircle2 size={14} /> Segna come completato
+                  <CheckCircle2 size={14} /> Completa
                 </Button>
               )}
             </div>
           </div>
-          <h1 className="text-headline-lg font-semibold">
+
+          <h1 className="mt-3 text-headline-lg font-semibold">
             {item.title}
             <RepeatMark item={item} className="ml-2 align-middle [&_svg]:size-5" />
           </h1>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <PillSelect
+              label="Stato"
+              value={item.status}
+              icon={STATUS_ICON[item.status]}
+              className={STATUS_CLASS[item.status]}
+              options={STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
+              onChange={(v) => patch.mutate({ status: v })}
+            />
+            <PillSelect
+              label="Priorità"
+              value={item.priority}
+              icon={PRIORITY_ICON[item.priority]}
+              className={PRIORITY_CLASS[item.priority]}
+              options={PRIORITIES.map((p) => ({ value: p, label: `Priorità ${PRIORITY_LABEL[p].toLowerCase()}` }))}
+              onChange={(v) => patch.mutate({ priority: v })}
+            />
+            <span className="mx-1 hidden h-4 w-px bg-line sm:block" aria-hidden />
+            <span className="inline-flex items-center gap-1.5 text-body-sm">
+              {owner ? (
+                <>
+                  <Avatar user={owner} size={20} /> {owner.name}
+                </>
+              ) : (
+                <span className="text-muted">Non assegnato</span>
+              )}
+            </span>
+            {customer && (
+              <span className="inline-flex items-center gap-1.5 text-body-sm text-subtle-fg">
+                <Building2 size={14} className="text-muted" /> {customer.name}
+              </span>
+            )}
+            {project && (
+              <Link to={`/progetti/${project.id}`} className="inline-flex items-center gap-1.5 text-body-sm text-primary hover:underline">
+                <FolderKanban size={14} /> {project.name}
+              </Link>
+            )}
+          </div>
+
           <RecurrenceInfo item={item} closed={closed} />
           <ItemProgressLine item={item} closed={closed} />
           <ErrorBox error={patch.error} />
+        </div>
 
-          <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-4 border-t border-line pt-4 sm:grid-cols-2 min-[1700px]:grid-cols-4">
-            <Info label="Responsabile" icon={UserRound}>
+        <Description item={item} onSave={(description, done) => patch.mutate({ description }, { onSuccess: done })} />
+        <Tasks item={item} />
+        <Comments item={item} />
+        <Attachments itemId={item.id} />
+        <ActivityLog item={item} />
+      </div>
+
+      {/* Pannello dei dettagli: gli stessi gruppi e colori della finestra «Modifica». */}
+      <aside className="space-y-6">
+        <section className="card divide-y divide-line">
+          <PropGroup icon={Users} tone="violet" title="Chi">
+            <Prop label="Responsabile" icon={UserRound}>
               <select
-                className="input-sm w-full"
+                className="input-ghost w-full"
                 value={item.owner_id ?? ""}
                 onChange={(e) => patch.mutate({ owner_id: e.target.value ? Number(e.target.value) : null })}
               >
@@ -200,41 +279,19 @@ function Detail({ item }: { item: WorkItemDetail }) {
                   </option>
                 ))}
               </select>
-            </Info>
-            <Info label="Stato e priorità" icon={Flag}>
-              <div className="flex items-center gap-1.5">
-                <StatusIcon size={16} strokeWidth={2.2} className={cx("shrink-0", STATUS_FG[item.status])} aria-hidden />
-                <select
-                  className="input-sm min-w-0 flex-1"
-                  value={item.status}
-                  onChange={(e) => patch.mutate({ status: e.target.value as Status })}
-                >
-                  {STATUSES.map((s) => (
-                    <option key={s} value={s}>
-                      {STATUS_LABEL[s]}
-                    </option>
-                  ))}
-                </select>
-                <PrioIcon size={16} strokeWidth={2.4} className={cx("ml-1 shrink-0", PRIORITY_FG[item.priority])} aria-hidden />
-                <select
-                  className="input-sm min-w-0 flex-1"
-                  value={item.priority}
-                  onChange={(e) => patch.mutate({ priority: e.target.value as Priority })}
-                >
-                  {PRIORITIES.map((p) => (
-                    <option key={p} value={p}>
-                      {PRIORITY_LABEL[p]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </Info>
-            <Info label="Inizio e scadenza" icon={CalendarDays} className="sm:col-span-2">
-              <div className="grid grid-cols-[auto_1fr_auto] items-center gap-1">
-                <span className="w-9 text-body-sm text-muted">dal</span>
+            </Prop>
+            <Prop label="Collaboratori" icon={Users} top>
+              <Collaborators item={item} />
+            </Prop>
+          </PropGroup>
+
+          <PropGroup icon={CalendarDays} tone="green" title="Quando">
+            <Prop label="Inizio" icon={CalendarPlus}>
+              <div className="flex gap-1">
                 <input
                   type="date"
-                  className="input-sm min-w-0"
+                  className="input-ghost min-w-0 flex-1"
+                  aria-label="Data di inizio"
                   value={item.start_date ?? ""}
                   onChange={(e) => patch.mutate({ start_date: e.target.value || null })}
                 />
@@ -244,10 +301,14 @@ function Detail({ item }: { item: WorkItemDetail }) {
                   label="Ora di inizio"
                   onSave={(v) => patch.mutate({ start_time: v })}
                 />
-                <span className="w-9 text-body-sm text-muted">entro</span>
+              </div>
+            </Prop>
+            <Prop label="Scadenza" icon={CalendarClock}>
+              <div className="flex gap-1">
                 <input
                   type="date"
-                  className="input-sm min-w-0"
+                  className={cx("input-ghost min-w-0 flex-1", isOverdue(item) && "text-danger")}
+                  aria-label="Scadenza"
                   value={item.due_date ?? ""}
                   min={item.start_date ?? undefined}
                   onChange={(e) => patch.mutate({ due_date: e.target.value || null })}
@@ -259,176 +320,81 @@ function Detail({ item }: { item: WorkItemDetail }) {
                   onSave={(v) => patch.mutate({ due_time: v })}
                 />
               </div>
-            </Info>
-            <Info label="Stima / Effettive" icon={Timer}>
-              <div className="flex items-center gap-2 text-body-md">
+            </Prop>
+          </PropGroup>
+
+          <PropGroup icon={Timer} tone="amber" title="Ore">
+            <Prop label="Stima" icon={Timer}>
+              <div className="flex items-center gap-1">
                 <input
                   key={item.estimate_hours ?? "x"}
                   type="number"
                   min={0}
                   step={0.5}
-                  className="input-sm w-20"
+                  className="input-ghost w-20"
+                  aria-label="Ore stimate"
                   defaultValue={item.estimate_hours ?? ""}
-                  placeholder="—"
+                  placeholder="Aggiungi"
                   onBlur={(e) => {
                     const v = e.target.value === "" ? null : Number(e.target.value);
                     if (v !== item.estimate_hours) patch.mutate({ estimate_hours: v });
                   }}
                 />
-                <span
-                  className={cx("tabular-nums", item.estimate_hours !== null && item.actual_hours > item.estimate_hours && "text-danger")}
-                >
-                  h stimate · {fmtHours(item.actual_hours)}
-                </span>
+                {item.estimate_hours !== null && <span className="text-body-sm text-muted">ore</span>}
               </div>
-            </Info>
-            <Info label="Host / asset" icon={Server}>
+            </Prop>
+            <Prop label="Effettive" icon={Clock}>
+              <HoursUsed item={item} />
+            </Prop>
+          </PropGroup>
+
+          <PropGroup icon={Wrench} tone="teal" title="Riferimenti">
+            <Prop label="Cliente" icon={Building2}>
+              <span className={cx("block px-2", !customer && "text-muted")}>{customer?.name ?? "Interno"}</span>
+            </Prop>
+            <Prop label="Progetto" icon={FolderKanban}>
+              {project ? (
+                <Link to={`/progetti/${project.id}`} className="block truncate px-2 font-medium text-primary hover:underline">
+                  {project.name}
+                </Link>
+              ) : (
+                <span className="block px-2 text-muted">Nessuno</span>
+              )}
+            </Prop>
+            <Prop label="Host" icon={Server}>
               <TextField
                 value={item.host}
                 mono
-                placeholder="srv-fs01, 10.0.1.12"
+                placeholder="Aggiungi host"
                 label="Host o asset"
                 onSave={(v) => patch.mutate({ host: v })}
               />
-            </Info>
-            <Info label="Riferimento esterno" icon={Link2}>
+            </Prop>
+            <Prop label="Ticket" icon={Link2}>
               <TextField
                 value={item.external_ref}
-                placeholder="Ticket del cliente o fornitore"
+                placeholder="Aggiungi riferimento"
                 label="Riferimento esterno"
                 onSave={(v) => patch.mutate({ external_ref: v })}
                 link
               />
-            </Info>
-            <Info label="Progetto" icon={FolderKanban}>
-              {project ? (
-                <Link to={`/progetti/${project.id}`} className="font-medium text-primary hover:underline">
-                  {project.name}
-                </Link>
-              ) : (
-                <span className="text-muted">Lavoro autonomo</span>
-              )}
-            </Info>
-            <Info label="Cliente" icon={Building2}>
-              {customer?.name ?? <span className="text-muted">Interno</span>}
-            </Info>
-            <Info label="Creato" icon={CalendarPlus}>
-              {fmtDate(item.created_at)} da {L.user(item.created_by)?.name ?? "—"}
-            </Info>
-            <Info label={closed ? "Chiuso" : "Ultimo aggiornamento"} icon={History}>
-              {closed ? fmtDate(item.completed_at) : fmtAgo(item.updated_at)}
-            </Info>
-          </dl>
-        </div>
+            </Prop>
+            <Prop label="Tag" icon={Tags} top>
+              <TagEditor item={item} onSave={(tags) => patch.mutate({ tags })} />
+            </Prop>
+          </PropGroup>
 
-        <Card
-          title="Descrizione"
-          actions={
-            !descEdit && (
-              <Button size="sm" variant="ghost" onClick={() => setDescEdit(true)}>
-                <Pencil size={14} /> Modifica
-              </Button>
-            )
-          }
-          bodyClass="p-4"
-        >
-          {descEdit ? (
-            <div className="space-y-2">
-              <textarea
-                autoFocus
-                className="input min-h-40"
-                value={desc}
-                onChange={(e) => setDesc(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey))
-                    patch.mutate({ description: desc }, { onSuccess: () => setDescEdit(false) });
-                  if (e.key === "Escape") {
-                    setDesc(item.description);
-                    setDescEdit(false);
-                  }
-                }}
-              />
-              <div className="flex items-center justify-end gap-2">
-                <span className="mr-auto text-label-sm text-muted">
-                  <MarkdownHint /> · Ctrl+Invio salva
-                </span>
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    setDesc(item.description);
-                    setDescEdit(false);
-                  }}
-                >
-                  Annulla
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => patch.mutate({ description: desc }, { onSuccess: () => setDescEdit(false) })}
-                >
-                  Salva
-                </Button>
-              </div>
-            </div>
-          ) : item.description ? (
-            <Markdown text={item.description} />
-          ) : (
-            <p className="text-body-md text-muted italic">Nessuna descrizione.</p>
-          )}
-        </Card>
-
-        <Tasks item={item} />
-        <Attachments itemId={item.id} />
-        <Comments item={item} />
-
-        <Card title="Cronologia">
-          {(activity.data ?? []).length === 0 ? (
-            <Empty>Nessuna attività registrata.</Empty>
-          ) : (
-            <ul className="divide-y divide-line">
-              {activity.data!.map((a) => (
-                <li key={a.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-body-sm">
-                  <ActivityText a={a} showItem={false} />
-                  <span className="shrink-0 text-label-sm text-muted">{fmtAgo(a.created_at)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        {(me.role !== "member" || item.created_by === me.id) && (
-          <div className="flex justify-end">
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={async () => {
-                if (
-                  !(await ask({
-                    title: `Eliminare ${itemCode(item.id)} «${item.title}»?`,
-                    message: "Verranno eliminati anche commenti, attività, ore registrate e allegati. Non si può annullare.",
-                    confirmLabel: "Elimina",
-                    danger: true,
-                  }))
-                )
-                  return;
-                // Prima si lascia la pagina, così non si vede per un attimo «lavoro non trovato».
-                navigate("/lavori");
-                api
-                  .del(`/work-items/${item.id}`)
-                  .then(() => toast(`${itemCode(item.id)} eliminato`))
-                  .catch((e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }));
-              }}
-            >
-              <Trash2 size={14} /> Elimina lavoro
-            </Button>
+          <div className="space-y-0.5 px-4 py-3 text-label-sm text-muted">
+            <p>
+              Creato il {fmtDate(item.created_at)} da {L.user(item.created_by)?.name ?? "—"}
+            </p>
+            <p>{closed ? `Chiuso il ${fmtDate(item.completed_at)}` : `Aggiornato ${fmtAgo(item.updated_at)}`}</p>
           </div>
-        )}
-      </div>
+        </section>
 
-      <div className="space-y-6">
-        <Collaborators item={item} />
-        <Tags item={item} onSave={(tags) => patch.mutate({ tags })} />
         <Card
+          icon={Clock}
+          tone="amber"
           title={`Ore registrate (${fmtHours(item.actual_hours)})`}
           actions={
             <Button size="sm" variant="ghost" onClick={() => openLogTime({ work_item_id: item.id })}>
@@ -438,12 +404,200 @@ function Detail({ item }: { item: WorkItemDetail }) {
         >
           <TimeList item={item} />
         </Card>
-      </div>
+
+        {canDelete && (
+          <div className="flex justify-end">
+            <Button variant="danger" size="sm" onClick={remove}>
+              <Trash2 size={14} /> Elimina lavoro
+            </Button>
+          </div>
+        )}
+      </aside>
     </div>
   );
 }
 
-/** Ora facoltativa: salvata quando si esce dal campo (non a ogni cifra). */
+/** Gruppo del pannello dei dettagli, con icona colorata (stessi colori della finestra «Modifica»). */
+function PropGroup({ icon, tone, title, children }: { icon: LucideIcon; tone: Tone; title: string; children: React.ReactNode }) {
+  return (
+    <div className="px-4 py-3">
+      <h3 className="mb-2 flex items-center gap-2 text-body-sm font-semibold">
+        <IconTile icon={icon} tone={tone} size={22} />
+        {title}
+      </h3>
+      <dl className="space-y-1">{children}</dl>
+    </div>
+  );
+}
+
+/** Riga «etichetta → valore» del pannello dei dettagli. */
+function Prop({ label, icon: Icon, children, top }: { label: string; icon: LucideIcon; children: React.ReactNode; top?: boolean }) {
+  return (
+    <div className={cx("grid min-h-8 grid-cols-[92px_minmax(0,1fr)] gap-2", top ? "items-start" : "items-center")}>
+      <dt className={cx("flex items-center gap-1.5 text-body-sm text-muted", top && "pt-1.5")}>
+        <Icon size={13} strokeWidth={2.2} className="shrink-0" />
+        {label}
+      </dt>
+      <dd className="min-w-0 text-body-md">{children}</dd>
+    </div>
+  );
+}
+
+/** Stato o priorità come etichetta colorata che si cambia con un clic. */
+function PillSelect<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  icon: Icon,
+  className,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (v: T) => void;
+  icon: LucideIcon;
+  className: string;
+}) {
+  return (
+    <label
+      className={cx(
+        "relative inline-flex cursor-pointer items-center gap-1.5 rounded-md py-1 pr-1.5 pl-2 text-body-sm font-medium transition hover:brightness-95",
+        className,
+      )}
+      title={`${label}: clic per cambiare`}
+    >
+      <Icon size={14} strokeWidth={2.2} aria-hidden />
+      <select
+        aria-label={label}
+        className="cursor-pointer appearance-none bg-transparent pr-4 outline-none"
+        value={value}
+        onChange={(e) => onChange(e.target.value as T)}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value} className="bg-surface text-fg">
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown size={13} className="pointer-events-none absolute right-1.5 opacity-70" aria-hidden />
+    </label>
+  );
+}
+
+/** Ore registrate rispetto alla stima, con una barra che diventa rossa se si sfora. */
+function HoursUsed({ item }: { item: WorkItemDetail }) {
+  const est = item.estimate_hours;
+  const over = est !== null && est > 0 && item.actual_hours > est;
+  return (
+    <div className="px-2">
+      <span className={cx("font-medium tabular-nums", over && "text-danger")}>{fmtHours(item.actual_hours)}</span>
+      {est !== null && est > 0 && (
+        <>
+          <span className="text-body-sm text-muted"> su {fmtHours(est)}</span>
+          <Progress value={Math.min(100, (item.actual_hours / est) * 100)} tone={over ? "bg-danger" : "bg-warning"} className="mt-1" />
+        </>
+      )}
+    </div>
+  );
+}
+
+function Description({ item, onSave }: { item: WorkItemDetail; onSave: (description: string, done: () => void) => void }) {
+  const [edit, setEdit] = useState(false);
+  const [desc, setDesc] = useState(item.description);
+  useEffect(() => setDesc(item.description), [item.description]);
+  const cancel = () => {
+    setDesc(item.description);
+    setEdit(false);
+  };
+  return (
+    <Card
+      icon={FileText}
+      tone="blue"
+      title="Descrizione"
+      actions={
+        !edit && (
+          <Button size="sm" variant="ghost" onClick={() => setEdit(true)}>
+            <Pencil size={14} /> {item.description ? "Modifica" : "Scrivi"}
+          </Button>
+        )
+      }
+      bodyClass="p-4"
+    >
+      {edit ? (
+        <div className="space-y-2">
+          <textarea
+            autoFocus
+            className="input min-h-40"
+            value={desc}
+            onChange={(e) => setDesc(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) onSave(desc, () => setEdit(false));
+              if (e.key === "Escape") cancel();
+            }}
+          />
+          <div className="flex items-center justify-end gap-2">
+            <span className="mr-auto text-label-sm text-muted">
+              <MarkdownHint /> · Ctrl+Invio salva
+            </span>
+            <Button size="sm" onClick={cancel}>
+              Annulla
+            </Button>
+            <Button size="sm" variant="primary" onClick={() => onSave(desc, () => setEdit(false))}>
+              Salva
+            </Button>
+          </div>
+        </div>
+      ) : item.description ? (
+        <Markdown text={item.description} />
+      ) : (
+        <button type="button" onClick={() => setEdit(true)} className="w-full text-left text-body-md text-muted italic hover:text-fg">
+          Nessuna descrizione: clic per aggiungere dettagli, passi da seguire o note per i colleghi.
+        </button>
+      )}
+    </Card>
+  );
+}
+
+/** Cronologia del lavoro: le ultime voci, le altre a richiesta. */
+function ActivityLog({ item }: { item: WorkItemDetail }) {
+  const activity = useActivity({ work_item_id: item.id, limit: 30 });
+  const [all, setAll] = useState(false);
+  const list = activity.data ?? [];
+  const shown = all ? list : list.slice(0, 5);
+  return (
+    <Card icon={History} tone="slate" title="Cronologia">
+      {list.length === 0 ? (
+        <Empty>Nessuna attività registrata.</Empty>
+      ) : (
+        <>
+          <ul className="divide-y divide-line">
+            {shown.map((a) => (
+              <li key={a.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-body-sm">
+                <ActivityText a={a} showItem={false} />
+                <span className="shrink-0 text-label-sm text-muted">{fmtAgo(a.created_at)}</span>
+              </li>
+            ))}
+          </ul>
+          {list.length > 5 && (
+            <button
+              type="button"
+              onClick={() => setAll(!all)}
+              className="w-full border-t border-line px-4 py-2 text-left text-body-sm font-medium text-primary hover:bg-subtle"
+            >
+              {all ? "Mostra meno" : `Mostra tutte (${list.length})`}
+            </button>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+/**
+ * Ora facoltativa: senza data non compare, senza ora è solo un'icona per aggiungerla (la data resta leggibile).
+ * Salvata quando si esce dal campo, non a ogni cifra.
+ */
 function TimeField({
   value,
   disabled,
@@ -456,18 +610,33 @@ function TimeField({
   onSave: (v: string | null) => void;
 }) {
   const [v, setV] = useState(value ?? "");
+  const [open, setOpen] = useState(false);
   useEffect(() => setV(value ?? ""), [value]);
   const commit = () => {
     if ((v || null) !== (value ?? null)) onSave(v || null);
+    setOpen(false);
   };
+  if (disabled) return null;
+  if (!value && !open)
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="shrink-0 rounded-md p-1.5 text-muted hover:bg-subtle hover:text-fg"
+        title="Aggiungi un'ora"
+        aria-label={label}
+      >
+        <Clock size={14} />
+      </button>
+    );
   return (
     <input
       type="time"
-      className="input-sm w-[5.75rem]"
+      autoFocus={open}
+      className="input-ghost w-[5.75rem] shrink-0"
       aria-label={label}
-      title={disabled ? "Imposta prima la data" : "Facoltativa"}
-      value={disabled ? "" : v}
-      disabled={disabled}
+      title="Ora facoltativa"
+      value={v}
       onChange={(e) => setV(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
@@ -508,28 +677,6 @@ function RecurrenceInfo({ item, closed }: { item: WorkItemDetail; closed: boolea
   );
 }
 
-function Info({
-  label,
-  children,
-  className,
-  icon: Icon,
-}: {
-  label: string;
-  children: React.ReactNode;
-  className?: string;
-  icon?: LucideIcon;
-}) {
-  return (
-    <div className={cx("min-w-0", className)}>
-      <dt className="mb-1 flex items-center gap-1.5 text-label-sm font-medium text-muted">
-        {Icon && <Icon size={13} strokeWidth={2.2} className="shrink-0" />}
-        {label}
-      </dt>
-      <dd className="text-body-md">{children}</dd>
-    </div>
-  );
-}
-
 /** Campo di testo breve modificabile al volo: salva uscendo dal campo o con Invio; vuoto = nessun valore. */
 function TextField({
   value,
@@ -551,7 +698,7 @@ function TextField({
     <div className="flex items-center gap-1">
       <input
         key={value ?? ""}
-        className={cx("input-sm w-full min-w-0", mono && "font-mono")}
+        className={cx("input-ghost w-full", mono && "font-mono text-body-sm")}
         defaultValue={value ?? ""}
         placeholder={placeholder}
         maxLength={200}
@@ -586,6 +733,8 @@ function Tasks({ item }: { item: WorkItemDetail }) {
   const done = item.tasks.filter((t) => t.done).length;
   return (
     <Card
+      icon={ListChecks}
+      tone="green"
       title={
         <>
           Attività{" "}
@@ -617,13 +766,13 @@ function Tasks({ item }: { item: WorkItemDetail }) {
               {t.title}
             </span>
             {t.start_date && (
-              <span className="text-label-sm whitespace-nowrap text-muted">
+              <span className="hidden text-label-sm whitespace-nowrap text-muted sm:inline">
                 {fmtDate(t.start_date)}
                 {t.duration_days ? ` · ${t.duration_days} g` : ""}
               </span>
             )}
             <select
-              className="input-sm max-w-40"
+              className="input-sm max-w-28 sm:max-w-40"
               value={t.assignee_id ?? ""}
               onChange={(e) => upd.mutate({ id: t.id, assignee_id: e.target.value ? Number(e.target.value) : null })}
             >
@@ -671,7 +820,7 @@ function Comments({ item }: { item: WorkItemDetail }) {
   const [body, setBody] = useState("");
   const post = useAction((b: string) => api.post(`/work-items/${item.id}/comments`, { body: b }));
   return (
-    <Card title={`Commenti (${item.comments.length})`}>
+    <Card icon={MessageSquare} tone="violet" title={`Commenti (${item.comments.length})`}>
       <ul className="divide-y divide-line">
         {item.comments.map((c) => (
           <li key={c.id} className="flex gap-3 px-4 py-3">
@@ -716,29 +865,29 @@ function Collaborators({ item }: { item: WorkItemDetail }) {
   const save = useAction((ids: number[]) => api.put(`/work-items/${item.id}/collaborators`, ids));
   const available = L.activeUsers.filter((u) => u.id !== item.owner_id && !item.collaborators.includes(u.id));
   return (
-    <Card title="Collaboratori" bodyClass="p-4 space-y-2">
-      {item.collaborators.length === 0 && <p className="text-body-sm text-muted">Nessun collaboratore.</p>}
+    <div className="space-y-0.5">
       {item.collaborators.map((id) => (
-        <div key={id} className="group flex items-center justify-between text-body-md">
-          <span className="flex items-center gap-2">
-            <Avatar user={L.user(id)} size={24} /> {L.user(id)?.name}
+        <div key={id} className="group flex items-center justify-between rounded-md px-2 py-1 hover:bg-subtle">
+          <span className="flex min-w-0 items-center gap-2 truncate">
+            <Avatar user={L.user(id)} size={20} /> {L.user(id)?.name}
           </span>
           <button
             onClick={() => save.mutate(item.collaborators.filter((c) => c !== id))}
-            className="text-muted opacity-0 group-hover:opacity-100 hover:text-danger"
-            aria-label="Rimuovi"
+            className="text-muted opacity-0 group-hover:opacity-100 hover:text-danger focus:opacity-100"
+            aria-label={`Togli ${L.user(id)?.name ?? "collaboratore"}`}
           >
-            <X size={15} />
+            <X size={14} />
           </button>
         </div>
       ))}
       {available.length > 0 && (
         <select
-          className="input-sm w-full"
+          className="input-ghost w-full text-muted"
           value=""
+          aria-label="Aggiungi collaboratore"
           onChange={(e) => e.target.value && save.mutate([...item.collaborators, Number(e.target.value)])}
         >
-          <option value="">+ Aggiungi collaboratore</option>
+          <option value="">+ Aggiungi</option>
           {available.map((u) => (
             <option key={u.id} value={u.id}>
               {u.name}
@@ -746,46 +895,45 @@ function Collaborators({ item }: { item: WorkItemDetail }) {
           ))}
         </select>
       )}
-    </Card>
+    </div>
   );
 }
 
-function Tags({ item, onSave }: { item: WorkItemDetail; onSave: (tags: string[]) => void }) {
+function TagEditor({ item, onSave }: { item: WorkItemDetail; onSave: (tags: string[]) => void }) {
   const [t, setT] = useState("");
   return (
-    <Card title="Tag" bodyClass="p-4">
-      <div className="mb-2 flex flex-wrap gap-1.5">
-        {item.tags.length === 0 && <span className="text-body-sm text-muted">Nessun tag.</span>}
-        {item.tags.map((tag) => (
-          <span
-            key={tag}
-            className="inline-flex items-center gap-1 rounded-sm bg-subtle px-1.5 py-0.5 font-mono text-label-sm text-subtle-fg"
-          >
-            #{tag}
-            <button onClick={() => onSave(item.tags.filter((x) => x !== tag))} className="hover:text-danger" aria-label={`Rimuovi ${tag}`}>
-              <X size={12} />
-            </button>
-          </span>
-        ))}
-      </div>
+    <div>
+      {item.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1 px-2 pt-1 pb-1">
+          {item.tags.map((tag) => (
+            <span
+              key={tag}
+              className="inline-flex items-center gap-1 rounded-sm bg-teal-bg px-1.5 py-0.5 font-mono text-label-sm text-teal-text"
+            >
+              #{tag}
+              <button onClick={() => onSave(item.tags.filter((x) => x !== tag))} className="hover:text-danger" aria-label={`Togli ${tag}`}>
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (t.trim()) {
-            onSave([...item.tags, t.trim()]);
-            setT("");
-          }
+          if (t.trim() && !item.tags.includes(t.trim())) onSave([...item.tags, t.trim()]);
+          setT("");
         }}
       >
         <input
-          className="input-sm w-full"
-          placeholder="Nuovo tag + Invio"
+          className="input-ghost w-full"
+          placeholder="Aggiungi tag + Invio"
           aria-label="Nuovo tag"
           value={t}
           onChange={(e) => setT(e.target.value)}
         />
       </form>
-    </Card>
+    </div>
   );
 }
 

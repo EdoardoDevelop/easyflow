@@ -310,18 +310,26 @@ export function Card({
   children,
   className,
   bodyClass,
+  icon,
+  tone = "slate",
 }: {
   title?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
   bodyClass?: string;
+  /** Icona colorata davanti al titolo, per riconoscere il riquadro a colpo d'occhio. */
+  icon?: LucideIcon;
+  tone?: Tone;
 }) {
   return (
     <section className={cx("card", className)}>
       {title && (
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <h2 className="flex items-center gap-2 text-title-sm font-semibold">{title}</h2>
+          <h2 className="flex items-center gap-2 text-title-sm font-semibold">
+            {icon && <IconTile icon={icon} tone={tone} size={24} />}
+            {title}
+          </h2>
           {actions}
         </div>
       )}
