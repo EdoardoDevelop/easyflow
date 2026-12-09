@@ -57,6 +57,25 @@ pub fn routes() -> Router<AppState> {
         .route("/zammad/items/{id}", get(crate::zammad::get_link).delete(crate::zammad::unlink))
         .route("/zammad/items/{id}/link", post(crate::zammad::link))
         .route("/zammad/items/{id}/ticket", post(crate::zammad::create_ticket))
+        .route("/zammad/desk/overviews", get(crate::zammad_desk::overviews))
+        .route("/zammad/desk/overviews/{link}", get(crate::zammad_desk::overview))
+        .route("/zammad/desk/search", get(crate::zammad_desk::find))
+        .route("/zammad/desk/form", get(crate::zammad_desk::form))
+        .route("/zammad/desk/text-modules", get(crate::zammad_desk::text_modules))
+        .route("/zammad/desk/customers", post(crate::zammad_desk::create_customer))
+        .route(
+            "/zammad/desk/tickets",
+            post(crate::zammad_desk::create).layer(axum::extract::DefaultBodyLimit::max(crate::zammad_desk::MAX_UPLOAD * 4 / 3 + 65536)),
+        )
+        .route("/zammad/desk/tickets/{id}", get(crate::zammad_desk::get_ticket).put(crate::zammad_desk::update_ticket))
+        .route(
+            "/zammad/desk/tickets/{id}/articles",
+            post(crate::zammad_desk::add_article).layer(axum::extract::DefaultBodyLimit::max(crate::zammad_desk::MAX_UPLOAD * 4 / 3 + 65536)),
+        )
+        .route("/zammad/desk/tickets/{id}/tags", post(crate::zammad_desk::tag))
+        .route("/zammad/desk/tickets/{id}/merge", post(crate::zammad_desk::merge))
+        .route("/zammad/desk/tickets/{id}/history", get(crate::zammad_desk::history))
+        .route("/zammad/desk/attachments/{ticket}/{article}/{file}", get(crate::zammad_desk::attachment))
         .route("/tasks", get(list_tasks))
         .route("/tasks/{id}", patch(update_task).delete(delete_task))
         .route("/time-entries", get(list_time).post(create_time))

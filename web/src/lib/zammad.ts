@@ -85,3 +85,169 @@ export function normalizeZammadUrl(raw: string): string {
   if (!v) return "";
   return new URL(v).href.replace(/\/+$/, "");
 }
+
+// ---------------------------------------------------------------- ticket nel programma (server/src/zammad_desk.rs)
+
+export interface DeskOpt {
+  id: number;
+  name: string;
+  /** Solo per gli stati: new, open, pending, closed, hidden. */
+  kind?: string;
+}
+
+export interface DeskOverview {
+  link: string;
+  name: string;
+  count: number;
+}
+
+export interface DeskRow {
+  id: number;
+  number: string;
+  title: string;
+  who: string;
+  customer: string;
+  state: string;
+  kind: string;
+  priority: string;
+  priority_id: number;
+  owner: string;
+  owner_id: number;
+  group: string;
+  created_at: string;
+  updated_at: string;
+  articles: number;
+  escalated: boolean;
+  work_item_id: number | null;
+}
+
+export interface DeskAttachment {
+  id: number;
+  name: string;
+  size: number;
+  mime: string;
+  inline: boolean;
+}
+
+export interface DeskArticle {
+  id: number;
+  from: string;
+  to: string;
+  cc: string;
+  sender: "Customer" | "Agent" | "System" | string;
+  kind: string;
+  internal: boolean;
+  created_at: string;
+  subject: string;
+  text: string;
+  attachments: DeskAttachment[];
+  time_unit: number | null;
+}
+
+export interface DeskTicket {
+  id: number;
+  number: string;
+  title: string;
+  url: string;
+  customer: { id: number; name: string; email: string; phone: string };
+  org_id: number | null;
+  org: string;
+  group_id: number;
+  group: string;
+  state_id: number;
+  kind: string;
+  priority_id: number;
+  owner_id: number;
+  pending_time: string;
+  created_at: string;
+  updated_at: string;
+  escalation_at: string;
+  escalated: boolean;
+  time_unit: number;
+  tags: string[];
+  states: DeskOpt[];
+  priorities: DeskOpt[];
+  owners: DeskOpt[];
+  groups: DeskOpt[];
+  articles: DeskArticle[];
+  me: number;
+  reply_to: string;
+  work_item_id: number | null;
+}
+
+export interface DeskHistoryLine {
+  at: string;
+  who: string;
+  what: string;
+}
+
+export interface TextModule {
+  id: number;
+  name: string;
+  keywords: string;
+  text: string;
+}
+
+/** Colori dello stato secondo il suo tipo (new/open/pending/closed). */
+export const KIND_TONE: Record<string, string> = {
+  new: "bg-info-bg text-info-text",
+  open: "bg-primary/10 text-primary",
+  pending: "bg-warning-bg text-warning-text",
+  closed: "bg-subtle text-subtle-fg",
+  hidden: "bg-subtle text-subtle-fg",
+};
+
+/** Priorità di Zammad ("1 low", "2 normal", "3 high") come priorità di EasyFlow. */
+export function deskPriority(name: string): "low" | "normal" | "high" | "urgent" {
+  const n = name.toLowerCase();
+  if (/urgent|urgente|4/.test(n)) return "urgent";
+  if (/high|alta|3/.test(n)) return "high";
+  if (/low|bassa|1/.test(n)) return "low";
+  return "normal";
+}
+
+/** Etichetta della priorità senza il numero davanti ("2 normal" → "Normale"). */
+export function priorityLabel(name: string): string {
+  const map: Record<string, string> = { low: "Bassa", normal: "Normale", high: "Alta", urgent: "Urgente" };
+  const bare = name.replace(/^\d+\s*/, "");
+  return map[bare.toLowerCase()] ?? bare;
+}
+
+/** Titoli delle viste standard di Zammad in italiano (le viste create dagli utenti restano come sono). */
+export function overviewLabel(o: DeskOverview): string {
+  const map: Record<string, string> = {
+    my_assigned: "Assegnati a me",
+    all_unassigned: "Non assegnati",
+    my_pending_reached: "I miei promemoria scaduti",
+    my_subscribed_tickets: "Che seguo",
+    all_open: "Tutti aperti",
+    all_pending_reached: "Promemoria scaduti",
+    all_escalated: "In ritardo (SLA)",
+    my_replacement_tickets: "Che sostituisco",
+  };
+  return map[o.link] ?? o.name;
+}
+
+/** Il contenuto di un file come base64 (senza il prefisso "data:"). */
+export function fileBase64(f: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ""));
+    r.onerror = () => reject(new Error(`«${f.name}» non leggibile`));
+    r.readAsDataURL(f);
+  });
+}
+
+/** Le parole di un titolo che servono a cercare ticket simili (le più lunghe che dicono qualcosa). */
+export function keywords(title: string, max = 2): string[] {
+  const generic = new Set(
+    "problema problemi richiesta assistenza supporto urgente ticket info informazioni aiuto della delle dello degli nella nelle sulla dalla come dopo prima sono questo questa quando anche ancora funziona riesco please issue request help with from".split(
+      " ",
+    ),
+  );
+  const words = title
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 4 && !generic.has(w) && !/^\d+$/.test(w));
+  return [...new Set(words)].sort((a, b) => b.length - a.length).slice(0, max);
+}

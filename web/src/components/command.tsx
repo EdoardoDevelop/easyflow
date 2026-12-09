@@ -191,6 +191,7 @@ export const SHORTCUTS: [string, string][] = [
   ["G poi M", "I miei lavori"],
   ["G poi F", "Da fare"],
   ["G poi L", "Tutti i lavori"],
+  ["G poi K", "Ticket di Zammad"],
   ["G poi T", "Timeline"],
   ["G poi S", "Timesheet"],
   ["Ctrl Invio", "Salva il modulo aperto"],
@@ -198,7 +199,7 @@ export const SHORTCUTS: [string, string][] = [
   ["?", "Questo elenco"],
 ];
 
-const GOTO: Record<string, string> = { d: "/", f: "/da-fare", b: "/da-fare", l: "/lavori", t: "/timeline", s: "/timesheet" };
+const GOTO: Record<string, string> = { d: "/", f: "/da-fare", b: "/da-fare", l: "/lavori", t: "/timeline", s: "/timesheet", k: "/ticket" };
 
 /** È in corso la scrittura in un campo, o è aperta una finestra: le scorciatoie a una lettera non valgono. */
 function busy(e: KeyboardEvent) {

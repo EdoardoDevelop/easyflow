@@ -79,6 +79,16 @@ Aggiornato all'8 dicembre 2026, versione **0.5.7** (l'app si chiamava TeamFlow f
   ticket», «Scollega». Ogni minuto il server controlla i ticket collegati: messaggi nuovi → commenti, ticket chiuso →
   lavoro completato; commenti nuovi → note interne (col token di chi scrive, altrimenti del responsabile e altri),
   lavoro completato → ticket chiuso. Niente webhook. Test con un finto Zammad in `server/tests/api.rs`.
+- **Ticket di Zammad nel programma** (dopo la 0.5.7, non ancora rilasciati): pagina «Ticket» (`/ticket`, tasti G K,
+  nel menu solo se c'è l'indirizzo di Zammad) con le viste dell'agente e i conteggi, ricerca, e il ticket
+  (`/ticket/:id`): conversazione con immagini e allegati (letti dal server col token, immagini esterne mai caricate,
+  citazioni ripiegate), risposta come nota interna / email al cliente (con conferma) / telefonata, con allegati,
+  risposte pronte (moduli di testo di Zammad), minuti contabilizzati e, se il ticket è collegato, le ore nel
+  timesheet del lavoro; stato con «in attesa fino al», priorità, gruppo, responsabile (quelli ammessi dal gruppo,
+  `form_meta`), «Prendilo tu», «Chiudi», titolo modificabile, tag, ticket simili, cronologia, unione; nuovo ticket
+  con ricerca o creazione del cliente di Zammad. Server: `server/src/zammad_desk.rs` (rotte `/zammad/desk/…`), con
+  il client di `zammad.rs`. Bozze della risposta salvate nel browser. Prove: test unitari e il finto Zammad
+  dell'anteprima; manca un test d'integrazione delle rotte `desk` e la prova con il Zammad vero.
 
 - **Menzioni e notifiche push** (0.5.7): «@Nome Cognome» (o solo «@Nome» se è unico) in un commento registra
   un'attività `mentioned` (dettaglio = id della persona), stessa regola in `server/src/mentions.rs` e

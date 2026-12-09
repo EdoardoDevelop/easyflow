@@ -21,6 +21,7 @@ pub mod tokens;
 pub mod error;
 pub mod sync;
 pub mod zammad;
+pub mod zammad_desk;
 
 use std::{net::SocketAddr, path::PathBuf};
 

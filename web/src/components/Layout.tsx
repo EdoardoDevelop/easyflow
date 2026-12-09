@@ -17,6 +17,7 @@ import {
   FolderKanban,
   Inbox,
   LayoutDashboard,
+  LifeBuoy,
   ListTodo,
   Keyboard,
   LogOut,
@@ -47,6 +48,7 @@ const NAV: { to: string; label: string; icon: typeof Sun; end?: boolean; also?: 
   { to: "/lavori", label: "Tutti i lavori", icon: ListTodo, keys: "G L" },
   { to: "/progetti", label: "Progetti", icon: FolderKanban },
   { to: "/clienti", label: "Clienti", icon: Building2 },
+  { to: "/ticket", label: "Ticket", icon: LifeBuoy, keys: "G K" },
   { to: "/timeline", label: "Timeline / Gantt", icon: CalendarRange, also: ["/gantt"], keys: "G T" },
   { to: "/team", label: "Team", icon: Users },
   { to: "/timesheet", label: "Timesheet", icon: Clock, keys: "G S" },
@@ -60,6 +62,7 @@ const SECTIONS: [string, string, string][] = [
   ["/lavori", "Tutti i lavori", "Archivio condiviso del lavoro"],
   ["/progetti", "Progetti", "Contenitori facoltativi per lavori collegati"],
   ["/clienti", "Clienti", "Anagrafica dei clienti"],
+  ["/ticket", "Ticket", "I ticket di Zammad"],
   ["/timeline", "Timeline / Gantt", "Timeline di portafoglio"],
   ["/gantt", "Timeline / Gantt", "Gantt dettagliato"],
   ["/team/carico", "Team", "Carico settimanale"],
@@ -261,7 +264,10 @@ export function Layout() {
   const backlog = active.filter((i) => i.status === "inbox").length;
   const myDay = useMyDayToday();
   const myDayOpen = active.filter((i) => myDay.has(i.id)).length;
-  const team = useSettings().data?.team_name;
+  const settings = useSettings().data;
+  const team = settings?.team_name;
+  // «Ticket» solo quando l'amministratore ha collegato Zammad.
+  const zammad = !!settings?.zammad_url?.trim();
   const { openWorkItem } = useDialogs();
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
@@ -284,7 +290,7 @@ export function Layout() {
 
   const nav = (
     <nav className="flex flex-col gap-0.5 overflow-y-auto p-3" aria-label="Navigazione principale">
-      {NAV.map(({ to, label, icon: Icon, end, also, keys }) => {
+      {NAV.filter((n) => zammad || n.to !== "/ticket").map(({ to, label, icon: Icon, end, also, keys }) => {
         const extra = also?.some((p) => pathname.startsWith(p));
         return (
           <NavLink

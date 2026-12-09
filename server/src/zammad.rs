@@ -98,7 +98,7 @@ fn unseal(key: &[u8; 32], data: &[u8]) -> Option<String> {
 
 // ---------------------------------------------------------------- impostazioni
 
-async fn setting(db: &SqlitePool, key: &str) -> AppResult<Option<String>> {
+pub(crate) async fn setting(db: &SqlitePool, key: &str) -> AppResult<Option<String>> {
     Ok(sqlx::query_scalar::<_, String>("SELECT value FROM settings WHERE key = ?")
         .bind(key)
         .fetch_optional(db)
@@ -141,7 +141,9 @@ impl ZErr {
             ZErr::Auth => "Zammad ha rifiutato il token: aggiornalo in Impostazioni → Zammad".into(),
             ZErr::Forbidden => "Il tuo utente Zammad non ha il permesso per questa operazione".into(),
             ZErr::NotFound => "Non trovato in Zammad".into(),
-            ZErr::Status(code, m) if m.is_empty() => format!("Zammad ha risposto con un errore ({code})"),
+            ZErr::Status(code, m) if m.is_empty() => {
+                format!("Zammad ha risposto con un errore ({code})")
+            }
             ZErr::Status(code, m) => format!("Zammad ha risposto con un errore ({code}): {m}"),
             ZErr::Net => "Zammad non risponde: controlla l'indirizzo o riprova tra poco".into(),
         }
@@ -154,7 +156,7 @@ impl From<ZErr> for AppError {
     }
 }
 
-fn http() -> &'static reqwest::Client {
+pub(crate) fn http() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
         reqwest::Client::builder()
@@ -174,7 +176,7 @@ pub(crate) struct Zammad {
 }
 
 impl Zammad {
-    async fn call(&self, method: Method, path: &str, query: &[(&str, String)], body: Option<&Value>) -> Result<Value, ZErr> {
+    pub(crate) async fn call(&self, method: Method, path: &str, query: &[(&str, String)], body: Option<&Value>) -> Result<Value, ZErr> {
         let mut r = http()
             .request(method, format!("{}{}", self.base, path))
             .header(reqwest::header::AUTHORIZATION, format!("Token token={}", self.token))
@@ -200,7 +202,9 @@ impl Zammad {
         if !st.is_success() {
             let msg = serde_json::from_str::<Value>(&text)
                 .ok()
-                .and_then(|v| v.get("error_human").or_else(|| v.get("error")).and_then(|m| m.as_str()).map(|m| m.chars().take(200).collect()))
+                .and_then(|v| {
+                    v.get("error_human").or_else(|| v.get("error")).and_then(|m| m.as_str()).map(|m| m.chars().take(200).collect())
+                })
                 .unwrap_or_default();
             return Err(ZErr::Status(st.as_u16(), msg));
         }
@@ -210,8 +214,47 @@ impl Zammad {
         serde_json::from_str(&text).map_err(|_| ZErr::Status(st.as_u16(), "risposta non valida".into()))
     }
 
-    async fn get(&self, path: &str, query: &[(&str, String)]) -> Result<Value, ZErr> {
+    pub(crate) async fn get(&self, path: &str, query: &[(&str, String)]) -> Result<Value, ZErr> {
         self.call(Method::GET, path, query, None).await
+    }
+
+    pub(crate) fn base(&self) -> &str {
+        &self.base
+    }
+
+    /// Un file (allegato) letto con il token: tipo e contenuto, al massimo `max` byte.
+    pub(crate) async fn bytes(&self, path: &str, max: usize) -> Result<(String, Vec<u8>), ZErr> {
+        let resp = http()
+            .get(format!("{}{}", self.base, path))
+            .header(reqwest::header::AUTHORIZATION, format!("Token token={}", self.token))
+            .send()
+            .await
+            .map_err(|_| ZErr::Net)?;
+        match resp.status().as_u16() {
+            401 => return Err(ZErr::Auth),
+            403 => return Err(ZErr::Forbidden),
+            404 => return Err(ZErr::NotFound),
+            c if !(200..300).contains(&c) => return Err(ZErr::Status(c, String::new())),
+            _ => {}
+        }
+        if resp.content_length().is_some_and(|n| n as usize > max) {
+            return Err(ZErr::Status(413, "file troppo grande: aprilo in Zammad".into()));
+        }
+        let mime = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_lowercase();
+        let b = resp.bytes().await.map_err(|_| ZErr::Net)?;
+        if b.len() > max {
+            return Err(ZErr::Status(413, "file troppo grande: aprilo in Zammad".into()));
+        }
+        Ok((mime, b.to_vec()))
     }
 
     pub(crate) async fn me(&self) -> Result<(i64, String), ZErr> {
@@ -270,7 +313,7 @@ impl Zammad {
     }
 }
 
-fn person_name(v: &Value) -> String {
+pub(crate) fn person_name(v: &Value) -> String {
     let n = format!("{} {}", v["firstname"].as_str().unwrap_or_default(), v["lastname"].as_str().unwrap_or_default());
     let n = n.trim();
     if n.is_empty() {
@@ -329,10 +372,7 @@ fn ticket_from(v: &Value, assets: Option<&Value>) -> Option<Ticket> {
         priority: named("priority", "TicketPriority", "priority_id"),
         org_id: v["organization_id"].as_i64(),
         org_name: named("organization", "Organization", "organization_id"),
-        customer: asset("User", "customer_id")
-            .map(person_name)
-            .or_else(|| v["customer"].as_str().map(str::to_string))
-            .unwrap_or_default(),
+        customer: asset("User", "customer_id").map(person_name).or_else(|| v["customer"].as_str().map(str::to_string)).unwrap_or_default(),
         updated_at: v["updated_at"].as_str().unwrap_or_default().to_string(),
         work_item_id: None,
     })
@@ -496,8 +536,8 @@ fn tidy(s: &str) -> String {
         }
     }
     let t = out.trim().to_string();
-    if t.chars().count() > 6000 {
-        format!("{}…", t.chars().take(6000).collect::<String>())
+    if t.chars().count() > 20000 {
+        format!("{}…", t.chars().take(20000).collect::<String>())
     } else {
         t
     }
@@ -598,15 +638,22 @@ async fn customer_for(db: &SqlitePool, t: &Ticket, chosen: Option<i64>, create: 
         if name.is_empty() {
             return Err(bad("L'organizzazione del ticket non ha un nome"));
         }
-        let existing: Option<i64> = sqlx::query_scalar("SELECT id FROM customers WHERE name = ? COLLATE NOCASE").bind(name).fetch_optional(db).await?;
+        let existing: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM customers WHERE name = ? COLLATE NOCASE").bind(name).fetch_optional(db).await?;
         let id = match existing {
             Some(id) => id,
-            None => sqlx::query_scalar("INSERT INTO customers (name) VALUES (?) RETURNING id").bind(name.chars().take(120).collect::<String>()).fetch_one(db).await?,
+            None => {
+                sqlx::query_scalar("INSERT INTO customers (name) VALUES (?) RETURNING id")
+                    .bind(name.chars().take(120).collect::<String>())
+                    .fetch_one(db)
+                    .await?
+            }
         };
         map_org(db, org, name, id).await?;
         return Ok(CustomerChoice::Found(Some(id)));
     }
-    let mapped: Option<i64> = sqlx::query_scalar("SELECT customer_id FROM zammad_orgs WHERE org_id = ?").bind(org).fetch_optional(db).await?;
+    let mapped: Option<i64> =
+        sqlx::query_scalar("SELECT customer_id FROM zammad_orgs WHERE org_id = ?").bind(org).fetch_optional(db).await?;
     if let Some(c) = mapped {
         return Ok(CustomerChoice::Found(Some(c)));
     }
@@ -617,7 +664,8 @@ async fn customer_for(db: &SqlitePool, t: &Ticket, chosen: Option<i64>, create: 
         map_org(db, org, &t.org_name, same[0].0).await?;
         return Ok(CustomerChoice::Found(Some(same[0].0)));
     }
-    let suggestions: Vec<Value> = suggest_customers(&t.org_name, &customers).into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+    let suggestions: Vec<Value> =
+        suggest_customers(&t.org_name, &customers).into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
     Ok(CustomerChoice::Ask(json!({ "org_id": org, "org_name": t.org_name, "suggestions": suggestions })))
 }
 
@@ -631,7 +679,8 @@ async fn client_from_db(db: &SqlitePool, files_dir: &FsPath, user: i64) -> AppRe
     let Some(base) = setting(db, "zammad_url").await? else {
         return Ok(None);
     };
-    let row: Option<Vec<u8>> = sqlx::query_scalar("SELECT token FROM zammad_tokens WHERE user_id = ?").bind(user).fetch_optional(db).await?;
+    let row: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT token FROM zammad_tokens WHERE user_id = ?").bind(user).fetch_optional(db).await?;
     let Some(sealed) = row else {
         return Ok(None);
     };
@@ -639,14 +688,14 @@ async fn client_from_db(db: &SqlitePool, files_dir: &FsPath, user: i64) -> AppRe
     Ok(unseal(&key, &sealed).map(|token| Zammad { base, token }))
 }
 
-async fn require_client(s: &AppState, u: &CurrentUser) -> AppResult<Zammad> {
+pub(crate) async fn require_client(s: &AppState, u: &CurrentUser) -> AppResult<Zammad> {
     if setting(&s.db, "zammad_url").await?.is_none() {
         return Err(bad("L'amministratore non ha ancora impostato l'indirizzo di Zammad (Impostazioni → Zammad)"));
     }
     client_for(s, u.id).await?.ok_or_else(|| bad("Collega prima il tuo account Zammad in Impostazioni → Zammad"))
 }
 
-fn deny_keys(u: &CurrentUser) -> AppResult<()> {
+pub(crate) fn deny_keys(u: &CurrentUser) -> AppResult<()> {
     // Le chiavi API e gli schermi non usano il token Zammad di nessuno.
     if u.api_key || u.display {
         return Err(AppError::Forbidden);
@@ -656,10 +705,8 @@ fn deny_keys(u: &CurrentUser) -> AppResult<()> {
 
 pub async fn status(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<Value>> {
     let url = setting(&s.db, "zammad_url").await?;
-    let row: Option<(String, String)> = sqlx::query_as("SELECT zammad_name, created_at FROM zammad_tokens WHERE user_id = ?")
-        .bind(u.id)
-        .fetch_optional(&s.db)
-        .await?;
+    let row: Option<(String, String)> =
+        sqlx::query_as("SELECT zammad_name, created_at FROM zammad_tokens WHERE user_id = ?").bind(u.id).fetch_optional(&s.db).await?;
     Ok(Json(json!({
         "url": url,
         "connected": row.is_some(),
@@ -709,7 +756,8 @@ pub async fn delete_token(State(s): State<AppState>, u: CurrentUser) -> AppResul
 
 async fn mark_linked(db: &SqlitePool, list: &mut [Ticket]) -> AppResult<()> {
     for t in list.iter_mut() {
-        t.work_item_id = sqlx::query_scalar("SELECT work_item_id FROM zammad_links WHERE ticket_id = ?").bind(t.id).fetch_optional(db).await?;
+        t.work_item_id =
+            sqlx::query_scalar("SELECT work_item_id FROM zammad_links WHERE ticket_id = ?").bind(t.id).fetch_optional(db).await?;
     }
     Ok(())
 }
@@ -746,7 +794,8 @@ async fn max_comment_id(db: &SqlitePool) -> AppResult<i64> {
 }
 
 async fn insert_link(db: &SqlitePool, item: i64, t: &Ticket, last_article: i64, user: i64) -> AppResult<()> {
-    let taken: Option<i64> = sqlx::query_scalar("SELECT work_item_id FROM zammad_links WHERE ticket_id = ?").bind(t.id).fetch_optional(db).await?;
+    let taken: Option<i64> =
+        sqlx::query_scalar("SELECT work_item_id FROM zammad_links WHERE ticket_id = ?").bind(t.id).fetch_optional(db).await?;
     if let Some(other) = taken {
         return Err(AppError::Conflict(format!("Il ticket #{} è già collegato a EF-{other}", t.number)));
     }
@@ -798,10 +847,8 @@ pub async fn import(State(s): State<AppState>, u: CurrentUser, Json(b): Json<Imp
     deny_keys(&u)?;
     let z = require_client(&s, &u).await?;
     let t = z.ticket(b.ticket_id).await?;
-    if let Some(existing) = sqlx::query_scalar::<_, i64>("SELECT work_item_id FROM zammad_links WHERE ticket_id = ?")
-        .bind(t.id)
-        .fetch_optional(&s.db)
-        .await?
+    if let Some(existing) =
+        sqlx::query_scalar::<_, i64>("SELECT work_item_id FROM zammad_links WHERE ticket_id = ?").bind(t.id).fetch_optional(&s.db).await?
     {
         return Ok(Json(json!({ "item_id": existing, "existing": true })));
     }
@@ -815,7 +862,8 @@ pub async fn import(State(s): State<AppState>, u: CurrentUser, Json(b): Json<Imp
         Some("planned") => "planned",
         _ => "inbox",
     };
-    let category: Option<String> = sqlx::query_scalar("SELECT key FROM categories WHERE key = 'assistance' AND archived = 0").fetch_optional(&s.db).await?;
+    let category: Option<String> =
+        sqlx::query_scalar("SELECT key FROM categories WHERE key = 'assistance' AND archived = 0").fetch_optional(&s.db).await?;
     let title = if t.title.trim().is_empty() { format!("Ticket #{}", t.number) } else { t.title.trim().chars().take(300).collect() };
     let mut fields = json!({
         "title": title,
@@ -906,10 +954,16 @@ pub struct NewTicketBody {
 }
 
 /// Crea il ticket in Zammad per un lavoro: il primo messaggio è una nota interna (al cliente non parte niente).
-pub async fn create_ticket(State(s): State<AppState>, u: CurrentUser, Path(id): Path<i64>, Json(b): Json<NewTicketBody>) -> AppResult<Json<Value>> {
+pub async fn create_ticket(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    Path(id): Path<i64>,
+    Json(b): Json<NewTicketBody>,
+) -> AppResult<Json<Value>> {
     deny_keys(&u)?;
     let (title, description, customer) = item_exists(&s.db, id).await?;
-    let linked: Option<i64> = sqlx::query_scalar("SELECT ticket_id FROM zammad_links WHERE work_item_id = ?").bind(id).fetch_optional(&s.db).await?;
+    let linked: Option<i64> =
+        sqlx::query_scalar("SELECT ticket_id FROM zammad_links WHERE work_item_id = ?").bind(id).fetch_optional(&s.db).await?;
     if linked.is_some() {
         return Err(AppError::Conflict("Questo lavoro ha già un ticket collegato".into()));
     }
@@ -919,7 +973,11 @@ pub async fn create_ticket(State(s): State<AppState>, u: CurrentUser, Path(id): 
     }
     let z = require_client(&s, &u).await?;
     let title = b.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&title).chars().take(250).collect::<String>();
-    let body = if description.trim().is_empty() { format!("Creato da EasyFlow (EF-{id}).") } else { format!("Creato da EasyFlow (EF-{id}).\n\n{}", description.trim()) };
+    let body = if description.trim().is_empty() {
+        format!("Creato da EasyFlow (EF-{id}).")
+    } else {
+        format!("Creato da EasyFlow (EF-{id}).\n\n{}", description.trim())
+    };
     let v = z
         .call(
             Method::POST,
@@ -939,7 +997,8 @@ pub async fn create_ticket(State(s): State<AppState>, u: CurrentUser, Path(id): 
     insert_link(&s.db, id, &t, last, u.id).await?;
     // L'organizzazione del contatto scelto vale da ora per il cliente del lavoro.
     if let (Some(c), Some(org)) = (customer, t.org_id) {
-        let mapped: Option<i64> = sqlx::query_scalar("SELECT customer_id FROM zammad_orgs WHERE org_id = ?").bind(org).fetch_optional(&s.db).await?;
+        let mapped: Option<i64> =
+            sqlx::query_scalar("SELECT customer_id FROM zammad_orgs WHERE org_id = ?").bind(org).fetch_optional(&s.db).await?;
         if mapped.is_none() {
             map_org(&s.db, org, &t.org_name, c).await?;
         }
@@ -977,12 +1036,19 @@ pub async fn contacts(State(s): State<AppState>, u: CurrentUser, Query(q): Query
     let z = require_client(&s, &u).await?;
     let text = q.q.trim();
     if !text.is_empty() {
-        let v = z.get("/api/v1/users/search", &[("query", text.chars().take(100).collect()), ("limit", "15".into()), ("expand", "true".into())]).await?;
+        let v = z
+            .get("/api/v1/users/search", &[("query", text.chars().take(100).collect()), ("limit", "15".into()), ("expand", "true".into())])
+            .await?;
         let list: Vec<Contact> = v.as_array().map(|a| a.iter().filter_map(contact_from).collect()).unwrap_or_default();
         return Ok(Json(json!({ "contacts": list })));
     }
     let org: Option<(i64, String)> = match q.customer_id {
-        Some(c) => sqlx::query_as("SELECT org_id, org_name FROM zammad_orgs WHERE customer_id = ? ORDER BY org_id LIMIT 1").bind(c).fetch_optional(&s.db).await?,
+        Some(c) => {
+            sqlx::query_as("SELECT org_id, org_name FROM zammad_orgs WHERE customer_id = ? ORDER BY org_id LIMIT 1")
+                .bind(c)
+                .fetch_optional(&s.db)
+                .await?
+        }
         None => None,
     };
     let Some((org, org_name)) = org else {
@@ -1124,23 +1190,31 @@ async fn sync_link(db: &SqlitePool, clients: &mut Clients<'_>, l: &LinkRow) -> A
         let mut last = l.last_article_id;
         for a in z.articles(t.id).await?.into_iter().filter(|a| a.id > l.last_article_id) {
             last = last.max(a.id);
-            let ours: Option<i64> = sqlx::query_scalar("SELECT comment_id FROM zammad_comments WHERE article_id = ?").bind(a.id).fetch_optional(db).await?;
+            let ours: Option<i64> =
+                sqlx::query_scalar("SELECT comment_id FROM zammad_comments WHERE article_id = ?").bind(a.id).fetch_optional(db).await?;
             if ours.is_some() || a.text.is_empty() {
                 continue;
             }
             let author: Option<i64> = match a.created_by {
-                Some(zid) => sqlx::query_scalar("SELECT user_id FROM zammad_tokens WHERE zammad_user_id = ?").bind(zid).fetch_optional(db).await?,
+                Some(zid) => {
+                    sqlx::query_scalar("SELECT user_id FROM zammad_tokens WHERE zammad_user_id = ?").bind(zid).fetch_optional(db).await?
+                }
                 None => None,
             };
             let head = format!("**{}** · da Zammad{}", a.from, if a.internal { " · nota interna" } else { "" });
-            let cid: i64 = sqlx::query_scalar("INSERT INTO comments (work_item_id, author_id, body, created_at) VALUES (?, ?, ?, ?) RETURNING id")
-                .bind(l.work_item_id)
-                .bind(author)
-                .bind(format!("{head}\n\n{}", a.text))
-                .bind(now())
-                .fetch_one(db)
+            let cid: i64 =
+                sqlx::query_scalar("INSERT INTO comments (work_item_id, author_id, body, created_at) VALUES (?, ?, ?, ?) RETURNING id")
+                    .bind(l.work_item_id)
+                    .bind(author)
+                    .bind(format!("{head}\n\n{}", a.text))
+                    .bind(now())
+                    .fetch_one(db)
+                    .await?;
+            sqlx::query("INSERT INTO zammad_comments (comment_id, article_id, direction) VALUES (?, ?, 'in')")
+                .bind(cid)
+                .bind(a.id)
+                .execute(db)
                 .await?;
-            sqlx::query("INSERT INTO zammad_comments (comment_id, article_id, direction) VALUES (?, ?, 'in')").bind(cid).bind(a.id).execute(db).await?;
             log_activity(db, author, Some(l.work_item_id), l.project_id, "commented", "").await?;
         }
         if is_closed(&t.state) && !close_sent && !item_closed(&item_status) {
@@ -1185,9 +1259,17 @@ async fn sync_link(db: &SqlitePool, clients: &mut Clients<'_>, l: &LinkRow) -> A
             None => (z.clone(), format!("{} (da EasyFlow):\n{body}", name.unwrap_or_else(|| "EasyFlow".into()))),
         };
         let article = client.add_note(l.ticket_id, &text).await?;
-        sqlx::query("INSERT INTO zammad_comments (comment_id, article_id, direction) VALUES (?, ?, 'out')").bind(cid).bind(article).execute(db).await?;
+        sqlx::query("INSERT INTO zammad_comments (comment_id, article_id, direction) VALUES (?, ?, 'out')")
+            .bind(cid)
+            .bind(article)
+            .execute(db)
+            .await?;
         // Il messaggio appena creato non deve tornare indietro come commento.
-        sqlx::query("UPDATE zammad_links SET last_article_id = MAX(last_article_id, ?) WHERE work_item_id = ?").bind(article).bind(l.work_item_id).execute(db).await?;
+        sqlx::query("UPDATE zammad_links SET last_article_id = MAX(last_article_id, ?) WHERE work_item_id = ?")
+            .bind(article)
+            .bind(l.work_item_id)
+            .execute(db)
+            .await?;
     }
 
     // 3. Lavoro completato o annullato in EasyFlow: si chiude il ticket (una volta sola). Riaperto: si potrà richiudere.
@@ -1195,7 +1277,10 @@ async fn sync_link(db: &SqlitePool, clients: &mut Clients<'_>, l: &LinkRow) -> A
         if !is_closed(&t.state) {
             z.close(l.ticket_id).await?;
         }
-        sqlx::query("UPDATE zammad_links SET close_sent = 1, state = 'closed' WHERE work_item_id = ?").bind(l.work_item_id).execute(db).await?;
+        sqlx::query("UPDATE zammad_links SET close_sent = 1, state = 'closed' WHERE work_item_id = ?")
+            .bind(l.work_item_id)
+            .execute(db)
+            .await?;
     } else if !item_closed(&item_status) && close_sent {
         sqlx::query("UPDATE zammad_links SET close_sent = 0 WHERE work_item_id = ?").bind(l.work_item_id).execute(db).await?;
     }
@@ -1256,7 +1341,12 @@ mod tests {
         assert_eq!(norm_name("ACME SpA"), "acme");
         assert_eq!(norm_name("G.P. Trade srl"), "g p trade");
         assert_eq!(norm_name("Studio Bianchi"), "studio bianchi");
-        let customers = vec![(1, "Studio Rossi & Partners".to_string()), (2, "Rossi Impianti".to_string()), (3, "Talenti".to_string()), (4, "Ternana Soccorso".to_string())];
+        let customers = vec![
+            (1, "Studio Rossi & Partners".to_string()),
+            (2, "Rossi Impianti".to_string()),
+            (3, "Talenti".to_string()),
+            (4, "Ternana Soccorso".to_string()),
+        ];
         let s: Vec<i64> = suggest_customers("Studio Rossi & Partners S.r.l.", &customers).iter().map(|c| c.0).collect();
         assert_eq!(s, vec![1, 2]);
         let s: Vec<i64> = suggest_customers("TERNANA SOCCORSO ODV", &customers).iter().map(|c| c.0).collect();
@@ -1269,14 +1359,20 @@ mod tests {
         let expanded = json!([{ "id": 5, "number": "31045", "title": "Stampante", "state": "open", "priority": "3 high",
             "organization_id": 9, "organization": "Talenti Srl", "customer": "mario@talenti.it", "updated_at": "2026-12-09T10:00:00Z" }]);
         let t = &tickets_from(&expanded)[0];
-        assert_eq!((t.id, t.number.as_str(), t.state.as_str(), t.org_id, t.org_name.as_str()), (5, "31045", "open", Some(9), "Talenti Srl"));
+        assert_eq!(
+            (t.id, t.number.as_str(), t.state.as_str(), t.org_id, t.org_name.as_str()),
+            (5, "31045", "open", Some(9), "Talenti Srl")
+        );
         assert_eq!(priority_of(&t.priority), "high");
         let assets = json!({ "tickets": [5], "assets": {
             "Ticket": { "5": { "id": 5, "number": 31045, "title": "Stampante", "state_id": 2, "priority_id": 1, "organization_id": 9, "customer_id": 3, "updated_at": "x" } },
             "TicketState": { "2": { "name": "closed" } }, "TicketPriority": { "1": { "name": "1 low" } },
             "Organization": { "9": { "name": "Talenti Srl" } }, "User": { "3": { "firstname": "Mario", "lastname": "Rossi" } } } });
         let t = &tickets_from(&assets)[0];
-        assert_eq!((t.number.as_str(), t.state.as_str(), t.org_name.as_str(), t.customer.as_str()), ("31045", "closed", "Talenti Srl", "Mario Rossi"));
+        assert_eq!(
+            (t.number.as_str(), t.state.as_str(), t.org_name.as_str(), t.customer.as_str()),
+            ("31045", "closed", "Talenti Srl", "Mario Rossi")
+        );
         assert!(is_closed(&t.state));
         assert_eq!(priority_of(&t.priority), "low");
         assert!(!is_closed("pending reminder"));

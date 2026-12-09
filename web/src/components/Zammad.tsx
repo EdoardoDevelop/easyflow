@@ -228,7 +228,7 @@ export function ZammadImportButton() {
   );
 }
 
-function NotConnected({ onClose }: { onClose?: () => void }) {
+export function NotConnected({ onClose }: { onClose?: () => void }) {
   return (
     <p className="text-body-md">
       Prima collega il tuo account Zammad in{" "}
@@ -240,13 +240,22 @@ function NotConnected({ onClose }: { onClose?: () => void }) {
   );
 }
 
-export function ZammadImportModal({ onClose }: { onClose: () => void }) {
+export function ZammadImportModal({
+  onClose,
+  initial,
+  onDone,
+}: {
+  onClose: () => void;
+  /** Ticket già scelto (dalla pagina del ticket): niente ricerca. */
+  initial?: ZammadTicket;
+  onDone?: (itemId: number) => void;
+}) {
   const L = useLookups();
   const navigate = useNavigate();
   const status = useZammadStatus();
   const [q, setQ] = useState("");
   const query = useDebounced(q.trim());
-  const [picked, setPicked] = useState<ZammadTicket | null>(null);
+  const [picked, setPicked] = useState<ZammadTicket | null>(initial ?? null);
   const [mode, setMode] = useState<"inbox" | "planned">("inbox");
   const [assignMe, setAssignMe] = useState(true);
   const [needs, setNeeds] = useState<NeedsCustomer | null>(null);
@@ -284,6 +293,7 @@ export function ZammadImportModal({ onClose }: { onClose: () => void }) {
         return;
       }
       await syncNow();
+      onDone?.(r.item_id);
       onClose();
       if (r.existing) {
         toast(`Il ticket #${picked.number} è già ${itemCode(r.item_id)}`);
@@ -335,17 +345,19 @@ export function ZammadImportModal({ onClose }: { onClose: () => void }) {
         <NotConnected onClose={onClose} />
       ) : (
         <div className="space-y-4">
-          <label className="relative block">
-            <Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
-            <input
-              autoFocus
-              className="input !pl-8"
-              placeholder="Numero del ticket, titolo o cliente"
-              aria-label="Cerca un ticket di Zammad"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
-          </label>
+          {!initial && (
+            <label className="relative block">
+              <Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
+              <input
+                autoFocus
+                className="input !pl-8"
+                placeholder="Numero del ticket, titolo o cliente"
+                aria-label="Cerca un ticket di Zammad"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </label>
+          )}
           {results.isError && <ErrorBox error={results.error} />}
           {query.length >= 2 && results.data && results.data.length === 0 && (
             <p className="text-body-sm text-muted">Nessun ticket trovato.</p>

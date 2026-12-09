@@ -22,6 +22,7 @@ import { Timesheets } from "./pages/Timesheets";
 import { ArchivePage } from "./pages/Archive";
 import { SettingsPage } from "./pages/Settings";
 import { CustomersPage } from "./pages/Customers";
+import { TicketPage, TicketsPage } from "./pages/Tickets";
 import { Display, DisplayNotConnected } from "./pages/Display";
 
 export function App() {
@@ -74,6 +75,8 @@ export function App() {
             <Route path="progetti" element={<Projects />} />
             <Route path="progetti/:id" element={<ProjectPage />} />
             <Route path="clienti" element={<CustomersPage />} />
+            <Route path="ticket" element={<TicketsPage />} />
+            <Route path="ticket/:id" element={<TicketPage />} />
             <Route path="team" element={<Team />} />
             <Route path="team/carico" element={<Workload />} />
             <Route path="timesheet" element={<Timesheets />} />
