@@ -21,6 +21,8 @@ tauri-plugin-process = "2"
 tauri-plugin-notification = "2"
 # Riaprendo EasyFlow mentre è già attivo (accanto all'orologio) si mostra la finestra esistente.
 tauri-plugin-single-instance = "2"
+# Link verso altri siti (Zammad, Microsoft, link nei commenti) nel browser predefinito di Windows.
+tauri-plugin-opener = "2"
 # Usato da `generate_context!` per la sezione `plugins` di tauri.conf.json.
 serde_json = "1"
 

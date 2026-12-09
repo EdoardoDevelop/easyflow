@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Finestra principale: controllo e installazione degli aggiornamenti, riavvio dell'app, notifiche degli avvisi.",
+  "description": "Finestra principale: controllo e installazione degli aggiornamenti, riavvio dell'app, notifiche degli avvisi, link verso altri siti nel browser di sistema.",
   "windows": ["main"],
-  "permissions": ["core:default", "updater:default", "process:allow-restart", "notification:default"]
+  "permissions": ["core:default", "updater:default", "process:allow-restart", "notification:default", "opener:default"]
 }

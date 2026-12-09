@@ -8,8 +8,10 @@ import { initSession, onDataChange } from "./lib/local/sync";
 import { invalidateLocal } from "./lib/hooks";
 import "./index.css";
 import { applyTheme } from "./lib/theme";
+import { routeExternalLinks } from "./lib/external";
 
 applyTheme();
+routeExternalLinks();
 
 // Le letture arrivano dalla copia locale: niente pause quando il dispositivo è offline,
 // e si ricarica solo quando i dati locali cambiano (modifica o sincronizzazione).
