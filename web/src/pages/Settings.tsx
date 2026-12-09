@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { ZammadCard } from "../components/Zammad";
+import { ZammadCard, ZammadTeamCard } from "../components/Zammad";
 import { ask } from "../components/confirm";
-import { Link, useLocation } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import {
   Archive,
   ArchiveRestore,
@@ -12,14 +12,22 @@ import {
   Download,
   Copy,
   KeyRound,
+  LifeBuoy,
   Monitor,
+  MonitorSmartphone,
+  Plug,
   Plus,
   RefreshCw,
   Server,
   SlidersHorizontal,
+  Tags,
   Trash2,
   UserPlus,
+  UserRound,
+  Users,
+  type LucideIcon,
 } from "lucide-react";
+import { setTheme, useTheme } from "../lib/theme";
 import { describeSync, syncAgo } from "../components/SyncIndicator";
 import { useQuery } from "@tanstack/react-query";
 import { DESKTOP_DOWNLOAD_PATH, isDesktop, serverLabel, serverUrl } from "../lib/config";
@@ -35,195 +43,383 @@ import { DisplayConfigCard, DisplayConfigEditor } from "../components/DisplayCon
 import { parseDisplayConfig } from "../lib/displayConfig";
 import { toast } from "../components/toast";
 
+type SectionKey = "profilo" | "collegamenti" | "dispositivo" | "generali" | "persone" | "categorie" | "integrazioni" | "schermi";
+
+interface Section {
+  key: SectionKey;
+  label: string;
+  icon: LucideIcon;
+  hint: string;
+  admin?: boolean;
+}
+
+/** Le sezioni: prima le proprie (valgono solo per te o per questo dispositivo), poi quelle di tutto il team. */
+const GROUPS: { label: string; sections: Section[] }[] = [
+  {
+    label: "Personali",
+    sections: [
+      { key: "profilo", label: "Profilo", icon: UserRound, hint: "Nome, email, password e tema" },
+      { key: "collegamenti", label: "I tuoi collegamenti", icon: Plug, hint: "Il tuo account Zammad e Claude" },
+      { key: "dispositivo", label: "Questo dispositivo", icon: MonitorSmartphone, hint: "Sincronizzazione, versione e aggiornamenti" },
+    ],
+  },
+  {
+    label: "Team",
+    sections: [
+      { key: "generali", label: "Generali", icon: SlidersHorizontal, hint: "Nome del team e ore settimanali" },
+      { key: "persone", label: "Persone e ruoli", icon: Users, hint: "Chi accede e cosa può fare" },
+      { key: "categorie", label: "Categorie di lavoro", icon: Tags, hint: "Tipi di lavoro, colori e ordine" },
+      { key: "integrazioni", label: "Integrazioni", icon: LifeBuoy, hint: "Zammad per tutto il team", admin: true },
+      { key: "schermi", label: "Schermi in ufficio", icon: Monitor, hint: "TV e monitor con la situazione del team", admin: true },
+    ],
+  },
+];
+
+/** Vecchi indirizzi con l'ancora (#connessione, #profilo) → sezione. */
+const HASH_SECTION: Record<string, SectionKey> = { "#connessione": "dispositivo", "#profilo": "profilo", "#zammad": "collegamenti" };
+
 export function SettingsPage() {
   const me = useMe().data!;
   const admin = me.role === "admin";
-  const L = useLookups();
-  const settings = useSettings().data;
-  const [s, setS] = useState<Record<string, string>>({});
-  useEffect(() => settings && setS(settings), [settings]);
-  const saveSettings = useAction(() => api.put("/settings", s));
-  const [invite, setInvite] = useState(false);
-  const [pwFor, setPwFor] = useState<User | null>(null);
-  const updUser = useAction(({ id, ...body }: { id: number } & Partial<User>) => api.patch(`/users/${id}`, body));
+  const { hash } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const visible = GROUPS.map((g) => ({ ...g, sections: g.sections.filter((x) => admin || !x.admin) }));
+  const all = visible.flatMap((g) => g.sections);
+  const wanted = (params.get("sezione") as SectionKey | null) ?? HASH_SECTION[hash] ?? "profilo";
+  const current = all.find((x) => x.key === wanted) ?? all[0];
+  const go = (key: SectionKey) => setParams({ sezione: key }, { replace: true });
 
   return (
     <>
-      <PageHeader
-        title="Impostazioni"
-        description="Configurazione essenziale del workspace."
-        actions={
-          admin && (
-            <Button variant="primary" disabled={saveSettings.isPending} onClick={() => saveSettings.mutate()}>
-              {saveSettings.isSuccess ? "Preferenze salvate" : "Salva preferenze"}
-            </Button>
-          )
-        }
-      />
-      <div className="space-y-6">
-        <ErrorBox error={saveSettings.error ?? updUser.error} />
-        <ConnectionCard />
-        <ClaudeCard />
-        <ZammadCard />
-        {admin && <DisplaysCard />}
-        {admin && <DisplayConfigCard />}
+      <PageHeader title="Impostazioni" description="Le tue preferenze e la configurazione del team, divise per argomento." />
+      <div className="grid gap-6 md:grid-cols-[200px_minmax(0,1fr)]">
+        <nav aria-label="Sezioni delle impostazioni" className="md:sticky md:top-4 md:self-start">
+          <select className="input md:hidden" aria-label="Sezione" value={current.key} onChange={(e) => go(e.target.value as SectionKey)}>
+            {visible.map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.sections.map((x) => (
+                  <option key={x.key} value={x.key}>
+                    {x.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          <div className="hidden space-y-5 md:block">
+            {visible.map((g) => (
+              <div key={g.label}>
+                <p className="mb-1 px-3 text-label-sm font-semibold tracking-wide text-muted uppercase">{g.label}</p>
+                <ul className="space-y-0.5">
+                  {g.sections.map(({ key, label, icon: Icon }) => {
+                    const active = key === current.key;
+                    return (
+                      <li key={key}>
+                        <button
+                          onClick={() => go(key)}
+                          aria-current={active ? "page" : undefined}
+                          className={
+                            "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-body-md " +
+                            (active ? "bg-primary-container font-medium text-on-primary-container" : "text-muted hover:bg-subtle hover:text-fg")
+                          }
+                        >
+                          <Icon size={16} className="shrink-0" /> {label}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </nav>
 
-        <Card
-          title={`Persone e ruoli (${L.users.length})`}
-          actions={
-            admin && (
+        <div className="min-w-0 space-y-6">
+          <div>
+            <h2 className="text-headline-md font-semibold">{current.label}</h2>
+            <p className="text-body-md text-muted">{current.hint}</p>
+          </div>
+          {current.key === "profilo" && <ProfileSection />}
+          {current.key === "collegamenti" && (
+            <>
+              <ZammadCard />
+              <ClaudeCard />
+            </>
+          )}
+          {current.key === "dispositivo" && (
+            <>
+              <ConnectionCard />
+              <AppCard />
+            </>
+          )}
+          {current.key === "generali" && <GeneralSection />}
+          {current.key === "persone" && <PeopleSection />}
+          {current.key === "categorie" && (
+            <Card bodyClass="p-4">
+              <CategoriesManager canManage={me.role !== "member"} />
+            </Card>
+          )}
+          {current.key === "integrazioni" && <ZammadTeamCard />}
+          {current.key === "schermi" && (
+            <>
+              <DisplaysCard />
+              <DisplayConfigCard />
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function ProfileSection() {
+  const me = useMe().data!;
+  const [f, setF] = useState({ name: me.name, email: me.email, title: me.title });
+  useEffect(() => setF({ name: me.name, email: me.email, title: me.title }), [me.name, me.email, me.title]);
+  const save = useAction(() => api.patch(`/users/${me.id}`, { name: f.name.trim(), email: f.email.trim(), title: f.title.trim() }));
+  const dirty = f.name.trim() !== me.name || f.email.trim() !== me.email || f.title.trim() !== me.title;
+  const [pw, setPw] = useState(false);
+  const theme = useTheme();
+  return (
+    <>
+      <Card title="I tuoi dati" bodyClass="p-4 space-y-4">
+        <div className="flex items-center gap-3">
+          <Avatar user={me} size={44} />
+          <div>
+            <div className="font-medium">{me.name}</div>
+            <div className="text-body-sm text-muted">
+              {ROLE_LABEL[me.role]} · {me.capacity_hours} h a settimana
+            </div>
+          </div>
+        </div>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (dirty) save.mutate(undefined, { onSuccess: () => toast("Profilo salvato") });
+          }}
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Nome">
+              <input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+            </Field>
+            <Field label="Email (per accedere)">
+              <input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+            </Field>
+            <Field label="Mansione">
+              <input className="input" value={f.title} placeholder="es. Tecnico sistemista" onChange={(e) => setF({ ...f, title: e.target.value })} />
+            </Field>
+          </div>
+          <ErrorBox error={save.error} />
+          <div className="flex justify-end">
+            <Button variant="primary" disabled={!dirty || save.isPending}>
+              Salva
+            </Button>
+          </div>
+        </form>
+      </Card>
+      <Card title="Accesso e aspetto" bodyClass="divide-y divide-line">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div>
+            <div className="font-medium">Password</div>
+            <div className="text-body-sm text-muted">Quella con cui accedi a EasyFlow da qualsiasi dispositivo.</div>
+          </div>
+          <Button onClick={() => setPw(true)}>
+            <KeyRound size={14} /> Cambia password
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div>
+            <div className="font-medium">Tema</div>
+            <div className="text-body-sm text-muted">Vale per questo dispositivo.</div>
+          </div>
+          <select className="input !w-48" aria-label="Tema" value={theme} onChange={(e) => setTheme(e.target.value as "light" | "dark" | "system")}>
+            <option value="system">Come il sistema</option>
+            <option value="light">Chiaro</option>
+            <option value="dark">Scuro</option>
+          </select>
+        </div>
+      </Card>
+      {pw && <PasswordModal user={me} self onClose={() => setPw(false)} />}
+    </>
+  );
+}
+
+function GeneralSection() {
+  const me = useMe().data!;
+  const admin = me.role === "admin";
+  const settings = useSettings().data;
+  const [s, setS] = useState<Record<string, string>>({});
+  useEffect(() => settings && setS(settings), [settings]);
+  const save = useAction(() =>
+    api.put("/settings", { team_name: s.team_name ?? "", weekly_capacity: s.weekly_capacity ?? "40", billable_flag: s.billable_flag ?? "false", timesheet_approval: s.timesheet_approval ?? "false" }),
+  );
+  const keys = ["team_name", "weekly_capacity", "billable_flag", "timesheet_approval"];
+  const dirty = !!settings && keys.some((k) => (s[k] ?? "") !== (settings[k] ?? ""));
+  return (
+    <Card bodyClass="p-4 space-y-4">
+      {!admin && <p className="text-body-sm text-muted">Le modifica solo un amministratore.</p>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Nome del team">
+          <input className="input" disabled={!admin} value={s.team_name ?? ""} onChange={(e) => setS({ ...s, team_name: e.target.value })} />
+        </Field>
+        <Field label="Ore settimanali predefinite" hint="lun–ven, per chi è nuovo">
+          <input type="number" min={0} max={80} className="input w-32" disabled={!admin} value={s.weekly_capacity ?? "40"} onChange={(e) => setS({ ...s, weekly_capacity: e.target.value })} />
+        </Field>
+      </div>
+      <div className="space-y-2 border-t border-line pt-4">
+        <p className="text-body-sm font-medium">In arrivo</p>
+        <label className="flex items-center gap-2 text-body-md">
+          <input type="checkbox" disabled={!admin} checked={s.billable_flag === "true"} onChange={(e) => setS({ ...s, billable_flag: String(e.target.checked) })} />
+          Flag «fatturabile» sulle ore
+        </label>
+        <label className="flex items-center gap-2 text-body-md">
+          <input type="checkbox" disabled={!admin} checked={s.timesheet_approval === "true"} onChange={(e) => setS({ ...s, timesheet_approval: String(e.target.checked) })} />
+          Approvazione dei timesheet
+        </label>
+        <p className="text-body-sm text-muted">Si possono già attivare: avranno effetto quando le funzioni saranno pronte.</p>
+      </div>
+      <ErrorBox error={save.error} />
+      {admin && (
+        <div className="flex justify-end gap-2">
+          {dirty && (
+            <Button variant="ghost" onClick={() => settings && setS(settings)}>
+              Annulla
+            </Button>
+          )}
+          <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: () => toast("Impostazioni salvate") })}>
+            Salva
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function PeopleSection() {
+  const me = useMe().data!;
+  const admin = me.role === "admin";
+  const L = useLookups();
+  const [invite, setInvite] = useState(false);
+  const [pwFor, setPwFor] = useState<User | null>(null);
+  const updUser = useAction(({ id, ...body }: { id: number } & Partial<User>) => api.patch(`/users/${id}`, body));
+  const [showOff, setShowOff] = useState(false);
+  const inactive = L.users.filter((u) => !u.active).length;
+  const users = L.users.filter((u) => showOff || u.active);
+  return (
+    <>
+      <ErrorBox error={updUser.error} />
+      <Card
+        title={`${L.users.length - inactive} persone attive`}
+        actions={
+          <div className="flex items-center gap-3">
+            {inactive > 0 && (
+              <label className="inline-flex items-center gap-1.5 text-body-sm text-muted">
+                <input type="checkbox" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} /> mostra disattivati ({inactive})
+              </label>
+            )}
+            {admin && (
               <Button size="sm" onClick={() => setInvite(true)}>
                 <UserPlus size={14} /> Aggiungi persona
               </Button>
-            )
-          }
-        >
-          <div className="overflow-x-auto">
-            <table className="w-full text-body-md">
-              <thead className="border-b border-line bg-bg">
-                <tr>
-                  <th className="th">Persona</th>
-                  <th className="th">Mansione</th>
-                  <th className="th">Ruolo</th>
-                  <th className="th">Capacità (h/sett.)</th>
-                  <th className="th">Stato</th>
-                  <th className="th text-right">Accesso</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {L.users.map((u) => (
-                  <tr key={u.id} className={u.active ? "" : "opacity-55"}>
-                    <td className="td">
-                      <div className="flex items-center gap-3">
-                        <Avatar user={u} size={30} />
-                        <div>
-                          <div className="font-medium">
-                            {u.name} {u.id === me.id && <span className="text-body-sm text-muted">(tu)</span>}
-                          </div>
-                          <div className="text-body-sm text-muted">{u.email}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="td">
-                      {admin ? (
-                        <input
-                          key={u.title}
-                          className="input-sm w-56"
-                          defaultValue={u.title}
-                          onBlur={(e) => e.target.value !== u.title && updUser.mutate({ id: u.id, title: e.target.value })}
-                        />
-                      ) : (
-                        u.title || "—"
-                      )}
-                    </td>
-                    <td className="td">
-                      {admin && u.id !== me.id ? (
-                        <select className="input-sm" value={u.role} onChange={(e) => updUser.mutate({ id: u.id, role: e.target.value as Role })}>
-                          {Object.entries(ROLE_LABEL).map(([k, v]) => (
-                            <option key={k} value={k}>
-                              {v}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <Pill className={u.role === "admin" ? "bg-primary-container text-on-primary-container" : "bg-subtle text-subtle-fg"}>
-                          {ROLE_LABEL[u.role]}
-                        </Pill>
-                      )}
-                    </td>
-                    <td className="td">
-                      {admin ? (
-                        <input
-                          key={u.capacity_hours}
-                          type="number"
-                          min={0}
-                          max={80}
-                          className="input-sm w-20"
-                          defaultValue={u.capacity_hours}
-                          onBlur={(e) => Number(e.target.value) !== u.capacity_hours && updUser.mutate({ id: u.id, capacity_hours: Number(e.target.value) })}
-                        />
-                      ) : (
-                        u.capacity_hours
-                      )}
-                    </td>
-                    <td className="td">
-                      {admin && u.id !== me.id ? (
-                        <label className="inline-flex items-center gap-2 text-body-sm">
-                          <input type="checkbox" checked={u.active} onChange={(e) => updUser.mutate({ id: u.id, active: e.target.checked })} />
-                          {u.active ? "Attivo" : "Disattivato"}
-                        </label>
-                      ) : (
-                        <span className="text-body-sm">{u.active ? "Attivo" : "Disattivato"}</span>
-                      )}
-                    </td>
-                    <td className="td text-right">
-                      {(admin || u.id === me.id) && (
-                        <Button size="sm" variant="ghost" onClick={() => setPwFor(u)}>
-                          <KeyRound size={14} /> {u.id === me.id ? "Cambia password" : "Imposta password"}
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            )}
           </div>
-          <p className="border-t border-line px-4 py-2.5 text-label-sm text-muted">
-            Amministratore: gestisce persone e impostazioni. Pianificatore: può eliminare progetti e lavori e registrare ore per gli altri. Membro: lavora sui
-            propri lavori e sulle proprie ore.
-          </p>
-        </Card>
-
-        <Card title="Categorie di lavoro" bodyClass="p-4">
-          <CategoriesManager canManage={me.role !== "member"} />
-        </Card>
-
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Card title="Workspace" bodyClass="p-4 space-y-4">
-            <Field label="Nome del team">
-              <input className="input" disabled={!admin} value={s.team_name ?? ""} onChange={(e) => setS({ ...s, team_name: e.target.value })} />
-            </Field>
-            <Field label="Capacità settimanale predefinita (ore, lun–ven)">
-              <input
-                type="number"
-                className="input w-32"
-                disabled={!admin}
-                value={s.weekly_capacity ?? "40"}
-                onChange={(e) => setS({ ...s, weekly_capacity: e.target.value })}
-              />
-            </Field>
-            <label className="flex items-center gap-2 text-body-md">
-              <input
-                type="checkbox"
-                disabled={!admin}
-                checked={s.billable_flag === "true"}
-                onChange={(e) => setS({ ...s, billable_flag: String(e.target.checked) })}
-              />
-              Mostra il flag «fatturabile» sulle ore <span className="text-body-sm text-muted">(prossimamente)</span>
-            </label>
-            <label className="flex items-center gap-2 text-body-md">
-              <input
-                type="checkbox"
-                disabled={!admin}
-                checked={s.timesheet_approval === "true"}
-                onChange={(e) => setS({ ...s, timesheet_approval: String(e.target.checked) })}
-              />
-              Richiedi l'approvazione dei timesheet <span className="text-body-sm text-muted">(prossimamente)</span>
-            </label>
-          </Card>
-
-          <Card title="Clienti" bodyClass="p-4 space-y-3">
-            <p className="text-body-md">
-              {L.customers.filter((c) => !c.archived).length} clienti attivi
-              {L.customers.some((c) => c.archived) && `, ${L.customers.filter((c) => c.archived).length} archiviati`}.
-            </p>
-            <p className="text-body-sm text-muted">Contatti, note, archiviazione ed eliminazione dei clienti si gestiscono nella pagina dedicata.</p>
-            <Link to="/clienti" className="inline-flex items-center gap-1.5 text-body-md font-medium text-primary hover:underline">
-              Apri l'anagrafica clienti →
-            </Link>
-          </Card>
+        }
+      >
+          <div className="overflow-x-auto">
+          <table className="w-full text-body-md">
+            <thead className="border-b border-line bg-bg">
+              <tr>
+                <th className="th">Persona</th>
+                <th className="th">Mansione</th>
+                <th className="th">Ruolo</th>
+                <th className="th">Ore/sett.</th>
+                <th className="th">Stato</th>
+                <th className="th text-right">Accesso</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {users.map((u) => (
+                <tr key={u.id} className={u.active ? "" : "opacity-55"}>
+                  <td className="td">
+                    <div className="flex items-center gap-3">
+                      <Avatar user={u} size={30} />
+                      <div>
+                        <div className="font-medium">
+                          {u.name} {u.id === me.id && <span className="text-body-sm text-muted">(tu)</span>}
+                        </div>
+                        <div className="text-body-sm text-muted">{u.email}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="td">
+                    {admin ? (
+                      <input
+                        key={u.title}
+                        className="input-sm w-40"
+                        defaultValue={u.title}
+                        onBlur={(e) => e.target.value !== u.title && updUser.mutate({ id: u.id, title: e.target.value })}
+                      />
+                    ) : (
+                      u.title || "—"
+                    )}
+                  </td>
+                  <td className="td">
+                    {admin && u.id !== me.id ? (
+                      <select className="input-sm" value={u.role} onChange={(e) => updUser.mutate({ id: u.id, role: e.target.value as Role })}>
+                        {Object.entries(ROLE_LABEL).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <Pill className={u.role === "admin" ? "bg-primary-container text-on-primary-container" : "bg-subtle text-subtle-fg"}>
+                        {ROLE_LABEL[u.role]}
+                      </Pill>
+                    )}
+                  </td>
+                  <td className="td">
+                    {admin ? (
+                      <input
+                        key={u.capacity_hours}
+                        type="number"
+                        min={0}
+                        max={80}
+                        className="input-sm w-16"
+                        defaultValue={u.capacity_hours}
+                        onBlur={(e) => Number(e.target.value) !== u.capacity_hours && updUser.mutate({ id: u.id, capacity_hours: Number(e.target.value) })}
+                      />
+                    ) : (
+                      u.capacity_hours
+                    )}
+                  </td>
+                  <td className="td">
+                    {admin && u.id !== me.id ? (
+                      <label className="inline-flex items-center gap-2 text-body-sm">
+                        <input type="checkbox" checked={u.active} onChange={(e) => updUser.mutate({ id: u.id, active: e.target.checked })} />
+                        {u.active ? "Attivo" : "Disattivato"}
+                      </label>
+                    ) : (
+                      <span className="text-body-sm">{u.active ? "Attivo" : "Disattivato"}</span>
+                    )}
+                  </td>
+                  <td className="td text-right">
+                    {(admin || u.id === me.id) && (
+                      <Button size="sm" variant="ghost" title={u.id === me.id ? "Cambia la tua password" : `Imposta la password di ${u.name}`} onClick={() => setPwFor(u)}>
+                        <KeyRound size={14} /> Password
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      </div>
+        <p className="border-t border-line px-4 py-2.5 text-label-sm text-muted">
+          Amministratore: gestisce persone e impostazioni. Pianificatore: può eliminare progetti e lavori e registrare ore per gli altri. Membro: lavora sui
+          propri lavori e sulle proprie ore.
+        </p>
+      </Card>
       {invite && <InviteModal onClose={() => setInvite(false)} />}
       {pwFor && <PasswordModal user={pwFor} self={pwFor.id === me.id} onClose={() => setPwFor(null)} />}
     </>
@@ -322,11 +518,6 @@ const METHOD_LABEL: Record<string, string> = { POST: "Creazione", PATCH: "Modifi
 function ConnectionCard() {
   const s = useSyncStatus();
   const d = describeSync(s);
-  const { hash } = useLocation();
-  useEffect(() => {
-    if (hash === "#connessione") document.getElementById("connessione")?.scrollIntoView({ block: "start" });
-  }, [hash]);
-
   return (
     <div id="connessione">
       <Card
@@ -390,7 +581,6 @@ function ConnectionCard() {
           modifiche vengono inviate alla VPS appena torna la connessione. Se due persone modificano lo stesso campo, vale l'ultima
           modifica arrivata al server.
         </p>
-        <AppVersion />
         {s.rejected.length > 0 && (
           <div className="mt-4 rounded-md border border-warning bg-warning-bg p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
@@ -415,7 +605,7 @@ function ConnectionCard() {
 }
 
 /** Versione installata e controllo manuale degli aggiornamenti (app desktop dalle release, PWA dalla VPS). */
-function AppVersion() {
+function AppCard() {
   const s = useAppUpdate();
   const u = s.update;
   let status = "";
@@ -424,7 +614,7 @@ function AppVersion() {
   else if (u.kind === "web") status = "Nuova versione pubblicata sulla VPS: ricarica la pagina";
   else if (s.checkedAt) status = `Aggiornata (controllo ${syncAgo(s.checkedAt)})`;
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-4 text-body-md">
+    <Card title="App e aggiornamenti" bodyClass="flex flex-wrap items-center gap-x-3 gap-y-2 p-4 text-body-md">
       <span>
         <span className="label mr-2">Versione</span>
         <span className="font-medium tabular-nums">EasyFlow {APP_VERSION}</span>
@@ -454,7 +644,7 @@ function AppVersion() {
       >
         <Download size={14} /> Controlla aggiornamenti
       </Button>
-    </div>
+    </Card>
   );
 }
 

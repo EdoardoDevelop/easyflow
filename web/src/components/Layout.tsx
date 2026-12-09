@@ -69,7 +69,7 @@ const SECTIONS: [string, string, string][] = [
   ["/team", "Team", "Chi sta facendo cosa"],
   ["/timesheet", "Timesheet", "Ore della settimana"],
   ["/archivio", "Archivio", "Memoria storica del lavoro"],
-  ["/impostazioni", "Impostazioni", "Amministrazione del workspace"],
+  ["/impostazioni", "Impostazioni", "Preferenze e team"],
 ];
 
 function Breadcrumb() {

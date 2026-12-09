@@ -57,20 +57,77 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // ---------------------------------------------------------------- impostazioni
 
-export function ZammadCard() {
-  const me = useMe().data!;
-  const admin = me.role === "admin";
+/** Indirizzo di Zammad e gruppo predefinito, per tutto il team (Impostazioni → Integrazioni, solo amministratori). */
+export function ZammadTeamCard() {
   const settings = useSettings().data ?? {};
   const qc = useQueryClient();
   const [url, setUrl] = useState(settings.zammad_url ?? "");
   const [group, setGroup] = useState(settings.zammad_group ?? "");
-  const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
     setUrl(settings.zammad_url ?? "");
     setGroup(settings.zammad_group ?? "");
   }, [settings.zammad_url, settings.zammad_group]);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const err = zammadUrlError(url);
+      if (err) throw new Error(err);
+      await api.put("/settings", { zammad_url: url.trim() ? normalizeZammadUrl(url) : "", zammad_group: group.trim() });
+      await syncNow();
+      void qc.invalidateQueries({ queryKey: ["zammad-status"] });
+      toast(url.trim() ? "Indirizzo di Zammad salvato" : "Collegamento con Zammad spento");
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const on = !!settings.zammad_url?.trim();
+  return (
+    <Card title="Zammad" icon={LifeBuoy} tone="blue" bodyClass="p-4 space-y-4">
+      <p className="text-body-md">
+        Con l'indirizzo di Zammad compare la pagina <strong>Ticket</strong> e si possono collegare ticket e lavori. Poi ognuno collega il
+        proprio account in{" "}
+        <Link to="/impostazioni?sezione=collegamenti" className="font-medium text-primary hover:underline">
+          I tuoi collegamenti
+        </Link>
+        : ogni azione in Zammad porta il nome di chi la fa. Lascia vuoto l'indirizzo per spegnere il collegamento.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Indirizzo di Zammad" hint="Es. https://supporto.azienda.it">
+          <input className="input" value={url} placeholder="https://…" onChange={(e) => setUrl(e.target.value)} />
+        </Field>
+        <Field label="Gruppo per i nuovi ticket" hint="Proposto quando si crea un ticket">
+          <input className="input" value={group} placeholder="es. Assistenza" onChange={(e) => setGroup(e.target.value)} />
+        </Field>
+      </div>
+      <ErrorBox error={error} />
+      <div className="flex items-center justify-between gap-3">
+        <span className={cx("text-body-sm", on ? "text-success-text" : "text-muted")}>{on ? "Attivo per tutto il team" : "Spento"}</span>
+        <Button
+          variant="primary"
+          disabled={busy || (url.trim() === (settings.zammad_url ?? "") && group.trim() === (settings.zammad_group ?? ""))}
+          onClick={() => void save()}
+        >
+          Salva
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+/** Il proprio account Zammad (token personale): Impostazioni → I tuoi collegamenti. */
+export function ZammadCard() {
+  const me = useMe().data!;
+  const admin = me.role === "admin";
+  const settings = useSettings().data ?? {};
+  const qc = useQueryClient();
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
   const saved = settings.zammad_url?.trim() || "";
   const status = useZammadStatus();
   const s = status.data;
@@ -86,16 +143,6 @@ export function ZammadCard() {
       setBusy(false);
     }
   };
-
-  const saveAdmin = () =>
-    run(async () => {
-      const err = zammadUrlError(url);
-      if (err) throw new Error(err);
-      await api.put("/settings", { zammad_url: url.trim() ? normalizeZammadUrl(url) : "", zammad_group: group.trim() });
-      await syncNow();
-      void qc.invalidateQueries({ queryKey: ["zammad-status"] });
-      toast(url.trim() ? "Indirizzo di Zammad salvato" : "Collegamento con Zammad spento");
-    });
 
   const connect = () =>
     run(async () => {
@@ -121,37 +168,24 @@ export function ZammadCard() {
     });
 
   return (
-    <Card title="Zammad" bodyClass="p-4 space-y-4">
+    <Card title="Zammad" icon={LifeBuoy} tone="blue" bodyClass="p-4 space-y-4">
       <p className="text-body-md">
-        Collega i ticket di Zammad a EasyFlow: da un ticket nasce una cosa da fare o un lavoro, da un lavoro si apre un ticket. Ogni minuto
-        EasyFlow controlla i ticket collegati: le risposte arrivano come commenti, i tuoi commenti vanno nel ticket come{" "}
-        <strong>note interne</strong> (al cliente non parte nessuna email) e chiudendo uno si chiude anche l'altro.
+        Con il tuo account gestisci i ticket dalla pagina <strong>Ticket</strong> e colleghi ticket e lavori: le risposte arrivano come
+        commenti, i tuoi commenti vanno nel ticket come <strong>note interne</strong> e chiudendo uno si chiude anche l'altro.
       </p>
       <ErrorBox error={error} />
-
-      {admin && (
-        <div className="space-y-3 rounded-md border border-line p-3">
-          <p className="text-body-sm font-medium">Per tutto il team (solo amministratori)</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Indirizzo di Zammad" hint="Es. https://supporto.azienda.it">
-              <input className="input" value={url} placeholder="https://…" onChange={(e) => setUrl(e.target.value)} />
-            </Field>
-            <Field label="Gruppo per i nuovi ticket" hint="Proposto quando si crea un ticket da un lavoro">
-              <input className="input" value={group} placeholder="es. Assistenza" onChange={(e) => setGroup(e.target.value)} />
-            </Field>
-          </div>
-          <Button
-            size="sm"
-            disabled={busy || (url.trim() === (settings.zammad_url ?? "") && group.trim() === (settings.zammad_group ?? ""))}
-            onClick={() => void saveAdmin()}
-          >
-            Salva
-          </Button>
-        </div>
-      )}
-
       {!saved ? (
-        !admin && <p className="text-body-sm text-muted">L'amministratore non ha ancora impostato l'indirizzo di Zammad.</p>
+        admin ? (
+          <p className="text-body-sm text-muted">
+            Prima imposta l'indirizzo di Zammad in{" "}
+            <Link to="/impostazioni?sezione=integrazioni" className="font-medium text-primary hover:underline">
+              Integrazioni
+            </Link>
+            .
+          </p>
+        ) : (
+          <p className="text-body-sm text-muted">L'amministratore non ha ancora impostato l'indirizzo di Zammad.</p>
+        )
       ) : status.isLoading ? (
         <p className="text-body-sm text-muted">Controllo del collegamento…</p>
       ) : status.isError ? (
