@@ -44,3 +44,23 @@ export function parseCustomerPrefix(text: string, customers: Customer[]): Prefix
     return { kind: "unknown", name: rawName.trim(), title };
   return { kind: "none" };
 }
+
+/**
+ * Clienti da suggerire mentre si scrive il nome prima dei due punti: quelli il cui nome (o una sua parola) inizia
+ * con il testo scritto, prima chi inizia proprio così. Niente suggerimenti dopo i due punti o con meno di 2 lettere.
+ */
+export function suggestCustomers(text: string, customers: Customer[], limit = 6): Customer[] {
+  if (text.includes(":")) return [];
+  const key = normName(text);
+  if (key.length < 2) return [];
+  const starts: Customer[] = [];
+  const words: Customer[] = [];
+  for (const c of customers) {
+    const n = normName(c.name);
+    if (n === key && c.name.trim().toLowerCase() === text.trim().toLowerCase()) continue;
+    if (n.startsWith(key)) starts.push(c);
+    else if (n.split(" ").some((w) => w.startsWith(key)) || (key.includes(" ") && n.includes(key))) words.push(c);
+  }
+  const byName = (a: Customer, b: Customer) => a.name.localeCompare(b.name);
+  return [...starts.sort(byName), ...words.sort(byName)].slice(0, limit);
+}

@@ -1,11 +1,13 @@
 // Inserimento in una riga: «Talenti: cambio telefono interno 200» crea un lavoro per il cliente Talenti.
-// Mentre si scrive si vede quale cliente è stato riconosciuto; un nome sconosciuto si può creare al volo.
+// Mentre si scrive si vede quale cliente è stato riconosciuto; un nome sconosciuto si può creare al volo. Prima dei
+// due punti compaiono i clienti che iniziano così: frecce e Invio (o Tab, o un clic) scrivono «Cliente: ».
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { Customer } from "../lib/api";
 import { Building2, Plus } from "lucide-react";
 import { api, type Status, type WorkItem } from "../lib/api";
 import { useLookups } from "../lib/hooks";
-import { parseCustomerPrefix } from "../lib/customerPrefix";
+import { parseCustomerPrefix, suggestCustomers } from "../lib/customerPrefix";
 import { toast } from "./toast";
 import { Button, cx } from "./ui";
 
@@ -42,6 +44,15 @@ export function QuickAdd({
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const match = customerId ? ({ kind: "none" } as const) : parseCustomerPrefix(text, L.customers);
+  const input = useRef<HTMLInputElement>(null);
+  const [hi, setHi] = useState(-1);
+  const [hideSuggest, setHideSuggest] = useState(false);
+  const suggestions = customerId || hideSuggest ? [] : suggestCustomers(text, L.activeCustomers);
+  const pickCustomer = (c: Customer) => {
+    setText(`${c.name}: `);
+    setHi(-1);
+    input.current?.focus();
+  };
 
   const create = async (opts: { newCustomer?: string } = {}) => {
     const t = text.trim();
@@ -72,10 +83,7 @@ export function QuickAdd({
   return (
     <div className={className}>
       <form
-        className={cx(
-          "flex items-center gap-2 rounded-md focus-within:ring-2 focus-within:ring-primary/40",
-          compact ? "" : "card p-2",
-        )}
+        className={cx("flex items-center gap-2 rounded-md focus-within:ring-2 focus-within:ring-primary/40", compact ? "" : "card p-2")}
         onSubmit={(e) => {
           e.preventDefault();
           void create();
@@ -86,8 +94,37 @@ export function QuickAdd({
           className="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-body-md outline-none"
           placeholder={placeholder}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setHi(-1);
+            setHideSuggest(false);
+          }}
+          onBlur={() => setTimeout(() => setHi(-1), 150)}
+          ref={input}
+          role="combobox"
+          aria-expanded={suggestions.length > 0}
+          aria-controls="quickadd-clienti"
+          aria-autocomplete="list"
+          aria-activedescendant={hi >= 0 ? `quickadd-cliente-${suggestions[hi]?.id}` : undefined}
           onKeyDown={(e) => {
+            if (suggestions.length > 0) {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const n = suggestions.length;
+                setHi((h) => (e.key === "ArrowDown" ? (h + 1) % n : (h - 1 + n) % n));
+                return;
+              }
+              if ((e.key === "Enter" && hi >= 0) || e.key === "Tab") {
+                e.preventDefault();
+                pickCustomer(suggestions[Math.max(hi, 0)]);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setHideSuggest(true);
+                return;
+              }
+            }
             if (e.key === "Escape" && onCancel) {
               e.preventDefault();
               if (text) setText("");
@@ -103,6 +140,39 @@ export function QuickAdd({
           </Button>
         )}
       </form>
+      {suggestions.length > 0 && (
+        <div className="relative">
+          <ul
+            id="quickadd-clienti"
+            role="listbox"
+            aria-label="Clienti"
+            className="absolute top-1 left-0 z-20 w-full max-w-sm overflow-hidden rounded-md border border-line bg-surface py-1 shadow-lg"
+          >
+            {suggestions.map((c, i) => (
+              <li
+                key={c.id}
+                id={`quickadd-cliente-${c.id}`}
+                role="option"
+                aria-selected={i === hi}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pickCustomer(c);
+                }}
+                className={cx(
+                  "flex cursor-pointer items-center gap-2 px-3 py-1.5 text-body-md",
+                  i === hi ? "bg-primary/10" : "hover:bg-subtle",
+                )}
+              >
+                <Building2 size={14} className="shrink-0 text-muted" />
+                <span className="truncate">{c.name}</span>
+              </li>
+            ))}
+            <li className="border-t border-line px-3 pt-1.5 pb-1 text-label-sm text-muted" aria-hidden>
+              Frecce e Invio o Tab per scegliere · Esc per chiudere
+            </li>
+          </ul>
+        </div>
+      )}
       {text.trim() && match.kind === "customer" && (
         <p className="mt-1 flex items-center gap-1.5 px-2 text-body-sm text-muted">
           <Building2 size={13} /> Cliente <span className="font-medium text-fg">{match.customer.name}</span> · titolo «{match.title}»

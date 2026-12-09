@@ -864,3 +864,304 @@ async fn menzioni_nei_commenti_e_iscrizioni_push() {
     let (st, _) = call(&a.router, "POST", "/api/push/unsubscribe", Some(&member), Some(sub)).await;
     assert_eq!(st, StatusCode::OK);
 }
+
+// ------------------------------------------------------------------ Zammad finto
+
+mod finto_zammad {
+    use std::sync::{Arc, Mutex};
+
+    use axum::{
+        extract::{Path, Query, State},
+        http::{HeaderMap, StatusCode},
+        routing::{get, post},
+        Json, Router,
+    };
+    use serde_json::{json, Value};
+
+    pub const TOKEN: &str = "tok-agente-uno-0123456789";
+    pub const TOKEN2: &str = "tok-agente-due-0123456789";
+
+    #[derive(Default)]
+    pub struct Dati {
+        pub tickets: Vec<Value>,
+        pub articles: Vec<Value>,
+        pub clock: i64,
+    }
+
+    pub type S = Arc<Mutex<Dati>>;
+
+    fn who(h: &HeaderMap) -> Option<(i64, &'static str)> {
+        match h.get("authorization").and_then(|v| v.to_str().ok()) {
+            Some(v) if v == format!("Token token={TOKEN}") => Some((1, "Agente Uno")),
+            Some(v) if v == format!("Token token={TOKEN2}") => Some((2, "Agente Due")),
+            _ => None,
+        }
+    }
+
+    fn org_name(id: i64) -> &'static str {
+        match id {
+            9 => "Talenti S.r.l.",
+            10 => "Ternana Soccorso ODV",
+            _ => "",
+        }
+    }
+
+    fn expanded(t: &Value) -> Value {
+        let mut t = t.clone();
+        t["organization"] = json!(org_name(t["organization_id"].as_i64().unwrap_or(0)));
+        t["updated_at"] = json!(format!("2026-12-09T10:00:{:02}Z", t["clock"].as_i64().unwrap_or(0)));
+        t
+    }
+
+    pub fn touch(d: &mut Dati, ticket: i64) {
+        d.clock += 1;
+        let c = d.clock;
+        if let Some(t) = d.tickets.iter_mut().find(|t| t["id"] == ticket) {
+            t["clock"] = json!(c);
+        }
+    }
+
+    pub fn add_article(d: &mut Dati, ticket: i64, from: &str, body: &str, html: bool, by: i64, internal: bool) -> i64 {
+        let id = 1000 + d.articles.len() as i64;
+        d.articles.push(json!({ "id": id, "ticket_id": ticket, "from": from, "body": body,
+            "content_type": if html { "text/html" } else { "text/plain" }, "internal": internal, "created_by_id": by }));
+        touch(d, ticket);
+        id
+    }
+
+    pub async fn start() -> (String, S) {
+        let s: S = Arc::new(Mutex::new(Dati::default()));
+        {
+            let mut d = s.lock().unwrap();
+            d.tickets.push(json!({ "id": 501, "number": "31045", "title": "Stampante ferma", "state": "open", "priority": "3 high", "organization_id": 9, "customer_id": 70 }));
+            d.tickets.push(json!({ "id": 502, "number": "31046", "title": "Cordless officina", "state": "open", "priority": "2 normal", "organization_id": 10, "customer_id": 71 }));
+            d.tickets.push(json!({ "id": 503, "number": "31047", "title": "Backup notturno", "state": "new", "priority": "2 normal", "organization_id": 9, "customer_id": 70 }));
+            add_article(&mut d, 501, "Mario Rossi <mario@talenti.test>", "<p>La stampante &egrave; ferma</p>", true, 70, false);
+            add_article(&mut d, 502, "Luca Bianchi <luca@ternana.test>", "Il cordless cade", false, 71, false);
+            add_article(&mut d, 503, "Mario Rossi <mario@talenti.test>", "Backup fallito", false, 70, false);
+        }
+        let app = Router::new()
+            .route("/api/v1/users/me", get(me))
+            .route("/api/v1/users/{id}", get(user))
+            .route("/api/v1/organizations/{id}", get(org))
+            .route("/api/v1/tickets/search", get(search))
+            .route("/api/v1/tickets", post(create_ticket))
+            .route("/api/v1/tickets/{id}", get(ticket).put(update_ticket))
+            .route("/api/v1/ticket_articles/by_ticket/{id}", get(articles))
+            .route("/api/v1/ticket_articles", post(create_article))
+            .with_state(s.clone());
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        (format!("http://127.0.0.1:{}", addr.port()), s)
+    }
+
+    type R = Result<Json<Value>, StatusCode>;
+
+    async fn me(h: HeaderMap) -> R {
+        let (id, name) = who(&h).ok_or(StatusCode::UNAUTHORIZED)?;
+        let (f, l) = name.split_once(' ').unwrap();
+        Ok(Json(json!({ "id": id, "firstname": f, "lastname": l })))
+    }
+
+    async fn user(h: HeaderMap, Path(id): Path<i64>) -> R {
+        who(&h).ok_or(StatusCode::UNAUTHORIZED)?;
+        Ok(Json(json!({ "id": id, "firstname": "Mario", "lastname": "Rossi", "email": "mario@talenti.test", "organization_id": 9, "active": true })))
+    }
+
+    async fn org(h: HeaderMap, Path(id): Path<i64>) -> R {
+        who(&h).ok_or(StatusCode::UNAUTHORIZED)?;
+        Ok(Json(json!({ "id": id, "name": org_name(id), "member_ids": [70] })))
+    }
+
+    async fn search(h: HeaderMap, State(s): State<S>, Query(q): Query<std::collections::HashMap<String, String>>) -> R {
+        who(&h).ok_or(StatusCode::UNAUTHORIZED)?;
+        let text = q.get("query").cloned().unwrap_or_default().to_lowercase();
+        let text = text.trim_start_matches("number:").to_string();
+        let d = s.lock().unwrap();
+        let list: Vec<Value> = d
+            .tickets
+            .iter()
+            .filter(|t| t["number"].as_str().unwrap() == text || t["title"].as_str().unwrap().to_lowercase().contains(&text))
+            .map(expanded)
+            .collect();
+        Ok(Json(json!(list)))
+    }
+
+    async fn ticket(h: HeaderMap, State(s): State<S>, Path(id): Path<i64>) -> R {
+        who(&h).ok_or(StatusCode::UNAUTHORIZED)?;
+        let d = s.lock().unwrap();
+        d.tickets.iter().find(|t| t["id"] == id).map(|t| Json(expanded(t))).ok_or(StatusCode::NOT_FOUND)
+    }
+
+    async fn update_ticket(h: HeaderMap, State(s): State<S>, Path(id): Path<i64>, Json(b): Json<Value>) -> R {
+        who(&h).ok_or(StatusCode::UNAUTHORIZED)?;
+        let mut d = s.lock().unwrap();
+        let t = d.tickets.iter_mut().find(|t| t["id"] == id).ok_or(StatusCode::NOT_FOUND)?;
+        if let Some(st) = b["state"].as_str() {
+            t["state"] = json!(st);
+        }
+        touch(&mut d, id);
+        Ok(Json(json!({ "id": id })))
+    }
+
+    async fn create_ticket(h: HeaderMap, State(s): State<S>, Json(b): Json<Value>) -> R {
+        let (uid, name) = who(&h).ok_or(StatusCode::UNAUTHORIZED)?;
+        let mut d = s.lock().unwrap();
+        let id = 600 + d.tickets.len() as i64;
+        d.tickets.push(json!({ "id": id, "number": format!("4{id}"), "title": b["title"], "state": "new", "priority": "2 normal",
+            "organization_id": 9, "customer_id": b["customer_id"], "group": b["group"] }));
+        let a = &b["article"];
+        assert_eq!(a["internal"], true, "il primo messaggio deve essere una nota interna");
+        add_article(&mut d, id, name, a["body"].as_str().unwrap(), false, uid, true);
+        Ok(Json(json!({ "id": id })))
+    }
+
+    async fn articles(h: HeaderMap, State(s): State<S>, Path(id): Path<i64>) -> R {
+        who(&h).ok_or(StatusCode::UNAUTHORIZED)?;
+        let d = s.lock().unwrap();
+        Ok(Json(json!(d.articles.iter().filter(|a| a["ticket_id"] == id).cloned().collect::<Vec<_>>())))
+    }
+
+    async fn create_article(h: HeaderMap, State(s): State<S>, Json(b): Json<Value>) -> R {
+        let (uid, name) = who(&h).ok_or(StatusCode::UNAUTHORIZED)?;
+        assert_eq!(b["internal"], true, "verso Zammad solo note interne");
+        let mut d = s.lock().unwrap();
+        let id = add_article(&mut d, b["ticket_id"].as_i64().unwrap(), name, b["body"].as_str().unwrap(), false, uid, true);
+        Ok(Json(json!({ "id": id })))
+    }
+}
+
+#[tokio::test]
+async fn zammad_token_personale_importazione_e_sincronizzazione() {
+    let a = app().await;
+    let db = easyflow_server::open_db(&a.path).await.unwrap();
+    let (url, z) = finto_zammad::start().await;
+    let (_, member) = a.member("zammad@prova.test").await;
+    let sync = || easyflow_server::zammad::sync_once(&db, &a.files_dir);
+
+    // Senza indirizzo e senza token: messaggi chiari.
+    let (st, v) = a.req("GET", "/api/zammad/tickets?q=stampante", None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(v["error"].as_str().unwrap().contains("amministratore"), "{v}");
+    assert_eq!(a.req("PUT", "/api/settings", Some(json!({ "zammad_url": "http://zammad.esempio.test" }))).await.0, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&a.router, "PUT", "/api/settings", Some(&member), Some(json!({ "zammad_url": url }))).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "solo l'amministratore imposta l'indirizzo");
+    a.ok("PUT", "/api/settings", Some(json!({ "zammad_url": format!("{url}/") }))).await;
+    let (st, v) = call(&a.router, "GET", "/api/zammad/tickets?q=stampante", Some(&member), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(v["error"].as_str().unwrap().contains("Collega"), "{v}");
+
+    // Token sbagliato rifiutato, quello giusto verificato; non torna mai indietro.
+    let (st, v) = a.req("PUT", "/api/zammad/token", Some(json!({ "token": "tok-sbagliato-0000000" }))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(v["error"].as_str().unwrap().contains("rifiutato"), "{v}");
+    let v = a.ok("PUT", "/api/zammad/token", Some(json!({ "token": finto_zammad::TOKEN }))).await;
+    assert_eq!((v["connected"].as_bool(), v["name"].as_str()), (Some(true), Some("Agente Uno")));
+    assert!(!v.to_string().contains(finto_zammad::TOKEN));
+    let stored: Vec<u8> = sqlx::query_scalar("SELECT token FROM zammad_tokens").fetch_one(&db).await.unwrap();
+    assert!(!String::from_utf8_lossy(&stored).contains("agente"), "il token è salvato cifrato");
+
+    // Ricerca e importazione: «Talenti S.r.l.» trova da solo il cliente «Talenti Srl».
+    let talenti = a.ok("POST", "/api/customers", Some(json!({ "name": "Talenti Srl" }))).await["id"].as_i64().unwrap();
+    a.ok("POST", "/api/customers", Some(json!({ "name": "Ternana Calcio" }))).await;
+    let found = a.ok("GET", "/api/zammad/tickets?q=31045", None).await;
+    assert_eq!(found[0]["number"], "31045");
+    let v = a.ok("POST", "/api/zammad/import", Some(json!({ "ticket_id": 501, "status": "inbox" }))).await;
+    let item1 = v["item_id"].as_i64().unwrap();
+    let it = a.ok("GET", &format!("/api/work-items/{item1}"), None).await;
+    assert_eq!((it["status"].as_str(), it["customer_id"].as_i64(), it["priority"].as_str()), (Some("inbox"), Some(talenti), Some("high")));
+    assert_eq!(it["description"], "La stampante è ferma");
+    assert_eq!(it["external_ref"], "Zammad #31045");
+    assert_eq!(a.ok("GET", "/api/zammad/tickets?q=stampante", None).await[0]["work_item_id"], item1);
+    // Lo stesso ticket non crea un secondo lavoro.
+    let again = a.ok("POST", "/api/zammad/import", Some(json!({ "ticket_id": 501 }))).await;
+    assert_eq!((again["item_id"].as_i64(), again["existing"].as_bool()), (Some(item1), Some(true)));
+
+    // Organizzazione senza cliente: si chiede, con i clienti simili; poi si crea.
+    let v = a.ok("POST", "/api/zammad/import", Some(json!({ "ticket_id": 502, "status": "planned", "assign_me": true }))).await;
+    assert_eq!(v["needs_customer"]["org_name"], "Ternana Soccorso ODV");
+    assert_eq!(v["needs_customer"]["suggestions"][0]["name"], "Ternana Calcio");
+    let v = a.ok("POST", "/api/zammad/import", Some(json!({ "ticket_id": 502, "status": "planned", "assign_me": true, "create_customer": true }))).await;
+    let item2 = v["item_id"].as_i64().unwrap();
+    let it2 = a.ok("GET", &format!("/api/work-items/{item2}"), None).await;
+    assert_eq!(it2["status"], "planned");
+    assert!(it2["owner_id"].as_i64().is_some());
+    let customers = a.ok("GET", "/api/customers", None).await;
+    assert!(customers.as_array().unwrap().iter().any(|c| c["name"] == "Ternana Soccorso ODV" && c["id"] == it2["customer_id"]));
+
+    // Commento in EasyFlow → nota interna in Zammad, una volta sola e senza tornare indietro.
+    a.ok("POST", &format!("/api/work-items/{item1}/comments"), Some(json!({ "body": "Passo domani mattina" }))).await;
+    sync().await.unwrap();
+    sync().await.unwrap();
+    {
+        let d = z.lock().unwrap();
+        let notes: Vec<&Value> = d.articles.iter().filter(|x| x["ticket_id"] == 501 && x["body"] == "Passo domani mattina").collect();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0]["internal"], true);
+    }
+    let it = a.ok("GET", &format!("/api/work-items/{item1}"), None).await;
+    assert_eq!(it["comments"].as_array().unwrap().len(), 1, "la nota appena mandata non torna come commento");
+
+    // Risposta del cliente in Zammad → commento in EasyFlow.
+    {
+        let mut d = z.lock().unwrap();
+        finto_zammad::add_article(&mut d, 501, "Mario Rossi <mario@talenti.test>", "<div>Va bene,<br>grazie</div>", true, 70, false);
+    }
+    sync().await.unwrap();
+    let it = a.ok("GET", &format!("/api/work-items/{item1}"), None).await;
+    let comments = it["comments"].as_array().unwrap();
+    assert_eq!(comments.len(), 2);
+    assert_eq!(comments[1]["body"], "**Mario Rossi** · da Zammad\n\nVa bene,\ngrazie");
+
+    // Lavoro completato → ticket chiuso. Ticket chiuso in Zammad → lavoro completato.
+    a.ok("PATCH", &format!("/api/work-items/{item1}"), Some(json!({ "status": "done" }))).await;
+    {
+        let mut d = z.lock().unwrap();
+        d.tickets.iter_mut().find(|t| t["id"] == 502).unwrap()["state"] = json!("closed");
+        finto_zammad::touch(&mut d, 502);
+    }
+    sync().await.unwrap();
+    assert_eq!(z.lock().unwrap().tickets.iter().find(|t| t["id"] == 501).unwrap()["state"], "closed");
+    assert_eq!(a.ok("GET", &format!("/api/work-items/{item2}"), None).await["status"], "done");
+    let link = a.ok("GET", &format!("/api/zammad/items/{item1}"), None).await;
+    assert_eq!((link["number"].as_str(), link["closed"].as_bool()), (Some("31045"), Some(true)));
+    assert!(link["url"].as_str().unwrap().ends_with("/#ticket/zoom/501"));
+    assert!(link["error"].is_null(), "{link}");
+
+    // Collegare un lavoro a un ticket esistente; lo stesso ticket non si collega due volte.
+    let item3 = a.item(json!({ "title": "Backup", "customer_id": talenti })).await;
+    a.ok("POST", &format!("/api/zammad/items/{item3}/link"), Some(json!({ "number": "#31047" }))).await;
+    let item4 = a.item(json!({ "title": "Ancora backup" })).await;
+    let (st, _) = a.req("POST", &format!("/api/zammad/items/{item4}/link"), Some(json!({ "number": "31047" }))).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    a.ok("DELETE", &format!("/api/zammad/items/{item3}"), None).await;
+    assert!(a.ok("GET", &format!("/api/zammad/items/{item3}"), None).await.is_null());
+
+    // Nuovo ticket da un lavoro: contatti dell'organizzazione del cliente, prima nota interna.
+    let c = a.ok("GET", &format!("/api/zammad/contacts?customer_id={talenti}"), None).await;
+    assert_eq!(c["contacts"][0]["name"], "Mario Rossi");
+    let item5 = a.item(json!({ "title": "Nuovo firewall", "description": "Sostituire il vecchio", "customer_id": talenti })).await;
+    let link = a.ok("POST", &format!("/api/zammad/items/{item5}/ticket"), Some(json!({ "customer_user_id": 70, "group": "Users" }))).await;
+    let tid = link["ticket_id"].as_i64().unwrap();
+    {
+        let d = z.lock().unwrap();
+        let first = d.articles.iter().find(|x| x["ticket_id"] == tid).unwrap();
+        assert!(first["body"].as_str().unwrap().contains("Sostituire il vecchio"));
+    }
+    sync().await.unwrap();
+    assert_eq!(a.ok("GET", &format!("/api/work-items/{item5}"), None).await["comments"].as_array().unwrap().len(), 0);
+
+    // Chi scrive col proprio token compare in Zammad con il suo nome; scollegando il token si torna indietro.
+    let (st, _) = call(&a.router, "PUT", "/api/zammad/token", Some(&member), Some(json!({ "token": finto_zammad::TOKEN2 }))).await;
+    assert_eq!(st, StatusCode::OK);
+    call(&a.router, "POST", &format!("/api/work-items/{item5}/comments"), Some(&member), Some(json!({ "body": "Ordinato" }))).await;
+    sync().await.unwrap();
+    {
+        let d = z.lock().unwrap();
+        let note = d.articles.iter().find(|x| x["ticket_id"] == tid && x["body"] == "Ordinato").expect("nota del membro");
+        assert_eq!(note["from"], "Agente Due");
+    }
+    let v = a.ok("DELETE", "/api/zammad/token", None).await;
+    assert_eq!(v["connected"], false);
+}

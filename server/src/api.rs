@@ -48,6 +48,15 @@ pub fn routes() -> Router<AppState> {
         .route("/push/key", get(crate::push::key))
         .route("/push/subscriptions", post(crate::push::subscribe))
         .route("/push/unsubscribe", post(crate::push::unsubscribe))
+        .route("/zammad/status", get(crate::zammad::status))
+        .route("/zammad/token", put(crate::zammad::put_token).delete(crate::zammad::delete_token))
+        .route("/zammad/tickets", get(crate::zammad::search))
+        .route("/zammad/import", post(crate::zammad::import))
+        .route("/zammad/contacts", get(crate::zammad::contacts))
+        .route("/zammad/groups", get(crate::zammad::groups))
+        .route("/zammad/items/{id}", get(crate::zammad::get_link).delete(crate::zammad::unlink))
+        .route("/zammad/items/{id}/link", post(crate::zammad::link))
+        .route("/zammad/items/{id}/ticket", post(crate::zammad::create_ticket))
         .route("/tasks", get(list_tasks))
         .route("/tasks/{id}", patch(update_task).delete(delete_task))
         .route("/time-entries", get(list_time).post(create_time))
@@ -652,7 +661,7 @@ async fn delete_milestone(State(s): State<AppState>, _u: CurrentUser, Path(id): 
 
 #[derive(Serialize, FromRow)]
 pub(crate) struct WorkItem {
-    id: i64,
+    pub(crate) id: i64,
     title: String,
     description: String,
     category: String,
@@ -727,7 +736,7 @@ async fn list_work_items(
 }
 
 #[derive(Deserialize)]
-struct WorkItemFields {
+pub(crate) struct WorkItemFields {
     title: String,
     #[serde(default)]
     description: String,
@@ -813,7 +822,7 @@ async fn project_customer(db: &SqlitePool, project_id: Option<i64>) -> AppResult
     })
 }
 
-async fn create_work_item(
+pub(crate) async fn create_work_item(
     State(s): State<AppState>,
     u: CurrentUser,
     Json(mut f): Json<WorkItemFields>,
@@ -1589,7 +1598,7 @@ async fn list_activity(
 
 // ---------------------------------------------------------------- settings
 
-const SETTING_KEYS: &[&str] = &["team_name", "weekly_capacity", "billable_flag", "timesheet_approval", "display_config"];
+const SETTING_KEYS: &[&str] = &["team_name", "weekly_capacity", "billable_flag", "timesheet_approval", "display_config", "zammad_url", "zammad_group"];
 
 /// Configurazione degli schermi in ufficio: oggetto JSON di al massimo 8000 caratteri. I singoli valori li
 /// normalizza lo schermo (`parseDisplayConfig` in web/src/lib/displayConfig.ts); stesso controllo di
@@ -1620,9 +1629,10 @@ async fn put_settings(
         if k == "display_config" {
             check_display_config(v.trim())?;
         }
+        let value = if k == "zammad_url" { crate::zammad::check_url(v)? } else { v.trim().to_string() };
         sqlx::query("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
             .bind(k)
-            .bind(v.trim())
+            .bind(value)
             .execute(&s.db)
             .await?;
     }

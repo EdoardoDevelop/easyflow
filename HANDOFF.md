@@ -17,7 +17,7 @@ Aggiornato all'8 dicembre 2026, versione **0.5.7** (l'app si chiamava TeamFlow f
   (con Gantt), commenti, registro attività. Un **responsabile più collaboratori**, che contano ovunque (Dashboard, Team,
   Timeline/Gantt, filtri «Persona», Claude). **Ora facoltativa** su inizio e scadenza (0.4.1): senza ora vale tutto il
   giorno, con l'ora il lavoro è scaduto appena l'ora è passata.
-- **Viste**: Dashboard, Backlog, Tutti i lavori (tabella/kanban), Progetti, Clienti, Timeline (Settimana / Mese
+- **Viste**: Dashboard, Da fare (ex Backlog), Tutti i lavori (tabella/kanban), Progetti, Clienti, Timeline (Settimana / Mese
   / Semestre / Anno; per portafoglio, per persona, Gantt dettagliato), Team e carico, Timesheet, Archivio, Impostazioni.
 - **Sincronizzazione e offline**: copia locale in IndexedDB, coda delle modifiche con id di idempotenza, download
   incrementale da `change_log`. Le modifiche rifiutate dal server compaiono nelle impostazioni.
@@ -66,6 +66,19 @@ Aggiornato all'8 dicembre 2026, versione **0.5.7** (l'app si chiamava TeamFlow f
 - **Piccole cose per cliente** (0.4.8): «Cliente: testo» riconosce il cliente (`lib/customerPrefix.ts`) nel backlog,
   in «Nuovo lavoro» e in *Clienti → Da fare*, la vista con le cose aperte raggruppate per cliente. Solo interfaccia:
   sono lavori normali, nessuna migrazione.
+
+- **«Da fare» e Zammad** (dopo la 0.5.7, non ancora rilasciati): il Backlog si chiama «Da fare» (`/da-fare`, il
+  vecchio `/backlog` reindirizza; stato `inbox` = «Da fare»), con vista a elenco o per cliente; la linguetta «Da fare»
+  dei Clienti è stata assorbita qui. Scrivendo una cosa da fare compaiono i clienti che iniziano così
+  (`suggestCustomers`). Zammad (`server/src/zammad.rs`, migrazione 0016): l'amministratore imposta indirizzo e gruppo
+  predefinito in Impostazioni → Zammad, ognuno collega il proprio token (`ticket.agent`), verificato e salvato cifrato
+  (AES-256-GCM, chiave nel file `easyflow-secret.key` accanto al database: se si perde, ognuno ricollega il token).
+  «Da Zammad» nella pagina Da fare crea una cosa da fare o un lavoro da un ticket; se l'organizzazione non
+  corrisponde a un cliente (confronto senza forma societaria) chiede se associarla o crearla e salva la scelta
+  (`zammad_orgs`). Nella pagina del lavoro: «Crea ticket» (prima nota interna, nessuna email al cliente), «Collega a un
+  ticket», «Scollega». Ogni minuto il server controlla i ticket collegati: messaggi nuovi → commenti, ticket chiuso →
+  lavoro completato; commenti nuovi → note interne (col token di chi scrive, altrimenti del responsabile e altri),
+  lavoro completato → ticket chiuso. Niente webhook. Test con un finto Zammad in `server/tests/api.rs`.
 
 - **Menzioni e notifiche push** (0.5.7): «@Nome Cognome» (o solo «@Nome» se è unico) in un commento registra
   un'attività `mentioned` (dettaglio = id della persona), stessa regola in `server/src/mentions.rs` e
@@ -159,18 +172,8 @@ Dalla sezione «Da fare» del README:
 Idee emerse ma non decise: agenda con griglia oraria per gli appuntamenti (ora c'è solo l'ora facoltativa), promemoria
 prima delle scadenze con l'ora.
 
-- **Integrazione con Zammad** (idea del 4 dicembre, in sospeso). Già deciso: Zammad è nel cloud; si attiva solo dove
-  serve (sul singolo lavoro o sul progetto), non su tutti i ticket; verso Zammad solo **note interne**, mai email al
-  cliente; quando il lavoro è completato in EasyFlow il ticket si **chiude da solo**.
-  - Ingresso: webhook di Zammad firmato (HMAC) → il server legge il ticket con le API e aggiorna il lavoro collegato
-    (messaggi nuovi come commenti, chiusura, responsabile per email, priorità).
-  - Uscita: stato (completato → ticket chiuso), responsabile, commenti come note interne, ore come tempo
-    contabilizzato; inviati dal server con una coda e ritentativi, senza rimbalzi (utente Zammad «EasyFlow» escluso
-    dal trigger).
-  - Token API e segreto del webhook in variabili d'ambiente sulla VPS, mai nel repository (è pubblico).
-  - Da decidere: come si collega un lavoro (numero di ticket esistente, «Crea ticket in Zammad», tag `easyflow` in
-    Zammad) e cosa fa l'interruttore sul progetto (sincronizza i lavori del progetto che hanno un ticket, oppure
-    ogni lavoro nuovo apre un ticket, oppure i ticket di un'organizzazione diventano lavori del progetto).
+- Zammad, ancora da fare: ore registrate come tempo contabilizzato nel ticket; cambio di responsabile verso Zammad;
+  prova con il Zammad vero (finora solo il finto Zammad dei test e dell'anteprima).
 
 ## Come riprendere
 

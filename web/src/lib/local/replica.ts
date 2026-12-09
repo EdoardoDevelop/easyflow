@@ -19,6 +19,7 @@ import { addDays, diffDays } from "../dates";
 import { displayConfigError } from "../displayConfig";
 import { normalizeRecurrence } from "../recurrence";
 import { mentioned } from "../mentions";
+import { normalizeZammadUrl, zammadUrlError } from "../zammad";
 
 type Rows<T> = Record<string, T>;
 
@@ -871,9 +872,10 @@ export function apply(r: Replica, method: string, path: string, body: unknown, c
     for (const [k, v] of Object.entries(b)) {
       // Stesse chiavi e stesso controllo del server (SETTING_KEYS e check_display_config in api.rs).
       if (!SETTING_KEYS.includes(k)) throw bad(`Valore non valido per impostazione: ${k}`);
-      const value = String(v).trim();
-      const err = k === "display_config" ? displayConfigError(value) : null;
+      let value = String(v).trim();
+      const err = k === "display_config" ? displayConfigError(value) : k === "zammad_url" ? zammadUrlError(value) : null;
       if (err) throw bad(err);
+      if (k === "zammad_url") value = normalizeZammadUrl(value);
       next[k] = value;
     }
     r.settings = next;
@@ -899,7 +901,7 @@ export function cleanViews(body: unknown): SavedView[] {
   });
 }
 
-const SETTING_KEYS = ["team_name", "weekly_capacity", "billable_flag", "timesheet_approval", "display_config"];
+const SETTING_KEYS = ["team_name", "weekly_capacity", "billable_flag", "timesheet_approval", "display_config", "zammad_url", "zammad_group"];
 const STATUSES = ["inbox", "planned", "in_progress", "waiting", "blocked", "done", "cancelled"];
 const PRIORITIES = ["urgent", "high", "normal", "low"];
 

@@ -73,12 +73,12 @@ export function Dashboard() {
           to="/lavori"
         />
         <Kpi
-          label="Backlog"
+          label="Da fare"
           icon={Inbox}
           iconTone="slate"
           value={backlog.length}
           hint={`${backlog.filter((i) => !i.owner_id).length} senza responsabile`}
-          to="/backlog"
+          to="/da-fare"
         />
         <Kpi
           label="Scaduti"
@@ -129,8 +129,8 @@ export function Dashboard() {
               <Empty
                 title="Niente di assegnato a te"
                 action={
-                  <Link to="/backlog" className="text-body-sm font-medium text-primary hover:underline">
-                    Guarda il backlog da smistare
+                  <Link to="/da-fare" className="text-body-sm font-medium text-primary hover:underline">
+                    Guarda le cose da fare
                   </Link>
                 }
               />
@@ -285,7 +285,7 @@ export function ActivityText({ a, showItem = true }: { a: Activity; showItem?: b
   const verb = (() => {
     switch (a.action) {
       case "created":
-        return a.detail === "inbox" ? "ha aggiunto al backlog" : "ha creato";
+        return a.detail === "inbox" ? "ha aggiunto alle cose da fare" : "ha creato";
       case "status":
         return `ha impostato «${STATUS_LABEL[a.detail as keyof typeof STATUS_LABEL] ?? a.detail}» su`;
       case "assigned":

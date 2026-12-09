@@ -16,7 +16,7 @@ export const CATEGORY_COLORS: Record<string, { label: string; bg: string; text: 
 export const categoryColor = (color: string | undefined) => CATEGORY_COLORS[color ?? ""] ?? CATEGORY_COLORS.slate;
 
 export const STATUS_LABEL: Record<Status, string> = {
-  inbox: "Da smistare",
+  inbox: "Da fare",
   planned: "Pianificato",
   in_progress: "In corso",
   waiting: "In attesa",

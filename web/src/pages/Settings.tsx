@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ZammadCard } from "../components/Zammad";
 import { ask } from "../components/confirm";
 import { Link, useLocation } from "react-router";
 import {
@@ -63,6 +64,7 @@ export function SettingsPage() {
         <ErrorBox error={saveSettings.error ?? updUser.error} />
         <ConnectionCard />
         <ClaudeCard />
+        <ZammadCard />
         {admin && <DisplaysCard />}
         {admin && <DisplayConfigCard />}
 

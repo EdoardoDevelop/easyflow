@@ -356,7 +356,7 @@ export function WorkItemForm({ draft, onClose }: { draft: WorkItemDraft; onClose
           <ErrorBox error={save.error} />
           {!editing && (
             <p className="text-body-sm text-muted">
-              Per il backlog basta il titolo: responsabile, progetto, date e stima si possono aggiungere quando si pianifica.
+              Per le cose da fare basta il titolo: responsabile, progetto, date e stima si possono aggiungere quando si pianifica.
             </p>
           )}
         </div>

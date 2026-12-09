@@ -43,7 +43,7 @@ import { setTheme, useTheme } from "../lib/theme";
 const NAV: { to: string; label: string; icon: typeof Sun; end?: boolean; also?: string[]; keys?: string }[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true, keys: "G D" },
   { to: "/oggi", label: "La mia giornata", icon: Sun },
-  { to: "/backlog", label: "Backlog", icon: Inbox, keys: "G B" },
+  { to: "/da-fare", label: "Da fare", icon: Inbox, keys: "G F" },
   { to: "/lavori", label: "Tutti i lavori", icon: ListTodo, keys: "G L" },
   { to: "/progetti", label: "Progetti", icon: FolderKanban },
   { to: "/clienti", label: "Clienti", icon: Building2 },
@@ -56,7 +56,7 @@ const NAV: { to: string; label: string; icon: typeof Sun; end?: boolean; also?: 
 
 const SECTIONS: [string, string, string][] = [
   ["/oggi", "La mia giornata", "I lavori scelti per oggi"],
-  ["/backlog", "Backlog", "Lavori da smistare e non pianificati"],
+  ["/da-fare", "Da fare", "Cose da fare per i clienti, non ancora pianificate"],
   ["/lavori", "Tutti i lavori", "Archivio condiviso del lavoro"],
   ["/progetti", "Progetti", "Contenitori facoltativi per lavori collegati"],
   ["/clienti", "Clienti", "Anagrafica dei clienti"],
@@ -243,7 +243,7 @@ function BottomBar({ myDayOpen, backlog, onAdd, onMenu }: { myDayOpen: number; b
           <Plus size={26} strokeWidth={2.4} />
         </button>
       </div>
-      {tab("/backlog", "Backlog", Inbox, backlog)}
+      {tab("/da-fare", "Da fare", Inbox, backlog)}
       <button
         onClick={onMenu}
         className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted"
@@ -306,10 +306,10 @@ export function Layout() {
             {to === "/oggi" && myDayOpen > 0 && (
               <span className="rounded-full bg-warning-bg px-2 py-0.5 text-label-sm text-warning-text tabular-nums">{myDayOpen}</span>
             )}
-            {to === "/backlog" && backlog > 0 && (
+            {to === "/da-fare" && backlog > 0 && (
               <span className="rounded-full bg-subtle px-2 py-0.5 text-label-sm text-subtle-fg tabular-nums">{backlog}</span>
             )}
-            {keys && !(to === "/backlog" && backlog > 0) && (
+            {keys && !(to === "/da-fare" && backlog > 0) && (
               <kbd className="hidden font-mono text-[10px] tracking-wider text-muted opacity-0 transition-opacity group-hover/nav:opacity-100 md:inline">
                 {keys}
               </kbd>

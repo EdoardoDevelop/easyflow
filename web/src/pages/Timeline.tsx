@@ -295,8 +295,8 @@ export function Timeline() {
           <>
             <TimelineTabs active={byPerson ? "team" : "portfolio"} />
             {unscheduled > 0 && (
-              <Link to="/backlog" className="rounded-md bg-warning-bg px-2.5 py-1.5 text-body-sm font-medium text-warning-text">
-                {unscheduled} non pianificati nel backlog
+              <Link to="/da-fare" className="rounded-md bg-warning-bg px-2.5 py-1.5 text-body-sm font-medium text-warning-text">
+                {unscheduled} da fare non pianificati
               </Link>
             )}
           </>

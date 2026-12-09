@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Customer } from "./api";
-import { parseCustomerPrefix } from "./customerPrefix";
+import { parseCustomerPrefix, suggestCustomers } from "./customerPrefix";
 
 const c = (id: number, name: string, archived = false) =>
   ({ id, name, archived, contact: "", email: "", phone: "", notes: "" }) as Customer;
@@ -49,5 +49,22 @@ describe("cliente all'inizio del testo", () => {
 
   it("ritrova anche un cliente archiviato invece di proporre un doppione", () => {
     expect(parseCustomerPrefix("Vecchio cliente: x", customers)).toMatchObject({ kind: "customer", customer: { id: 5 } });
+  });
+});
+
+describe("suggestCustomers", () => {
+  const names = (t: string) => suggestCustomers(t, customers).map((x) => x.name);
+  it("propone i clienti che iniziano così, poi quelli con una parola che inizia così", () => {
+    expect(names("stu")).toEqual(["Studio Rossi & Partners", "Studio Verdi"]);
+    expect(names("ros")).toEqual(["Studio Rossi & Partners"]);
+    expect(names("Talen")).toEqual(["Talenti Srl"]);
+  });
+  it("tace dopo i due punti, con meno di 2 lettere o se non c'è niente", () => {
+    expect(names("stu: prova")).toEqual([]);
+    expect(names("s")).toEqual([]);
+    expect(names("zzz")).toEqual([]);
+  });
+  it("non ripropone il nome già scritto per intero", () => {
+    expect(names("Studio Verdi")).toEqual([]);
   });
 });

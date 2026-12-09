@@ -1,105 +1,86 @@
-// «Da fare» per cliente: le piccole cose aperte (lavori senza progetto o con) raggruppate per cliente,
-// da chiudere con una spunta e da aggiungere con una riga. Sono lavori normali: ricerca, ore, commenti valgono.
+// «Da fare» per cliente: le cose da fare raggruppate per cliente, da chiudere con una spunta e da aggiungere con
+// una riga. Sono lavori normali: ricerca, ore, commenti valgono.
 
 import { useState } from "react";
 import { Link } from "react-router";
 import { Building2, ListChecks } from "lucide-react";
-import { api, type Status, type WorkItem } from "../lib/api";
+import { api, type WorkItem } from "../lib/api";
 import { diffDays, todayISO, toISO } from "../lib/dates";
-import { useCategories, useItems, useLookups, useMe } from "../lib/hooks";
-import { involves, itemCode } from "../lib/labels";
+import { useCategories, useLookups } from "../lib/hooks";
+import { itemCode } from "../lib/labels";
 import { isOverdue } from "../lib/workload";
 import { QuickAdd } from "./QuickAdd";
 import { toast } from "./toast";
 import { DueDate } from "./WorkRefs";
 import { Avatar, Card, Empty, PriorityBadge, cx } from "./ui";
 
-const CLOSED: Status[] = ["done", "cancelled"];
-
-export function CustomerTodos({ text }: { text: string }) {
+export function CustomerTodos({ items }: { items: WorkItem[] }) {
   const L = useLookups();
-  const me = useMe().data!;
   const cats = useCategories();
-  const items = useItems("active").data ?? [];
-  const [mine, setMine] = useState(false);
-  // Di default solo le piccole cose: i lavori dentro un progetto si seguono già dal progetto.
-  const [withProjects, setWithProjects] = useState(false);
   const today = todayISO();
-  const needle = text.trim().toLowerCase();
-
-  const open = items.filter(
-    (i) => i.customer_id && !CLOSED.includes(i.status) && (withProjects || !i.project_id) && (!mine || involves(i, me.id)),
-  );
   const groups = L.customers
-    .map((c) => ({ c, list: open.filter((i) => i.customer_id === c.id).sort(byUrgency) }))
+    .map((c) => ({ c, list: items.filter((i) => i.customer_id === c.id).sort(byUrgency) }))
     .filter((g) => g.list.length > 0)
-    .filter((g) => !needle || g.c.name.toLowerCase().includes(needle) || g.list.some((i) => i.title.toLowerCase().includes(needle)))
     .sort((a, b) => b.list.length - a.list.length || a.c.name.localeCompare(b.c.name));
+  const loose = items.filter((i) => !i.customer_id || !L.customer(i.customer_id)).sort(byUrgency);
 
-  return (
-    <div className="space-y-4">
-      <QuickAdd
-        status="planned"
-        category={cats.fallback}
-        placeholder="Cliente: cosa fare (es. «Talenti: cambio telefono interno 200») e Invio"
-        buttonLabel="Aggiungi"
-      />
-      <div className="flex flex-wrap items-center gap-3 text-body-sm text-muted">
-        <label className="inline-flex items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-1">
-          <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Solo le mie
-        </label>
-        <label className="inline-flex items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-1">
-          <input type="checkbox" checked={withProjects} onChange={(e) => setWithProjects(e.target.checked)} /> Anche i lavori dei progetti
-        </label>
-        <span>
-          {open.length} cose aperte per {groups.length} clienti
-        </span>
+  if (groups.length === 0 && loose.length === 0)
+    return (
+      <div className="card">
+        <Empty icon={<ListChecks size={28} />} title="Niente da fare con questi filtri" />
       </div>
-
-      {groups.length === 0 ? (
-        <div className="card">
-          <Empty icon={<ListChecks size={28} />}>
-            {needle || mine || !withProjects
-              ? "Niente da fare con questi filtri."
-              : "Nessuna cosa aperta per i clienti. Aggiungine una qui sopra."}
-          </Empty>
-        </div>
-      ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {groups.map(({ c, list }) => (
-            <Card
-              key={c.id}
-              title={
-                <span className="flex items-center gap-2">
-                  <Building2 size={16} className="text-muted" />
-                  {c.name}
-                  <span className="rounded-full bg-subtle px-2 text-label-sm font-medium text-subtle-fg">{list.length}</span>
-                </span>
-              }
-              actions={
-                c.phone ? (
-                  <a href={`tel:${c.phone.replace(/\s+/g, "")}`} className="text-body-sm text-primary hover:underline">
-                    {c.phone}
-                  </a>
-                ) : undefined
-              }
-            >
-              <ul className="divide-y divide-line">
-                {list.map((i) => (
-                  <TodoRow key={i.id} item={i} today={today} />
-                ))}
-              </ul>
-              <QuickAdd
-                compact
-                className="border-t border-line px-2 py-1"
-                status="planned"
-                category={cats.fallback}
-                customerId={c.id}
-                placeholder={`Altro per ${c.name}…`}
-              />
-            </Card>
-          ))}
-        </div>
+    );
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      {groups.map(({ c, list }) => (
+        <Card
+          key={c.id}
+          title={
+            <span className="flex items-center gap-2">
+              <Building2 size={16} className="text-muted" />
+              {c.name}
+              <span className="rounded-full bg-subtle px-2 text-label-sm font-medium text-subtle-fg">{list.length}</span>
+            </span>
+          }
+          actions={
+            c.phone ? (
+              <a href={`tel:${c.phone.replace(/\s+/g, "")}`} className="text-body-sm text-primary hover:underline">
+                {c.phone}
+              </a>
+            ) : undefined
+          }
+        >
+          <ul className="divide-y divide-line">
+            {list.map((i) => (
+              <TodoRow key={i.id} item={i} today={today} />
+            ))}
+          </ul>
+          <QuickAdd
+            compact
+            className="border-t border-line px-2 py-1"
+            status="inbox"
+            category={cats.fallback}
+            customerId={c.id}
+            placeholder={`Altro per ${c.name}…`}
+          />
+        </Card>
+      ))}
+      {loose.length > 0 && (
+        <Card
+          title={
+            <span className="flex items-center gap-2">
+              <Building2 size={16} className="text-muted" />
+              Senza cliente
+              <span className="rounded-full bg-subtle px-2 text-label-sm font-medium text-subtle-fg">{loose.length}</span>
+            </span>
+          }
+        >
+          <ul className="divide-y divide-line">
+            {loose.map((i) => (
+              <TodoRow key={i.id} item={i} today={today} />
+            ))}
+          </ul>
+        </Card>
       )}
     </div>
   );

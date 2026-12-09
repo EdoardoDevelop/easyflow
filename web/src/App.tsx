@@ -1,4 +1,4 @@
-import { Route, Routes, useLocation } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 import { useSyncStatus, checkServer } from "./lib/local/sync";
 import { Layout } from "./components/Layout";
 import { DialogsProvider } from "./components/dialogs";
@@ -65,7 +65,8 @@ export function App() {
           <Route element={<Layout />}>
             <Route index element={<Dashboard />} />
             <Route path="oggi" element={<MyDay />} />
-            <Route path="backlog" element={<Backlog />} />
+            <Route path="da-fare" element={<Backlog />} />
+            <Route path="backlog" element={<Navigate to="/da-fare" replace />} />
             <Route path="lavori" element={<AllWork />} />
             <Route path="lavori/:id" element={<WorkItemPage />} />
             <Route path="timeline" element={<Timeline />} />

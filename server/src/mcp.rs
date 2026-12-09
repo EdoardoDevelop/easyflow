@@ -28,7 +28,7 @@ pub struct Api(pub Router);
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 pub(crate) const STATUS: &[(&str, &str)] = &[
-    ("inbox", "Da smistare"),
+    ("inbox", "Da fare"),
     ("planned", "Pianificato"),
     ("in_progress", "In corso"),
     ("waiting", "In attesa"),

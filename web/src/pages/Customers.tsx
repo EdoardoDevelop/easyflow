@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ask } from "../components/confirm";
-import { CustomerTodos } from "../components/CustomerTodos";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { RepeatMark } from "../components/WorkRefs";
 import { Building2, Mail, Phone, Plus, Search, Trash2, UserRound } from "lucide-react";
 import { Avatar, Button, Empty, ErrorBox, Field, Modal, PageHeader, Pill, StatusBadge, Tabs } from "../components/ui";
@@ -24,6 +23,11 @@ export function CustomersPage() {
   // Arrivando dalla ricerca (/clienti?cliente=ID) si apre la scheda del cliente.
   const [sp, setSp] = useSearchParams();
   const todo = sp.get("vista") === "dafare";
+  const navigate = useNavigate();
+  useEffect(() => {
+    // La vecchia linguetta «Da fare» dei clienti ora è la pagina «Da fare», vista per cliente.
+    if (todo) navigate("/da-fare?vista=clienti", { replace: true });
+  }, [todo, navigate]);
   const wanted = Number(sp.get("cliente"));
   useEffect(() => {
     const c = wanted ? L.customer(wanted) : undefined;
@@ -57,154 +61,123 @@ export function CustomersPage() {
     <>
       <PageHeader
         title="Clienti"
-        description={
-          todo
-            ? "Le piccole cose da fare per ogni cliente, senza bisogno di un progetto."
-            : "Anagrafica dei clienti con contatti, progetti e lavori collegati."
-        }
+        description="Anagrafica dei clienti con contatti, progetti e lavori collegati."
         actions={
-          <>
-            <Tabs
-              value={todo ? "dafare" : "anagrafica"}
-              onChange={(v) => setSp(v === "dafare" ? { vista: "dafare" } : {}, { replace: true })}
-              options={[
-                { value: "anagrafica", label: "Anagrafica" },
-                { value: "dafare", label: "Da fare" },
-              ]}
-            />
-            <Button variant="primary" onClick={() => setEdit({})}>
-              <Plus size={16} /> Nuovo cliente
-            </Button>
-          </>
+          <Button variant="primary" onClick={() => setEdit({})}>
+            <Plus size={16} /> Nuovo cliente
+          </Button>
         }
       />
-      {todo ? (
-        <>
-          <div className="mb-4">
-            <label className="relative">
-              <Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
-              <input
-                className="input-sm w-72 !pl-8"
-                placeholder="Cerca cliente o attività…"
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-              />
-            </label>
-          </div>
-          <CustomerTodos text={text} />
-        </>
-      ) : (
-        <>
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <Tabs
-              value={view}
-              onChange={setView}
-              options={[
-                { value: "active", label: `Attivi (${L.customers.length - archivedCount})` },
-                { value: "archived", label: `Archiviati (${archivedCount})` },
-                { value: "all", label: "Tutti" },
-              ]}
+      <>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <Tabs
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "active", label: `Attivi (${L.customers.length - archivedCount})` },
+              { value: "archived", label: `Archiviati (${archivedCount})` },
+              { value: "all", label: "Tutti" },
+            ]}
+          />
+          <label className="relative">
+            <Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
+            <input
+              className="input-sm w-72 !pl-8"
+              placeholder="Cerca per nome, referente, email…"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
             />
-            <label className="relative">
-              <Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
-              <input
-                className="input-sm w-72 !pl-8"
-                placeholder="Cerca per nome, referente, email…"
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-              />
-            </label>
-          </div>
+          </label>
+        </div>
 
-          <div className="card overflow-x-auto">
-            {list.length === 0 ? (
-              <Empty icon={<Building2 size={28} />}>
-                {L.customers.length ? "Nessun cliente corrisponde alla ricerca." : "Non ci sono ancora clienti."}
-              </Empty>
-            ) : (
-              <table className="w-full text-body-md">
-                <thead className="border-b border-line bg-bg">
-                  <tr>
-                    <th className="th">Cliente</th>
-                    <th className="th">Contatti</th>
-                    <th className="th text-right">Progetti</th>
-                    <th className="th text-right">Lavori aperti</th>
-                    <th className="th text-right">Lavori totali</th>
-                    <th className="th text-right">Ore registrate</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {list.map((c) => {
-                    const s = stats.get(c.id) ?? { projects: 0, open: 0, total: 0, hours: 0 };
-                    return (
-                      <tr key={c.id} className="cursor-pointer hover:bg-bg" onClick={() => setEdit(c)}>
-                        <td className="td">
-                          <div className="flex items-center gap-3">
-                            <Avatar name={c.name} size={30} />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 font-medium">
-                                <button
-                                  type="button"
-                                  className="text-left font-medium hover:text-primary"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setEdit(c);
-                                  }}
-                                >
-                                  {c.name}
-                                </button>
-                                {c.archived && <Pill className="bg-subtle text-subtle-fg">Archiviato</Pill>}
-                              </div>
-                              {c.contact && (
-                                <div className="flex items-center gap-1 text-body-sm text-muted">
-                                  <UserRound size={12} className="shrink-0" /> {c.contact}
-                                </div>
-                              )}
+        <div className="card overflow-x-auto">
+          {list.length === 0 ? (
+            <Empty icon={<Building2 size={28} />}>
+              {L.customers.length ? "Nessun cliente corrisponde alla ricerca." : "Non ci sono ancora clienti."}
+            </Empty>
+          ) : (
+            <table className="w-full text-body-md">
+              <thead className="border-b border-line bg-bg">
+                <tr>
+                  <th className="th">Cliente</th>
+                  <th className="th">Contatti</th>
+                  <th className="th text-right">Progetti</th>
+                  <th className="th text-right">Lavori aperti</th>
+                  <th className="th text-right">Lavori totali</th>
+                  <th className="th text-right">Ore registrate</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {list.map((c) => {
+                  const s = stats.get(c.id) ?? { projects: 0, open: 0, total: 0, hours: 0 };
+                  return (
+                    <tr key={c.id} className="cursor-pointer hover:bg-bg" onClick={() => setEdit(c)}>
+                      <td className="td">
+                        <div className="flex items-center gap-3">
+                          <Avatar name={c.name} size={30} />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 font-medium">
+                              <button
+                                type="button"
+                                className="text-left font-medium hover:text-primary"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEdit(c);
+                                }}
+                              >
+                                {c.name}
+                              </button>
+                              {c.archived && <Pill className="bg-subtle text-subtle-fg">Archiviato</Pill>}
                             </div>
+                            {c.contact && (
+                              <div className="flex items-center gap-1 text-body-sm text-muted">
+                                <UserRound size={12} className="shrink-0" /> {c.contact}
+                              </div>
+                            )}
                           </div>
-                        </td>
-                        <td className="td text-body-sm">
-                          {c.email && (
-                            <a
-                              href={`mailto:${c.email}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="flex items-center gap-1.5 hover:text-primary"
-                            >
-                              <Mail size={13} className="text-muted" /> {c.email}
-                            </a>
-                          )}
-                          {c.phone && (
-                            <a
-                              href={`tel:${c.phone.replace(/\s+/g, "")}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="flex items-center gap-1.5 hover:text-primary"
-                            >
-                              <Phone size={13} className="text-muted" /> {c.phone}
-                            </a>
-                          )}
-                          {!c.email && !c.phone && <span className="text-muted">—</span>}
-                        </td>
-                        <td className="td text-right tabular-nums">{s.projects}</td>
-                        <td className="td text-right tabular-nums">
-                          {s.open > 0 ? (
-                            <span className="rounded-full bg-primary-container px-2 py-0.5 font-medium text-on-primary-container">
-                              {s.open}
-                            </span>
-                          ) : (
-                            <span className="text-muted">0</span>
-                          )}
-                        </td>
-                        <td className="td text-right tabular-nums">{s.total}</td>
-                        <td className="td text-right tabular-nums">{fmtHours(s.hours)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </>
-      )}
+                        </div>
+                      </td>
+                      <td className="td text-body-sm">
+                        {c.email && (
+                          <a
+                            href={`mailto:${c.email}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex items-center gap-1.5 hover:text-primary"
+                          >
+                            <Mail size={13} className="text-muted" /> {c.email}
+                          </a>
+                        )}
+                        {c.phone && (
+                          <a
+                            href={`tel:${c.phone.replace(/\s+/g, "")}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex items-center gap-1.5 hover:text-primary"
+                          >
+                            <Phone size={13} className="text-muted" /> {c.phone}
+                          </a>
+                        )}
+                        {!c.email && !c.phone && <span className="text-muted">—</span>}
+                      </td>
+                      <td className="td text-right tabular-nums">{s.projects}</td>
+                      <td className="td text-right tabular-nums">
+                        {s.open > 0 ? (
+                          <span className="rounded-full bg-primary-container px-2 py-0.5 font-medium text-on-primary-container">
+                            {s.open}
+                          </span>
+                        ) : (
+                          <span className="text-muted">0</span>
+                        )}
+                      </td>
+                      <td className="td text-right tabular-nums">{s.total}</td>
+                      <td className="td text-right tabular-nums">{fmtHours(s.hours)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </>
       {edit && <CustomerModal draft={edit} onClose={() => setEdit(null)} />}
     </>
   );

@@ -1,10 +1,24 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
+import { CustomerTodos } from "../components/CustomerTodos";
+import { ZammadImportButton } from "../components/Zammad";
 import { RepeatMark } from "../components/WorkRefs";
 import { Inbox } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { QuickAdd } from "../components/QuickAdd";
-import { Button, Card, CategoryBadge, cx, Empty, FilterSelect, Loading, PageHeader, PriorityBadge, PriorityLegend } from "../components/ui";
+import {
+  Button,
+  Card,
+  CategoryBadge,
+  cx,
+  Empty,
+  FilterSelect,
+  Loading,
+  PageHeader,
+  PriorityBadge,
+  PriorityLegend,
+  Tabs,
+} from "../components/ui";
 import { type Category, type Priority, type WorkItem } from "../lib/api";
 import { fmtDate } from "../lib/dates";
 import { useItems, useLookups, useCategories } from "../lib/hooks";
@@ -20,6 +34,8 @@ export function Backlog() {
   const [cat, setCat] = useState<Category | "all">("all");
   const [prio, setPrio] = useState<Priority | "all">("all");
   const [unassigned, setUnassigned] = useState(false);
+  const [sp, setSp] = useSearchParams();
+  const byCustomer = sp.get("vista") === "clienti";
 
   const assign = ({ item, owner }: { item: WorkItem; owner: number | null }) =>
     void changeItems([item], { owner_id: owner }, owner ? `responsabile ${L.user(owner)?.name}` : "senza responsabile");
@@ -33,17 +49,30 @@ export function Backlog() {
   return (
     <>
       <PageHeader
-        title="Backlog"
-        count={`${backlog.length} lavori`}
-        description="Raccogli le richieste anche solo con un titolo. Responsabile, progetto, date e stima sono facoltativi finché il lavoro non viene pianificato."
+        title="Da fare"
+        count={backlog.length === 1 ? "1 cosa" : `${backlog.length} cose`}
+        description="Le cose da fare per i clienti, anche solo con un titolo. Quando serve organizzarle con date, stima e attività, «Pianifica» le trasforma in un lavoro."
+        actions={
+          <>
+            <Tabs
+              value={byCustomer ? "clienti" : "elenco"}
+              onChange={(v) => setSp(v === "clienti" ? { vista: "clienti" } : {}, { replace: true })}
+              options={[
+                { value: "elenco", label: "Elenco" },
+                { value: "clienti", label: "Per cliente" },
+              ]}
+            />
+            <ZammadImportButton />
+          </>
+        }
       />
 
       <QuickAdd
         className="mb-4"
         status="inbox"
         category={cat === "all" ? cats.fallback : cat}
-        placeholder="Nuova richiesta e Invio (es. «Talenti: cambio telefono interno 200»)"
-        buttonLabel="Salva nel backlog"
+        placeholder="Cliente: cosa fare, poi Invio (es. «Talenti: cambio telefono interno 200»)"
+        buttonLabel="Aggiungi"
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -70,102 +99,106 @@ export function Backlog() {
             Azzera filtri
           </Button>
         )}
-        <PriorityLegend className="ml-auto hidden md:flex" />
+        {!byCustomer && <PriorityLegend className="ml-auto hidden md:flex" />}
       </div>
 
-      <Card>
-        {items.isLoading ? (
-          <Loading />
-        ) : backlog.length === 0 ? (
-          cat !== "all" || prio !== "all" || unassigned ? (
-            <Empty icon={<Inbox size={32} />} title="Nessuna richiesta con questi filtri" />
+      {byCustomer ? (
+        <CustomerTodos items={backlog} />
+      ) : (
+        <Card>
+          {items.isLoading ? (
+            <Loading />
+          ) : backlog.length === 0 ? (
+            cat !== "all" || prio !== "all" || unassigned ? (
+              <Empty icon={<Inbox size={32} />} title="Niente da fare con questi filtri" />
+            ) : (
+              <Empty icon={<Inbox size={32} />} title="Niente da fare">
+                Quando arriva una richiesta scrivila nella casella qui sopra, anche solo il titolo. Con «Cliente: cosa fare» viene collegata
+                subito al cliente.
+              </Empty>
+            )
           ) : (
-            <Empty icon={<Inbox size={32} />} title="Backlog vuoto: tutto smistato">
-              Quando arriva una richiesta scrivila nella casella qui sopra, anche solo il titolo. Con «Cliente: cosa fare» viene collegata
-              subito al cliente.
-            </Empty>
-          )
-        ) : (
-          <>
-            {/* Telefono: un elenco a righe al posto della tabella, che sotto i 768 px non ci sta. */}
-            <ul className="divide-y divide-line md:hidden">
-              {backlog.map((i) => (
-                <li key={i.id} className="space-y-2 px-4 py-3">
-                  <Link to={`/lavori/${i.id}`} className="block font-medium hover:text-primary">
-                    <span className="mono mr-1.5 whitespace-nowrap">{itemCode(i.id)}</span>
-                    {i.title}
-                    <RepeatMark item={i} />
-                  </Link>
-                  <div className="flex flex-wrap items-center gap-1.5 text-body-sm text-muted">
-                    <CategoryBadge c={i.category} />
-                    <PriorityBadge p={i.priority} />
-                    <span>{L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "Nessun progetto"}</span>
-                    <span>· {fmtDate(i.created_at)}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <OwnerSelect item={i} onAssign={(owner) => assign({ item: i, owner })} className="min-w-0 flex-1" />
-                    <Button size="sm" variant="primary" onClick={() => openWorkItem({ ...i, status: "planned" })}>
-                      Pianifica
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-            <div className="hidden overflow-x-auto md:block">
-              <table className="w-full text-body-md">
-                <thead className="border-b border-line bg-bg">
-                  <tr>
-                    <th className="th w-0" title="Priorità">
-                      <span className="sr-only">Priorità</span>
-                    </th>
-                    <th className="th">Titolo</th>
-                    <th className="th">Cliente / Progetto</th>
-                    <th className="th">Categoria</th>
-                    <th className="th">Responsabile</th>
-                    <th className="th">Collaboratori</th>
-                    <th className="th">Creato</th>
-                    <th className="th text-right">Azioni</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {backlog.map((i) => (
-                    <tr key={i.id} className="hover:bg-bg">
-                      <td className="td pr-0">
-                        <PriorityCell item={i} iconOnly />
-                      </td>
-                      <td className="td">
-                        <span className="mono mr-2">{itemCode(i.id)}</span>
-                        <Link to={`/lavori/${i.id}`} className="font-medium hover:text-primary">
-                          {i.title}
-                          <RepeatMark item={i} />
-                        </Link>
-                      </td>
-                      <td className="td text-body-sm text-muted">
-                        {L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "— Nessun progetto"}
-                      </td>
-                      <td className="td">
-                        <CategoryBadge c={i.category} />
-                      </td>
-                      <td className="td">
-                        <OwnerCell item={i} hideOthers />
-                      </td>
-                      <td className="td">
-                        <CollaboratorsCell item={i} />
-                      </td>
-                      <td className="td whitespace-nowrap text-body-sm text-muted">{fmtDate(i.created_at)}</td>
-                      <td className="td text-right">
-                        <Button size="sm" variant="primary" onClick={() => openWorkItem({ ...i, status: "planned" })}>
-                          Pianifica
-                        </Button>
-                      </td>
+            <>
+              {/* Telefono: un elenco a righe al posto della tabella, che sotto i 768 px non ci sta. */}
+              <ul className="divide-y divide-line md:hidden">
+                {backlog.map((i) => (
+                  <li key={i.id} className="space-y-2 px-4 py-3">
+                    <Link to={`/lavori/${i.id}`} className="block font-medium hover:text-primary">
+                      <span className="mono mr-1.5 whitespace-nowrap">{itemCode(i.id)}</span>
+                      {i.title}
+                      <RepeatMark item={i} />
+                    </Link>
+                    <div className="flex flex-wrap items-center gap-1.5 text-body-sm text-muted">
+                      <CategoryBadge c={i.category} />
+                      <PriorityBadge p={i.priority} />
+                      <span>{L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "Nessun progetto"}</span>
+                      <span>· {fmtDate(i.created_at)}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <OwnerSelect item={i} onAssign={(owner) => assign({ item: i, owner })} className="min-w-0 flex-1" />
+                      <Button size="sm" variant="primary" onClick={() => openWorkItem({ ...i, status: "planned" })}>
+                        Pianifica
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full text-body-md">
+                  <thead className="border-b border-line bg-bg">
+                    <tr>
+                      <th className="th w-0" title="Priorità">
+                        <span className="sr-only">Priorità</span>
+                      </th>
+                      <th className="th">Titolo</th>
+                      <th className="th">Cliente / Progetto</th>
+                      <th className="th">Categoria</th>
+                      <th className="th">Responsabile</th>
+                      <th className="th">Collaboratori</th>
+                      <th className="th">Creato</th>
+                      <th className="th text-right">Azioni</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </Card>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {backlog.map((i) => (
+                      <tr key={i.id} className="hover:bg-bg">
+                        <td className="td pr-0">
+                          <PriorityCell item={i} iconOnly />
+                        </td>
+                        <td className="td">
+                          <span className="mono mr-2">{itemCode(i.id)}</span>
+                          <Link to={`/lavori/${i.id}`} className="font-medium hover:text-primary">
+                            {i.title}
+                            <RepeatMark item={i} />
+                          </Link>
+                        </td>
+                        <td className="td text-body-sm text-muted">
+                          {L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "— Nessun progetto"}
+                        </td>
+                        <td className="td">
+                          <CategoryBadge c={i.category} />
+                        </td>
+                        <td className="td">
+                          <OwnerCell item={i} hideOthers />
+                        </td>
+                        <td className="td">
+                          <CollaboratorsCell item={i} />
+                        </td>
+                        <td className="td whitespace-nowrap text-body-sm text-muted">{fmtDate(i.created_at)}</td>
+                        <td className="td text-right">
+                          <Button size="sm" variant="primary" onClick={() => openWorkItem({ ...i, status: "planned" })}>
+                            Pianifica
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </Card>
+      )}
     </>
   );
 }

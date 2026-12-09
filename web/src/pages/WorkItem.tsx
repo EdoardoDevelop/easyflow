@@ -27,6 +27,7 @@ import { Markdown, MarkdownHint } from "../components/Markdown";
 import { toast } from "../components/toast";
 import { ask } from "../components/confirm";
 import { Attachments } from "../components/Attachments";
+import { ZammadBox } from "../components/Zammad";
 import { startTimer, stopTimer, useTimer } from "../lib/timer";
 import { api, type WorkItemDetail } from "../lib/api";
 import { fmtAgo, fmtDate, fmtDateTime, fmtHours, todayISO } from "../lib/dates";
@@ -387,6 +388,8 @@ function Detail({ item }: { item: WorkItemDetail }) {
             <p>{closed ? `Chiuso il ${fmtDate(item.completed_at)}` : `Aggiornato ${fmtAgo(item.updated_at)}`}</p>
           </div>
         </section>
+
+        <ZammadBox item={item} />
 
         <Card
           icon={Clock}
@@ -824,7 +827,7 @@ function Comments({ item }: { item: WorkItemDetail }) {
             <Avatar user={L.user(c.author_id)} name={c.author_name} size={30} />
             <div className="min-w-0">
               <div className="text-body-sm">
-                <span className="font-medium">{c.author_name ?? "—"}</span>{" "}
+                <span className="font-medium">{c.author_name ?? (c.body.includes("· da Zammad") ? "Zammad" : "—")}</span>{" "}
                 <span className="text-muted">· {fmtDateTime(c.created_at)}</span>
               </div>
               <Markdown text={c.body} className="mt-1" highlight={highlight} />
