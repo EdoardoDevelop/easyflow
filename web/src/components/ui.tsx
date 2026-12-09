@@ -4,16 +4,15 @@ import {
   X,
   AlertCircle,
   CalendarClock,
-  ChevronDown,
-  ChevronsUp,
   CircleDot,
-  Equal,
   Hourglass,
   Ban,
   CheckCircle2,
   XCircle,
   Inbox,
   PauseCircle,
+  TriangleAlert,
+  createLucideIcon,
   type LucideIcon,
 } from "lucide-react";
 import type { Category, Priority, ProjectStatus, Status, User } from "../lib/api";
@@ -102,12 +101,58 @@ export function StatusBadge({ s }: { s: Status }) {
   );
 }
 
+/** Tre barre crescenti, le prime `n` piene e le altre appena accennate: più barre piene = più importante. */
+const bars = (name: string, n: number) =>
+  createLucideIcon(
+    name,
+    [
+      [3, 14, 6],
+      [10, 9, 11],
+      [17, 4, 16],
+    ].map(([x, y, h], i) => [
+      "rect",
+      { key: `b${i}`, x, y, width: 4.5, height: h, rx: 1.2, fill: "currentColor", stroke: "none", opacity: i < n ? 1 : 0.25 },
+    ]),
+  );
+
+/**
+ * Priorità: barre piene come le tacche del segnale (3 = alta, 2 = normale, 1 = bassa) e il triangolo d'avviso per
+ * l'urgente. Non si confondono con frecce o menu a tendina anche quando l'icona è da sola.
+ */
 export const PRIORITY_ICON: Record<Priority, LucideIcon> = {
-  urgent: AlertCircle,
-  high: ChevronsUp,
-  normal: Equal,
-  low: ChevronDown,
+  urgent: TriangleAlert,
+  high: bars("PriorityHigh", 3),
+  normal: bars("PriorityNormal", 2),
+  low: bars("PriorityLow", 1),
 };
+
+/** Chip della priorità senza testo (tabelle strette), con il nome per i lettori di schermo e al passaggio del mouse. */
+export function PriorityIcon({ p, className }: { p: Priority; className?: string }) {
+  const Icon = PRIORITY_ICON[p];
+  return (
+    <span
+      title={PRIORITY_LABEL[p]}
+      className={cx("inline-flex size-6 shrink-0 items-center justify-center rounded-md", PRIORITY_CLASS[p], className)}
+    >
+      <Icon size={15} strokeWidth={2.4} aria-hidden />
+      <span className="sr-only">{PRIORITY_LABEL[p]}</span>
+    </span>
+  );
+}
+
+/** Legenda delle icone di priorità, per le tabelle che mostrano solo l'icona. */
+export function PriorityLegend({ className }: { className?: string }) {
+  return (
+    <div className={cx("flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm text-muted", className)} aria-label="Legenda priorità">
+      {(["urgent", "high", "normal", "low"] as Priority[]).map((p) => (
+        <span key={p} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <PriorityIcon p={p} className="size-5" />
+          {PRIORITY_LABEL[p]}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 export function PriorityBadge({ p }: { p: Priority }) {
   const Icon = PRIORITY_ICON[p];

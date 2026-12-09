@@ -4,13 +4,14 @@
 // messaggio di conferma.
 
 import { useRef, type ReactNode } from "react";
-import { CalendarPlus, ChevronDown } from "lucide-react";
-import type { Priority, Status, WorkItem } from "../lib/api";
+import { CalendarPlus, ChevronDown, Plus, X } from "lucide-react";
+import { api, type Priority, type Status, type WorkItem } from "../lib/api";
 import { useLookups } from "../lib/hooks";
 import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, itemCode } from "../lib/labels";
 import { changeItems } from "../lib/undo";
 import { fmtDate } from "../lib/dates";
-import { Person, PriorityBadge, StatusBadge, cx } from "./ui";
+import { Avatar, Person, PriorityBadge, PriorityIcon, StatusBadge, cx } from "./ui";
+import { dismissToast, toast } from "./toast";
 import { DueDate } from "./WorkRefs";
 
 /** Contenuto visibile + menu nativo trasparente sopra: il clic apre il menu. */
@@ -21,8 +22,10 @@ function Overlay({
   options,
   onChange,
   className,
+  noChevron,
 }: {
   children: ReactNode;
+  noChevron?: boolean;
   label: string;
   value: string;
   options: { value: string; label: string }[];
@@ -35,11 +38,13 @@ function Overlay({
       title={`${label}: clic per cambiare`}
     >
       {children}
-      <ChevronDown
-        size={13}
-        className="shrink-0 text-muted opacity-0 transition-opacity group-hover/cell:opacity-100 group-focus-within/cell:opacity-100"
-        aria-hidden
-      />
+      {!noChevron && (
+        <ChevronDown
+          size={13}
+          className="shrink-0 text-muted opacity-0 transition-opacity group-hover/cell:opacity-100 group-focus-within/cell:opacity-100"
+          aria-hidden
+        />
+      )}
       <select
         aria-label={label}
         className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
@@ -70,20 +75,27 @@ export function StatusCell({ item }: { item: WorkItem }) {
   );
 }
 
-export function PriorityCell({ item }: { item: WorkItem }) {
+/** Priorità: badge con il nome, oppure (iconOnly) solo il simbolo colorato, per le tabelle strette. */
+export function PriorityCell({ item, iconOnly }: { item: WorkItem; iconOnly?: boolean }) {
   return (
     <Overlay
-      label={`Priorità di ${itemCode(item.id)}`}
+      noChevron={iconOnly}
+      label={`Priorità di ${itemCode(item.id)}: ${PRIORITY_LABEL[item.priority]}`}
       value={item.priority}
       options={PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))}
       onChange={(v) => void changeItems([item], { priority: v as Priority }, `priorità ${PRIORITY_LABEL[v as Priority].toLowerCase()}`)}
     >
-      <PriorityBadge p={item.priority} />
+      {iconOnly ? (
+        <PriorityIcon p={item.priority} className="ring-primary/40 group-hover/cell:ring-2" />
+      ) : (
+        <PriorityBadge p={item.priority} />
+      )}
     </Overlay>
   );
 }
 
-export function OwnerCell({ item, className }: { item: WorkItem; className?: string }) {
+/** Responsabile; con hideOthers il «+N» dei collaboratori non compare (la tabella ha già la loro colonna). */
+export function OwnerCell({ item, className, hideOthers }: { item: WorkItem; className?: string; hideOthers?: boolean }) {
   const L = useLookups();
   const owner = L.user(item.owner_id);
   // Chi è stato disattivato resta tra le scelte solo se è il responsabile attuale.
@@ -100,11 +112,93 @@ export function OwnerCell({ item, className }: { item: WorkItem; className?: str
       }}
     >
       {owner ? (
-        <Person user={owner} others={(item.collaborators ?? []).map((c) => L.user(c))} />
+        <Person user={owner} others={hideOthers ? [] : (item.collaborators ?? []).map((c) => L.user(c))} />
       ) : (
         <span className="text-body-sm text-muted">Non assegnato</span>
       )}
     </Overlay>
+  );
+}
+
+/**
+ * Collaboratori: le iniziali di ciascuno (clic sulla × per toglierlo) e un «+» con il menu delle persone da
+ * aggiungere. Ogni cambio si annulla dal messaggio di conferma.
+ */
+export function CollaboratorsCell({ item }: { item: WorkItem }) {
+  const L = useLookups();
+  const current = item.collaborators ?? [];
+  const available = L.activeUsers.filter((u) => u.id !== item.owner_id && !current.includes(u.id));
+  const set = async (ids: number[], what: string) => {
+    try {
+      await api.put(`/work-items/${item.id}/collaborators`, ids);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), { tone: "error" });
+      return;
+    }
+    let id = 0;
+    id = toast(`${itemCode(item.id)}: ${what}`, {
+      action: {
+        label: "Annulla",
+        onClick: () => {
+          dismissToast(id);
+          api
+            .put(`/work-items/${item.id}/collaborators`, current)
+            .then(() => toast("Modifica annullata", { tone: "info", ttl: 2500 }))
+            .catch((e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }));
+        },
+      },
+    });
+  };
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+      {current.map((cid) => {
+        const u = L.user(cid);
+        const name = u?.name ?? "collaboratore";
+        return (
+          <span key={cid} className="group/c relative inline-flex">
+            <Avatar user={u} size={24} />
+            <button
+              type="button"
+              onClick={() =>
+                void set(
+                  current.filter((c) => c !== cid),
+                  `tolto ${name}`,
+                )
+              }
+              title={`Togli ${name}`}
+              aria-label={`Togli ${name} dai collaboratori di ${itemCode(item.id)}`}
+              className="absolute -top-1 -right-1 hidden size-3.5 items-center justify-center rounded-full bg-danger text-white group-hover/c:flex focus:flex"
+            >
+              <X size={9} strokeWidth={3} aria-hidden />
+            </button>
+          </span>
+        );
+      })}
+      {available.length > 0 && (
+        <span
+          className="relative inline-flex size-6 items-center justify-center rounded-full border border-dashed border-line-strong text-muted hover:border-primary hover:text-primary"
+          title="Aggiungi collaboratore"
+        >
+          <Plus size={13} aria-hidden />
+          <select
+            aria-label={`Aggiungi collaboratore a ${itemCode(item.id)}`}
+            className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+            value=""
+            onChange={(e) => {
+              const id = Number(e.target.value);
+              if (id) void set([...current, id], `aggiunto ${L.user(id)?.name ?? "collaboratore"}`);
+            }}
+          >
+            <option value="">Aggiungi collaboratore…</option>
+            {available.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </select>
+        </span>
+      )}
+    </span>
   );
 }
 

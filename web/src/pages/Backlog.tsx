@@ -4,12 +4,12 @@ import { RepeatMark } from "../components/WorkRefs";
 import { Inbox } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { QuickAdd } from "../components/QuickAdd";
-import { Button, Card, CategoryBadge, cx, Empty, FilterSelect, Loading, PageHeader, PriorityBadge } from "../components/ui";
+import { Button, Card, CategoryBadge, cx, Empty, FilterSelect, Loading, PageHeader, PriorityBadge, PriorityLegend } from "../components/ui";
 import { type Category, type Priority, type WorkItem } from "../lib/api";
 import { fmtDate } from "../lib/dates";
 import { useItems, useLookups, useCategories } from "../lib/hooks";
 import { changeItems } from "../lib/undo";
-import { OwnerCell, PriorityCell } from "../components/InlineEdit";
+import { CollaboratorsCell, OwnerCell, PriorityCell } from "../components/InlineEdit";
 import { PRIORITIES, PRIORITY_LABEL, itemCode } from "../lib/labels";
 
 export function Backlog() {
@@ -70,6 +70,7 @@ export function Backlog() {
             Azzera filtri
           </Button>
         )}
+        <PriorityLegend className="ml-auto hidden md:flex" />
       </div>
 
       <Card>
@@ -114,11 +115,14 @@ export function Backlog() {
               <table className="w-full text-body-md">
                 <thead className="border-b border-line bg-bg">
                   <tr>
+                    <th className="th w-0" title="Priorità">
+                      <span className="sr-only">Priorità</span>
+                    </th>
                     <th className="th">Titolo</th>
                     <th className="th">Cliente / Progetto</th>
                     <th className="th">Categoria</th>
-                    <th className="th">Priorità</th>
                     <th className="th">Responsabile</th>
+                    <th className="th">Collaboratori</th>
                     <th className="th">Creato</th>
                     <th className="th text-right">Azioni</th>
                   </tr>
@@ -126,6 +130,9 @@ export function Backlog() {
                 <tbody className="divide-y divide-line">
                   {backlog.map((i) => (
                     <tr key={i.id} className="hover:bg-bg">
+                      <td className="td pr-0">
+                        <PriorityCell item={i} iconOnly />
+                      </td>
                       <td className="td">
                         <span className="mono mr-2">{itemCode(i.id)}</span>
                         <Link to={`/lavori/${i.id}`} className="font-medium hover:text-primary">
@@ -140,10 +147,10 @@ export function Backlog() {
                         <CategoryBadge c={i.category} />
                       </td>
                       <td className="td">
-                        <PriorityCell item={i} />
+                        <OwnerCell item={i} hideOthers />
                       </td>
                       <td className="td">
-                        <OwnerCell item={i} />
+                        <CollaboratorsCell item={i} />
                       </td>
                       <td className="td whitespace-nowrap text-body-sm text-muted">{fmtDate(i.created_at)}</td>
                       <td className="td text-right">
