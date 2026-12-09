@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ZammadCard, ZammadTeamCard } from "../components/Zammad";
+import { M365Card, M365TeamCard } from "../components/Microsoft365";
 import { ask } from "../components/confirm";
 import { useLocation, useSearchParams } from "react-router";
 import {
@@ -59,7 +60,7 @@ const GROUPS: { label: string; sections: Section[] }[] = [
     label: "Personali",
     sections: [
       { key: "profilo", label: "Profilo", icon: UserRound, hint: "Nome, email, password e tema" },
-      { key: "collegamenti", label: "I tuoi collegamenti", icon: Plug, hint: "Il tuo account Zammad e Claude" },
+      { key: "collegamenti", label: "I tuoi collegamenti", icon: Plug, hint: "Il tuo account Microsoft 365, Zammad e Claude" },
       { key: "dispositivo", label: "Questo dispositivo", icon: MonitorSmartphone, hint: "Sincronizzazione, versione e aggiornamenti" },
     ],
   },
@@ -69,7 +70,7 @@ const GROUPS: { label: string; sections: Section[] }[] = [
       { key: "generali", label: "Generali", icon: SlidersHorizontal, hint: "Nome del team e ore settimanali" },
       { key: "persone", label: "Persone e ruoli", icon: Users, hint: "Chi accede e cosa può fare" },
       { key: "categorie", label: "Categorie di lavoro", icon: Tags, hint: "Tipi di lavoro, colori e ordine" },
-      { key: "integrazioni", label: "Integrazioni", icon: LifeBuoy, hint: "Zammad per tutto il team", admin: true },
+      { key: "integrazioni", label: "Integrazioni", icon: LifeBuoy, hint: "Microsoft 365 e Zammad per tutto il team", admin: true },
       { key: "schermi", label: "Schermi in ufficio", icon: Monitor, hint: "TV e monitor con la situazione del team", admin: true },
     ],
   },
@@ -141,6 +142,7 @@ export function SettingsPage() {
           {current.key === "profilo" && <ProfileSection />}
           {current.key === "collegamenti" && (
             <>
+              <M365Card />
               <ZammadCard />
               <ClaudeCard />
             </>
@@ -158,7 +160,12 @@ export function SettingsPage() {
               <CategoriesManager canManage={me.role !== "member"} />
             </Card>
           )}
-          {current.key === "integrazioni" && <ZammadTeamCard />}
+          {current.key === "integrazioni" && (
+            <>
+              <M365TeamCard />
+              <ZammadTeamCard />
+            </>
+          )}
           {current.key === "schermi" && (
             <>
               <DisplaysCard />

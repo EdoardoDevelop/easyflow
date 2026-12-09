@@ -78,7 +78,7 @@ pub(crate) fn server_key(files_dir: &FsPath) -> anyhow::Result<[u8; 32]> {
     }
 }
 
-fn seal(key: &[u8; 32], text: &str) -> anyhow::Result<Vec<u8>> {
+pub(crate) fn seal(key: &[u8; 32], text: &str) -> anyhow::Result<Vec<u8>> {
     let mut nonce = [0u8; 12];
     OsRng.fill_bytes(&mut nonce);
     let c = Aes256Gcm::new_from_slice(key)?
@@ -87,7 +87,7 @@ fn seal(key: &[u8; 32], text: &str) -> anyhow::Result<Vec<u8>> {
     Ok([nonce.as_slice(), &c].concat())
 }
 
-fn unseal(key: &[u8; 32], data: &[u8]) -> Option<String> {
+pub(crate) fn unseal(key: &[u8; 32], data: &[u8]) -> Option<String> {
     if data.len() < 13 {
         return None;
     }

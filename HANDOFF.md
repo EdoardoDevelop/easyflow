@@ -79,6 +79,20 @@ Aggiornato al 9 dicembre 2026, versione **0.5.8** (l'app si chiamava TeamFlow fi
   ticket», «Scollega». Ogni minuto il server controlla i ticket collegati: messaggi nuovi → commenti, ticket chiuso →
   lavoro completato; commenti nuovi → note interne (col token di chi scrive, altrimenti del responsabile e altri),
   lavoro completato → ticket chiuso. Niente webhook. Test con un finto Zammad in `server/tests/api.rs`.
+- **Impostazioni in sezioni** (dopo la 0.5.8, non ancora rilasciate): menu a sinistra (`?sezione=`), personali
+  (Profilo con nome/email/mansione/password/tema, I tuoi collegamenti, Questo dispositivo) e del team (Generali,
+  Persone e ruoli, Categorie, Integrazioni e Schermi solo per gli amministratori). I vecchi link `#connessione` e
+  `#profilo` portano alla sezione giusta.
+- **Microsoft 365** (dopo la 0.5.8, non ancora rilasciato): `server/src/m365.rs`, migrazione 0017. L'amministratore
+  registra EasyFlow in Entra ID (Integrazioni: tenant, ID applicazione, segreto cifrato; la scheda mostra l'URI di
+  reindirizzamento `…/api/m365/callback` e i permessi delegati `Calendars.ReadWrite`, `Tasks.ReadWrite`, `User.Read`,
+  `offline_access`, con consenso amministratore). Ognuno collega il proprio account (codice + PKCE, finestra di
+  Microsoft, token di aggiornamento cifrato). Ogni 2 minuti: lavori propri o da collaboratore con una data ↔ eventi
+  (categoria «EasyFlow», spostamenti in Outlook riportati su date e ore); elenco To Do «EasyFlow» con le proprie cose
+  da fare (stato `inbox`, responsabile) e la giornata di oggi (importanti), spunta → completato, titolo e scadenza nei
+  due sensi, attività scritte nell'elenco → nuove cose da fare. Se cambiano le due parti insieme vince EasyFlow;
+  quello tolto in Outlook/To Do non torna finché il lavoro non cambia. Test con un finto Microsoft in
+  `server/tests/api.rs`; da provare con il tenant vero (date di To Do: euristica sulla mezzanotte in `task_due`).
 - **Ticket di Zammad nel programma** (0.5.8): pagina «Ticket» (`/ticket`, tasti G K,
   nel menu solo se c'è l'indirizzo di Zammad) con le viste dell'agente e i conteggi, ricerca, e il ticket
   (`/ticket/:id`): conversazione con immagini e allegati (letti dal server col token, immagini esterne mai caricate,
@@ -169,7 +183,6 @@ Aggiornato al 9 dicembre 2026, versione **0.5.8** (l'app si chiamava TeamFlow fi
 Dal confronto con Microsoft Planner (3 dicembre), in ordine di utilità per il team:
 
 - Notifiche e promemoria (email, poi push sulla PWA): assegnazioni, commenti, scadenze vicine; poi le menzioni `@nome`.
-- Calendario iCal per persona da aggiungere a Outlook (scadenze e interventi con l'ora).
 - Esportazione in Excel/CSV e report (es. ore per cliente da fatturare).
 - Email che diventa un lavoro (casella dedicata → Backlog).
 - Modelli di lavoro (es. «nuovo cliente», «installazione server»).

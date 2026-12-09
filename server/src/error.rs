@@ -18,6 +18,19 @@ pub enum AppError {
 
 pub type AppResult<T> = Result<T, AppError>;
 
+impl AppError {
+    /// Il messaggio per chi usa l'app (per gli errori interni, solo che qualcosa è andato storto).
+    pub fn message(&self) -> String {
+        match self {
+            AppError::NotFound => "Elemento non trovato".into(),
+            AppError::Unauthorized => "Accesso richiesto".into(),
+            AppError::Forbidden => "Permesso negato".into(),
+            AppError::BadRequest(m) | AppError::Conflict(m) => m.clone(),
+            AppError::Internal(_) => "Errore interno del server".into(),
+        }
+    }
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, msg) = match self {

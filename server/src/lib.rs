@@ -22,6 +22,7 @@ pub mod error;
 pub mod sync;
 pub mod zammad;
 pub mod zammad_desk;
+pub mod m365;
 
 use std::{net::SocketAddr, path::PathBuf};
 
@@ -130,6 +131,7 @@ pub async fn start(cfg: Config) -> anyhow::Result<(SocketAddr, tokio::task::Join
     let files_dir = cfg.db_path.parent().map(|p| p.join("attachments")).unwrap_or_else(|| PathBuf::from("attachments"));
     push::spawn(db.clone());
     zammad::spawn(db.clone(), files_dir.clone());
+    m365::spawn(db.clone(), files_dir.clone());
     let state = AppState { db, secure_cookies: cfg.secure_cookies, files_dir };
     let listener = tokio::net::TcpListener::bind(cfg.addr).await?;
     let addr = listener.local_addr()?;

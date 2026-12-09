@@ -1165,3 +1165,275 @@ async fn zammad_token_personale_importazione_e_sincronizzazione() {
     let v = a.ok("DELETE", "/api/zammad/token", None).await;
     assert_eq!(v["connected"], false);
 }
+
+/// Finto Microsoft 365 (accesso e Graph) per la prova del calendario e di To Do. Dati e chiavi inventati.
+mod finto_m365 {
+    use std::sync::{Arc, Mutex};
+
+    use axum::{
+        body::Bytes,
+        extract::State,
+        http::{HeaderMap, Method, StatusCode, Uri},
+        response::{IntoResponse, Response},
+        Json, Router,
+    };
+    use serde_json::{json, Value};
+
+    pub const SECRET: &str = "segreto-finto-di-prova-0123456789";
+    pub const TENANT: &str = "prova.onmicrosoft.com";
+    pub const CLIENT: &str = "11111111-2222-3333-4444-555555555555";
+
+    #[derive(Default)]
+    pub struct Dati {
+        pub events: Vec<Value>,
+        pub lists: Vec<Value>,
+        pub tasks: Vec<Value>,
+        pub clock: i64,
+        pub seq: i64,
+    }
+
+    pub type S = Arc<Mutex<Dati>>;
+
+    pub fn stamp(d: &mut Dati) -> String {
+        d.clock += 1;
+        format!("2026-12-09T10:{:02}:{:02}Z", d.clock / 60, d.clock % 60)
+    }
+
+    pub async fn start() -> (String, S) {
+        let s: S = Arc::new(Mutex::new(Dati::default()));
+        let app = Router::new().fallback(handle).with_state(s.clone());
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        (format!("http://127.0.0.1:{}", addr.port()), s)
+    }
+
+    fn j(code: StatusCode, v: Value) -> Response {
+        (code, Json(v)).into_response()
+    }
+
+    async fn handle(State(s): State<S>, method: Method, uri: Uri, h: HeaderMap, body: Bytes) -> Response {
+        let path = uri.path().to_string();
+        let q = uri.query().unwrap_or("").to_string();
+        if path == format!("/{TENANT}/oauth2/v2.0/token") {
+            let form: Vec<(String, String)> = url_form(&body);
+            let get = |k: &str| form.iter().find(|(a, _)| a == k).map(|(_, b)| b.clone()).unwrap_or_default();
+            if get("client_id") != CLIENT || get("client_secret") != SECRET {
+                return j(StatusCode::UNAUTHORIZED, json!({ "error": "invalid_client" }));
+            }
+            return match get("grant_type").as_str() {
+                "authorization_code" if get("code") == "codice-ok" && get("code_verifier").len() >= 43 => {
+                    j(StatusCode::OK, json!({ "access_token": "acc-1", "refresh_token": "rinnovo-uno", "expires_in": 3600 }))
+                }
+                "refresh_token" if get("refresh_token") == "rinnovo-uno" => {
+                    j(StatusCode::OK, json!({ "access_token": "acc-2", "refresh_token": "rinnovo-uno", "expires_in": 3600 }))
+                }
+                _ => j(StatusCode::BAD_REQUEST, json!({ "error": "invalid_grant" })),
+            };
+        }
+        let auth = h.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
+        if !auth.starts_with("Bearer acc-") {
+            return j(StatusCode::UNAUTHORIZED, json!({ "error": { "message": "token" } }));
+        }
+        let Some(p) = path.strip_prefix("/v1.0") else { return j(StatusCode::NOT_FOUND, json!({})) };
+        let b: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        let mut d = s.lock().unwrap();
+        let parts: Vec<&str> = p.trim_matches('/').split('/').collect();
+        match (method.as_str(), parts.as_slice()) {
+            ("GET", ["me"]) => j(StatusCode::OK, json!({ "displayName": "Admin Prova", "mail": "admin@prova.test" })),
+            ("GET", ["me", "events"]) => {
+                assert!(q.contains("categories"), "solo gli eventi di EasyFlow");
+                j(StatusCode::OK, json!({ "value": d.events.clone() }))
+            }
+            ("POST", ["me", "events"]) => {
+                d.seq += 1;
+                let mut e = b.clone();
+                e["id"] = json!(format!("ev{}", d.seq));
+                e["lastModifiedDateTime"] = json!(stamp(&mut d));
+                e["bodyPreview"] = e["body"]["content"].clone();
+                d.events.push(e.clone());
+                j(StatusCode::CREATED, e)
+            }
+            ("PATCH", ["me", "events", id]) => {
+                let m = stamp(&mut d);
+                let Some(e) = d.events.iter_mut().find(|e| e["id"] == *id) else { return j(StatusCode::NOT_FOUND, json!({})) };
+                for (k, v) in b.as_object().unwrap() {
+                    e[k] = v.clone();
+                }
+                e["bodyPreview"] = e["body"]["content"].clone();
+                e["lastModifiedDateTime"] = json!(m);
+                j(StatusCode::OK, e.clone())
+            }
+            ("DELETE", ["me", "events", id]) => {
+                let n = d.events.len();
+                d.events.retain(|e| e["id"] != *id);
+                j(if d.events.len() < n { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND }, Value::Null)
+            }
+            ("GET", ["me", "todo", "lists"]) => j(StatusCode::OK, json!({ "value": d.lists.clone() })),
+            ("POST", ["me", "todo", "lists"]) => {
+                let l = json!({ "id": "lista1", "displayName": b["displayName"] });
+                d.lists.push(l.clone());
+                j(StatusCode::CREATED, l)
+            }
+            ("GET", ["me", "todo", "lists", id]) => match d.lists.iter().find(|l| l["id"] == *id) {
+                Some(l) => j(StatusCode::OK, l.clone()),
+                None => j(StatusCode::NOT_FOUND, json!({})),
+            },
+            ("GET", ["me", "todo", "lists", _, "tasks"]) => j(StatusCode::OK, json!({ "value": d.tasks.clone() })),
+            ("POST", ["me", "todo", "lists", _, "tasks"]) => {
+                d.seq += 1;
+                let mut t = b.clone();
+                t["id"] = json!(format!("t{}", d.seq));
+                t["lastModifiedDateTime"] = json!(stamp(&mut d));
+                d.tasks.push(t.clone());
+                j(StatusCode::CREATED, t)
+            }
+            ("PATCH", ["me", "todo", "lists", _, "tasks", id]) => {
+                let m = stamp(&mut d);
+                let Some(t) = d.tasks.iter_mut().find(|t| t["id"] == *id) else { return j(StatusCode::NOT_FOUND, json!({})) };
+                for (k, v) in b.as_object().unwrap() {
+                    t[k] = v.clone();
+                }
+                t["lastModifiedDateTime"] = json!(m);
+                j(StatusCode::OK, t.clone())
+            }
+            ("DELETE", ["me", "todo", "lists", _, "tasks", id]) => {
+                d.tasks.retain(|t| t["id"] != *id);
+                j(StatusCode::NO_CONTENT, Value::Null)
+            }
+            _ => j(StatusCode::NOT_FOUND, json!({ "error": { "message": format!("{method} {p}") } })),
+        }
+    }
+
+    fn url_form(b: &[u8]) -> Vec<(String, String)> {
+        reqwest::Url::parse(&format!("http://x/?{}", String::from_utf8_lossy(b))).unwrap().query_pairs().map(|(a, b)| (a.into_owned(), b.into_owned())).collect()
+    }
+}
+
+#[tokio::test]
+async fn microsoft_365_calendario_e_to_do_nei_due_sensi() {
+    let a = app().await;
+    let db = easyflow_server::open_db(&a.path).await.unwrap();
+    let (url, ms) = finto_m365::start().await;
+    std::env::set_var("EASYFLOW_M365_LOGIN", &url);
+    std::env::set_var("EASYFLOW_M365_GRAPH", format!("{url}/v1.0"));
+    let (_, member) = a.member("m365@prova.test").await;
+    let me = a.ok("GET", "/api/auth/me", None).await["id"].as_i64().unwrap();
+    let sync = || easyflow_server::m365::sync_user(&db, &a.files_dir, me);
+
+    // L'app registrata: solo l'amministratore, valori controllati, il segreto non torna mai.
+    let bad = json!({ "tenant": finto_m365::TENANT, "client_id": "non-un-id", "secret": finto_m365::SECRET });
+    assert_eq!(a.req("PUT", "/api/m365/app", Some(bad)).await.0, StatusCode::BAD_REQUEST);
+    let good = json!({ "tenant": finto_m365::TENANT, "client_id": finto_m365::CLIENT, "secret": finto_m365::SECRET });
+    assert_eq!(call(&a.router, "PUT", "/api/m365/app", Some(&member), Some(good.clone())).await.0, StatusCode::FORBIDDEN);
+    a.ok("PUT", "/api/m365/app", Some(good)).await;
+    let v = a.ok("GET", "/api/m365/app", None).await;
+    assert_eq!((v["has_secret"].as_bool(), v["client_id"].as_str()), (Some(true), Some(finto_m365::CLIENT)));
+    assert!(v["redirect_uri"].as_str().unwrap().ends_with("/api/m365/callback"));
+    assert!(!v.to_string().contains(finto_m365::SECRET));
+    let st = a.ok("GET", "/api/m365/status", None).await;
+    assert_eq!((st["configured"].as_bool(), st["connected"].as_bool()), (Some(true), Some(false)));
+
+    // Accesso: «Collega» → Microsoft → ritorno con codice e state (una volta sola).
+    let v = a.ok("POST", "/api/m365/connect", None).await;
+    let login = reqwest::Url::parse(v["url"].as_str().unwrap()).unwrap();
+    assert!(login.as_str().starts_with(&format!("{url}/{}/oauth2/v2.0/authorize", finto_m365::TENANT)));
+    let state = login.query_pairs().find(|(k, _)| k == "state").unwrap().1.into_owned();
+    assert!(login.query_pairs().any(|(k, v)| k == "code_challenge_method" && v == "S256"));
+    let cb = format!("/api/m365/callback?code=codice-ok&state={state}");
+    let res = a.router.clone().oneshot(Request::builder().uri(&cb).body(Body::empty()).unwrap()).await.unwrap();
+    let html = String::from_utf8(axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+    assert!(html.contains("Collegato come Admin Prova (admin@prova.test)"), "{html}");
+    let res = a.router.clone().oneshot(Request::builder().uri(&cb).body(Body::empty()).unwrap()).await.unwrap();
+    let html = String::from_utf8(axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+    assert!(html.contains("non riuscito"), "lo state vale una volta sola");
+    let sealed: Vec<u8> = sqlx::query_scalar("SELECT refresh_token FROM m365_accounts").fetch_one(&db).await.unwrap();
+    assert!(!String::from_utf8_lossy(&sealed).contains("rinnovo"), "token cifrato");
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await; // la prima sincronizzazione parte da sola
+
+    // Lavori: un intervento con l'ora, una cosa da fare con scadenza, un lavoro nella giornata di oggi.
+    let today = chrono::Local::now().date_naive();
+    let day = |n: i64| (today + chrono::Duration::days(n)).format("%Y-%m-%d").to_string();
+    let cliente = a.ok("POST", "/api/customers", Some(json!({ "name": "Bianchi" }))).await["id"].as_i64().unwrap();
+    let interv = a.item(json!({ "title": "Installare server", "status": "planned", "owner_id": me, "customer_id": cliente, "start_date": day(1), "start_time": "09:00" })).await;
+    let todo = a.item(json!({ "title": "Chiamare Bianchi", "status": "inbox", "owner_id": me, "due_date": day(2) })).await;
+    let oggi = a.item(json!({ "title": "Preventivo firewall", "status": "planned", "owner_id": me })).await;
+    a.ok("PUT", &format!("/api/my-day/{oggi}"), Some(json!({ "day": day(0) }))).await;
+    sync().await.unwrap();
+    {
+        let d = ms.lock().unwrap();
+        let subjects: Vec<&str> = d.events.iter().map(|e| e["subject"].as_str().unwrap()).collect();
+        assert_eq!(subjects.len(), 2, "{subjects:?}");
+        assert!(subjects.contains(&"Installare server · Bianchi") && subjects.contains(&"Chiamare Bianchi"));
+        let ev = d.events.iter().find(|e| e["subject"] == "Installare server · Bianchi").unwrap();
+        assert_eq!((ev["start"]["dateTime"].as_str(), ev["isAllDay"].as_bool()), (Some(format!("{}T09:00:00", day(1)).as_str()), Some(false)));
+        assert_eq!(d.lists.len(), 1);
+        let titles: Vec<&str> = d.tasks.iter().map(|t| t["title"].as_str().unwrap()).collect();
+        assert_eq!(titles.len(), 2, "{titles:?}");
+        let t = d.tasks.iter().find(|t| t["title"] == "Preventivo firewall").unwrap();
+        assert_eq!(t["importance"], "high", "giornata di oggi = importante");
+    }
+    // Una seconda passata non cambia niente.
+    let before = ms.lock().unwrap().clock;
+    sync().await.unwrap();
+    assert_eq!(ms.lock().unwrap().clock, before, "niente scritture se non cambia niente");
+
+    // Outlook → EasyFlow: intervento spostato e allungato.
+    {
+        let mut d = ms.lock().unwrap();
+        let m = finto_m365::stamp(&mut d);
+        let ev = d.events.iter_mut().find(|e| e["subject"] == "Installare server · Bianchi").unwrap();
+        ev["start"] = json!({ "dateTime": format!("{}T14:00:00.0000000", day(3)) });
+        ev["end"] = json!({ "dateTime": format!("{}T16:00:00.0000000", day(3)) });
+        ev["lastModifiedDateTime"] = json!(m);
+    }
+    sync().await.unwrap();
+    let it = a.ok("GET", &format!("/api/work-items/{interv}"), None).await;
+    assert_eq!(
+        (it["start_date"].as_str(), it["start_time"].as_str(), it["due_date"].as_str(), it["due_time"].as_str()),
+        (Some(day(3).as_str()), Some("14:00"), Some(day(3).as_str()), Some("16:00"))
+    );
+
+    // To Do → EasyFlow: spuntata = completata; attività nuova = nuova cosa da fare.
+    {
+        let mut d = ms.lock().unwrap();
+        let m = finto_m365::stamp(&mut d);
+        let t = d.tasks.iter_mut().find(|t| t["title"] == "Preventivo firewall").unwrap();
+        t["status"] = json!("completed");
+        t["lastModifiedDateTime"] = json!(m);
+        d.tasks.push(json!({ "id": "scritta-a-mano", "title": "Rinnovare dominio", "status": "notStarted", "lastModifiedDateTime": "x" }));
+    }
+    sync().await.unwrap();
+    assert_eq!(a.ok("GET", &format!("/api/work-items/{oggi}"), None).await["status"], "done");
+    let nuovo: i64 = sqlx::query_scalar("SELECT id FROM work_items WHERE title = 'Rinnovare dominio' AND status = 'inbox' AND owner_id = ?")
+        .bind(me)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert!(ms.lock().unwrap().tasks.iter().any(|t| t["id"] == "scritta-a-mano" && t["linkedResources"][0]["externalId"] == nuovo.to_string()));
+    sync().await.unwrap();
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM work_items WHERE title = 'Rinnovare dominio'").fetch_one(&db).await.unwrap(), 1, "importata una volta sola");
+
+    // EasyFlow → Outlook e To Do: titolo cambiato.
+    a.ok("PATCH", &format!("/api/work-items/{todo}"), Some(json!({ "title": "Chiamare Bianchi per il server" }))).await;
+    sync().await.unwrap();
+    {
+        let d = ms.lock().unwrap();
+        assert!(d.tasks.iter().any(|t| t["title"] == "Chiamare Bianchi per il server"));
+        assert!(d.events.iter().any(|e| e["subject"] == "Chiamare Bianchi per il server"));
+    }
+
+    // Evento tolto in Outlook: non torna; intervento annullato: evento tolto.
+    ms.lock().unwrap().events.retain(|e| e["subject"] != "Chiamare Bianchi per il server");
+    sync().await.unwrap();
+    sync().await.unwrap();
+    assert!(!ms.lock().unwrap().events.iter().any(|e| e["subject"] == "Chiamare Bianchi per il server"));
+    a.ok("PATCH", &format!("/api/work-items/{interv}"), Some(json!({ "status": "cancelled" }))).await;
+    sync().await.unwrap();
+    assert!(ms.lock().unwrap().events.is_empty());
+
+    let st = a.ok("GET", "/api/m365/status", None).await;
+    assert_eq!((st["connected"].as_bool(), st["error"].as_str()), (Some(true), None), "{st}");
+    let st = a.ok("DELETE", "/api/m365/connection", None).await;
+    assert_eq!(st["connected"], false);
+}

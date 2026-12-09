@@ -76,6 +76,13 @@ pub fn routes() -> Router<AppState> {
         .route("/zammad/desk/tickets/{id}/merge", post(crate::zammad_desk::merge))
         .route("/zammad/desk/tickets/{id}/history", get(crate::zammad_desk::history))
         .route("/zammad/desk/attachments/{ticket}/{article}/{file}", get(crate::zammad_desk::attachment))
+        .route("/m365/app", get(crate::m365::get_app).put(crate::m365::put_app).delete(crate::m365::delete_app))
+        .route("/m365/status", get(crate::m365::status))
+        .route("/m365/connect", post(crate::m365::connect))
+        .route("/m365/callback", get(crate::m365::callback))
+        .route("/m365/options", put(crate::m365::options))
+        .route("/m365/sync", post(crate::m365::sync_now))
+        .route("/m365/connection", axum::routing::delete(crate::m365::disconnect))
         .route("/tasks", get(list_tasks))
         .route("/tasks/{id}", patch(update_task).delete(delete_task))
         .route("/time-entries", get(list_time).post(create_time))
@@ -885,7 +892,7 @@ pub(crate) async fn create_work_item(
     Ok(Json(load_item(&s.db, id).await?))
 }
 
-async fn update_work_item(
+pub(crate) async fn update_work_item(
     State(s): State<AppState>,
     u: CurrentUser,
     Path(id): Path<i64>,
