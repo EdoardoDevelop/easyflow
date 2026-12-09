@@ -1,6 +1,6 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 9 dicembre 2026, versione **0.5.8** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.8 (ticket di Zammad gestiti dentro EasyFlow con il token personale di ognuno, «Da fare» al posto del Backlog con vista per cliente, suggerimento del cliente scrivendo, collegamento ticket ↔ lavori; dalla 0.5.7 @menzioni, notifiche push ad app chiusa, app desktop accanto all'orologio). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 9 dicembre 2026, versione **0.5.9** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.9 (Microsoft 365: calendario di Outlook e To Do nei due sensi con l'account di ognuno; Impostazioni divise in sezioni; dalla 0.5.8 ticket di Zammad dentro EasyFlow, «Da fare» al posto del Backlog). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
@@ -79,11 +79,11 @@ Aggiornato al 9 dicembre 2026, versione **0.5.8** (l'app si chiamava TeamFlow fi
   ticket», «Scollega». Ogni minuto il server controlla i ticket collegati: messaggi nuovi → commenti, ticket chiuso →
   lavoro completato; commenti nuovi → note interne (col token di chi scrive, altrimenti del responsabile e altri),
   lavoro completato → ticket chiuso. Niente webhook. Test con un finto Zammad in `server/tests/api.rs`.
-- **Impostazioni in sezioni** (dopo la 0.5.8, non ancora rilasciate): menu a sinistra (`?sezione=`), personali
+- **Impostazioni in sezioni** (0.5.9): menu a sinistra (`?sezione=`), personali
   (Profilo con nome/email/mansione/password/tema, I tuoi collegamenti, Questo dispositivo) e del team (Generali,
   Persone e ruoli, Categorie, Integrazioni e Schermi solo per gli amministratori). I vecchi link `#connessione` e
   `#profilo` portano alla sezione giusta.
-- **Microsoft 365** (dopo la 0.5.8, non ancora rilasciato): `server/src/m365.rs`, migrazione 0017. L'amministratore
+- **Microsoft 365** (0.5.9): `server/src/m365.rs`, migrazione 0017. L'amministratore
   registra EasyFlow in Entra ID (Integrazioni: tenant, ID applicazione, segreto cifrato; la scheda mostra l'URI di
   reindirizzamento `…/api/m365/callback` e i permessi delegati `Calendars.ReadWrite`, `Tasks.ReadWrite`, `User.Read`,
   `offline_access`, con consenso amministratore). Ognuno collega il proprio account (codice + PKCE, finestra di
