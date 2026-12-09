@@ -1,6 +1,6 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato all'8 dicembre 2026, versione **0.5.7** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.7 (@menzioni nei commenti, notifiche push anche ad app chiusa, app desktop che resta accanto all'orologio; dalla 0.5.6 modifica diretta nelle tabelle, «Annulla», viste salvate su tutti i dispositivi, avvisi, barra in basso sul telefono, pagine ridisegnate con icone e colori). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 9 dicembre 2026, versione **0.5.8** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.8 (ticket di Zammad gestiti dentro EasyFlow con il token personale di ognuno, «Da fare» al posto del Backlog con vista per cliente, suggerimento del cliente scrivendo, collegamento ticket ↔ lavori; dalla 0.5.7 @menzioni, notifiche push ad app chiusa, app desktop accanto all'orologio). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
@@ -67,7 +67,7 @@ Aggiornato all'8 dicembre 2026, versione **0.5.7** (l'app si chiamava TeamFlow f
   in «Nuovo lavoro» e in *Clienti → Da fare*, la vista con le cose aperte raggruppate per cliente. Solo interfaccia:
   sono lavori normali, nessuna migrazione.
 
-- **«Da fare» e Zammad** (dopo la 0.5.7, non ancora rilasciati): il Backlog si chiama «Da fare» (`/da-fare`, il
+- **«Da fare» e Zammad** (0.5.8): il Backlog si chiama «Da fare» (`/da-fare`, il
   vecchio `/backlog` reindirizza; stato `inbox` = «Da fare»), con vista a elenco o per cliente; la linguetta «Da fare»
   dei Clienti è stata assorbita qui. Scrivendo una cosa da fare compaiono i clienti che iniziano così
   (`suggestCustomers`). Zammad (`server/src/zammad.rs`, migrazione 0016): l'amministratore imposta indirizzo e gruppo
@@ -79,7 +79,7 @@ Aggiornato all'8 dicembre 2026, versione **0.5.7** (l'app si chiamava TeamFlow f
   ticket», «Scollega». Ogni minuto il server controlla i ticket collegati: messaggi nuovi → commenti, ticket chiuso →
   lavoro completato; commenti nuovi → note interne (col token di chi scrive, altrimenti del responsabile e altri),
   lavoro completato → ticket chiuso. Niente webhook. Test con un finto Zammad in `server/tests/api.rs`.
-- **Ticket di Zammad nel programma** (dopo la 0.5.7, non ancora rilasciati): pagina «Ticket» (`/ticket`, tasti G K,
+- **Ticket di Zammad nel programma** (0.5.8): pagina «Ticket» (`/ticket`, tasti G K,
   nel menu solo se c'è l'indirizzo di Zammad) con le viste dell'agente e i conteggi, ricerca, e il ticket
   (`/ticket/:id`): conversazione con immagini e allegati (letti dal server col token, immagini esterne mai caricate,
   citazioni ripiegate), risposta come nota interna / email al cliente (con conferma) / telefonata, con allegati,
