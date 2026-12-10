@@ -1,6 +1,6 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 10 dicembre 2026, versione **0.5.12** (l'app si chiamava TeamFlow fino alla 0.4.10): release desktop e immagine server 0.5.12 (schermo in ufficio con le pagine «Panoramica» e «Tutti i lavori da fare»; dalla 0.5.11 aggiornamento del server dall'app: Impostazioni → Server, servizio systemd `deploy/updater`, immagine su ghcr.io). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 10 dicembre 2026, versione **0.5.13** (l'app si chiamava TeamFlow fino alla 0.4.10): release desktop e immagine server 0.5.13 (assistente personale con Claude via chiave API, Claude Code o Antigravity, giornata consigliata, ticket a server spento nell'app desktop, colori delle persone; dalla 0.5.12 schermo con «Panoramica» e «Tutti i lavori da fare»; dalla 0.5.11 aggiornamento del server dall'app: Impostazioni → Server, servizio systemd `deploy/updater`, immagine su ghcr.io). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
@@ -59,7 +59,7 @@ Aggiornato al 10 dicembre 2026, versione **0.5.12** (l'app si chiamava TeamFlow 
   impostazioni (`display_config`) e applicata dagli schermi con la sincronizzazione. Chiave revocata: il dispositivo
   cancella chiave e dati e torna all'accesso (prima restava bloccato in modalità schermo).
 
-- **Assistente** (dopo la 0.5.12, non ancora rilasciato): pagina `/assistente` (chat, conversazioni salvate in
+- **Assistente** (0.5.13): pagina `/assistente` (chat, conversazioni salvate in
   IndexedDB sul dispositivo, «Giornata consigliata» in cima e nella Dashboard) e Impostazioni → Assistente, tutto
   personale: chiave di Claude (`server/src/ai.rs`, migrazione 0019 `user_ai`, cifrata come i token di Zammad, mai
   restituita), modalità (Solo consigli / Chiede conferma / Autonomo), modello (Opus 5.5 predefinito, Sonnet 5.5, Haiku
