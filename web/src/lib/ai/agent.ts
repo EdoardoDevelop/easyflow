@@ -1,0 +1,304 @@
+// Motore dell'assistente: sceglie la strada (server EasyFlow o, a server spento, direttamente Claude con la chiave di
+// questo dispositivo), fa girare il ciclo con gli strumenti e chiede conferma delle modifiche quando serve.
+// La cronologia passata a Claude si allunga soltanto (mai riscritta): così il ragionamento resta valido tra i turni.
+
+import Anthropic from "@anthropic-ai/sdk";
+import type { User } from "../api";
+import { apiUrl, getToken } from "../config";
+import { getStatus } from "../local/sync";
+import { fmtLongDate } from "../dates";
+import { idbGet, idbSet } from "../local/idb";
+import { MODELS, deviceKey, type AiPrefs, type AiState } from "./prefs";
+import { ToolError, apiTools, checkInput, toolsFor, type ToolDef } from "./tools";
+
+export type Msg = Anthropic.Beta.BetaMessageParam;
+
+export interface Conversation {
+  id: string;
+  title: string;
+  created: string;
+  updated: string;
+  messages: Msg[];
+  /** Esito delle azioni (id del tool_use → testo), per mostrarle nella chat. */
+  actions: Record<string, { label: string; outcome: "done" | "refused" | "error"; detail?: string }>;
+}
+
+export type Route = "server" | "device";
+
+export interface TurnEvents {
+  /** Testo in arrivo (si accumula). */
+  onText: (delta: string) => void;
+  onThinking?: (delta: string) => void;
+  /** Un passo del ciclo è finito: la conversazione è stata aggiornata. */
+  onStep: (c: Conversation) => void;
+  /** Modifica da confermare (modalità «Chiede conferma»). */
+  confirm: (label: string, tool: string) => Promise<boolean>;
+  onRoute?: (r: Route) => void;
+  signal?: AbortSignal;
+}
+
+// ---------------------------------------------------------------- client
+
+/** Verso il server EasyFlow: passano solo le intestazioni ammesse, con l'accesso della persona. */
+const proxyFetch: typeof fetch = (input, init) => {
+  const h = new Headers(init?.headers);
+  const out = new Headers();
+  for (const k of ["content-type", "accept", "anthropic-version", "anthropic-beta"]) {
+    const v = h.get(k);
+    if (v) out.set(k, v);
+  }
+  const t = getToken();
+  if (t) out.set("authorization", `Bearer ${t}`);
+  return fetch(input, { ...init, headers: out, credentials: "omit" });
+};
+
+function serverClient() {
+  return new Anthropic({ apiKey: "easyflow", baseURL: new URL(apiUrl("/ai"), location.href).href, dangerouslyAllowBrowser: true, fetch: proxyFetch, maxRetries: 1 });
+}
+
+function deviceClient(key: string) {
+  return new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 2 });
+}
+
+/** Strade possibili, nell'ordine in cui provarle. */
+export function routes(state: AiState, uid: number): Route[] {
+  const dev = deviceKey(uid);
+  const out: Route[] = [];
+  if (state.has_key && getStatus().online) out.push("server");
+  if (dev) out.push("device");
+  if (state.has_key && !out.includes("server")) out.push("server");
+  return out;
+}
+
+// ---------------------------------------------------------------- istruzioni
+
+export function systemPrompt(me: User, prefs: AiPrefs, team: string): string {
+  const mode =
+    prefs.mode === "advise"
+      ? "Sei in modalità «Solo consigli»: non hai strumenti per modificare i dati. Se una modifica sarebbe utile, proponila a parole indicando il lavoro."
+      : prefs.mode === "confirm"
+        ? "Sei in modalità «Chiede conferma»: quando una modifica è utile o richiesta usa lo strumento; la persona vedrà la proposta e la confermerà o rifiuterà. Se rifiuta, non riproporla uguale."
+        : "Sei in modalità «Autonomo»: fai direttamente le modifiche necessarie per ciò che ti viene chiesto, senza chiedere il permesso per ognuna, ma non inventare lavori o cambi che la persona non ha chiesto né lasciato intendere. Alla fine elenca brevemente cosa hai cambiato.";
+  return [
+    `Sei l'assistente di EasyFlow, il programma con cui il team «${team || "EasyFlow"}» pianifica lavori, cose da fare, progetti e ticket. Parli con ${me.name}${me.title ? ` (${me.title})` : ""}, ruolo ${me.role}.`,
+    `Oggi è ${fmtLongDate(new Date())}. Fuso orario: Europa/Roma.`,
+    "Rispondi sempre in italiano, in modo diretto e pratico, come un collega esperto di pianificazione: frasi brevi, elenchi solo quando aiutano, niente premesse. Usa il Markdown (grassetto per i titoli dei lavori, elenchi puntati).",
+    "Prima di consigliare o modificare, leggi i dati con gli strumenti: non inventare lavori, persone, clienti, ticket o appuntamenti. Indica i lavori con titolo e codice EF-<id>. Se un dato non è disponibile (fonte spenta, server non raggiungibile, Microsoft 365 non collegato) dillo in una riga e prosegui con il resto.",
+    "Quando consigli, dai priorità a: scaduti e urgenti, scadenze di oggi, impegni in calendario (rispetta gli orari occupati), ticket in ritardo, cose bloccate da sbloccare. Tieni conto delle ore disponibili e di quanto è realistico fare in una giornata.",
+    mode,
+    prefs.about.trim() ? `Cose che ${me.name} vuole che tu sappia:\n${prefs.about.trim()}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export const PLAN_PROMPT =
+  "Prepara la mia giornata di oggi. Leggi i miei lavori, la mia giornata, i ticket, il calendario, le email da leggere e le attività di To Do (quelli disponibili). Poi dammi:\n" +
+  "1. **Prima di tutto**: le 3-5 cose più importanti da fare oggi, in ordine, ognuna con il perché in poche parole.\n" +
+  "2. **Programma**: una scaletta oraria realistica che rispetta gli appuntamenti del calendario.\n" +
+  "3. **Da tenere d'occhio**: scadenze dei prossimi giorni, ticket o email che richiedono risposta, cose bloccate.\n" +
+  "4. **Puoi rimandare**: ciò che può aspettare.\n" +
+  "Sii concreto e breve: tutto deve stare in una schermata.";
+
+// ---------------------------------------------------------------- ciclo
+
+function paramsFor(prefs: AiPrefs, system: string, messages: Msg[], tools: ToolDef[]) {
+  const model = MODELS.find((m) => m.id === prefs.model) ?? MODELS[0];
+  const p: Anthropic.Beta.MessageCreateParamsStreaming = {
+    model: model.id,
+    max_tokens: 32000,
+    stream: true,
+    system,
+    messages,
+    tools: apiTools(tools),
+    thinking: { type: "adaptive", display: "summarized" },
+    output_config: { effort: prefs.effort },
+    cache_control: { type: "ephemeral" },
+  } as Anthropic.Beta.MessageCreateParamsStreaming;
+  if (model.fallbacks) Object.assign(p, { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" });
+  return p;
+}
+
+const isConnection = (e: unknown) => e instanceof Anthropic.APIConnectionError && !(e instanceof Anthropic.APIConnectionTimeoutError);
+
+/** Messaggio d'errore comprensibile. */
+export function errorText(e: unknown): string {
+  if (e instanceof Anthropic.AuthenticationError) return "Claude ha rifiutato la chiave: controllala in Impostazioni → Assistente.";
+  if (e instanceof Anthropic.PermissionDeniedError)
+    return "La chiave non ha accesso a questo modello: scegline un altro in Impostazioni → Assistente.";
+  if (e instanceof Anthropic.RateLimitError) return "Troppe richieste a Claude in poco tempo: riprova tra un minuto.";
+  if (e instanceof Anthropic.BadRequestError) return `Richiesta rifiutata da Claude: ${e.message}`;
+  if (e instanceof Anthropic.APIConnectionError) return "Claude non è raggiungibile: controlla la connessione a internet.";
+  if (e instanceof Anthropic.APIError) return `Errore di Claude (${e.status ?? "rete"}): ${e.message}`;
+  if (e instanceof Error && e.name === "AbortError") return "Interrotto.";
+  return e instanceof Error ? e.message : String(e);
+}
+
+/**
+ * Un turno: aggiunge il messaggio della persona e continua finché Claude non ha finito (strumenti compresi).
+ * Restituisce la conversazione aggiornata.
+ */
+export async function runTurn(
+  conv: Conversation,
+  userContent: string,
+  ctx: { me: User; state: AiState; team: string; readOnly?: boolean },
+  ev: TurnEvents,
+): Promise<Conversation> {
+  const { me, state } = ctx;
+  const prefs = state.prefs;
+  const tools = toolsFor(prefs.mode, prefs.sources, ctx.readOnly);
+  const system = systemPrompt(me, ctx.readOnly ? { ...prefs, mode: "advise" } : prefs, ctx.team);
+  let c: Conversation = { ...conv, messages: [...conv.messages, { role: "user", content: userContent }], actions: { ...conv.actions } };
+  if (!c.title) c.title = userContent.slice(0, 60);
+  ev.onStep(c);
+
+  const order = routes(state, me.id);
+  if (!order.length) throw new Error("Inserisci la tua chiave di Claude in Impostazioni → Assistente.");
+  let route = 0;
+
+  for (let step = 0; step < 25; step++) {
+    let msg: Anthropic.Beta.BetaMessage | null = null;
+    while (!msg) {
+      const r = order[route];
+      ev.onRoute?.(r);
+      const client = r === "server" ? serverClient() : deviceClient(deviceKey(me.id)!);
+      try {
+        const stream = client.beta.messages.stream(paramsFor(prefs, system, c.messages, tools), { signal: ev.signal });
+        stream.on("text", (d) => ev.onText(d));
+        if (ev.onThinking) stream.on("thinking", (d) => ev.onThinking!(d));
+        msg = await stream.finalMessage();
+      } catch (e) {
+        // Server spento a metà: si passa alla chiave del dispositivo, se c'è.
+        if (isConnection(e) && route + 1 < order.length) {
+          route++;
+          continue;
+        }
+        throw e;
+      }
+    }
+    c = {
+      ...c,
+      messages: [...c.messages, { role: "assistant", content: msg.content as Anthropic.Beta.BetaContentBlockParam[] }],
+      updated: new Date().toISOString(),
+    };
+    ev.onStep(c);
+    if (msg.stop_reason === "refusal") {
+      ev.onText("\n\n_Claude non ha risposto a questa richiesta per le sue regole di sicurezza: prova a riformularla._");
+      return c;
+    }
+    if (msg.stop_reason === "max_tokens") {
+      ev.onText("\n\n_La risposta è stata troncata perché troppo lunga._");
+      return c;
+    }
+    if (msg.stop_reason !== "tool_use") return c;
+
+    const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+    for (const b of msg.content) {
+      if (b.type !== "tool_use") continue;
+      const t = tools.find((x) => x.name === b.name);
+      const input = b.input as Record<string, unknown>;
+      const fail = (text: string, outcome: "refused" | "error" = "error", label = b.name) => {
+        results.push({ type: "tool_result", tool_use_id: b.id, content: text, is_error: outcome === "error" });
+        c.actions[b.id] = { label, outcome, detail: text };
+      };
+      if (!t) {
+        fail(`Strumento «${b.name}» non disponibile`);
+        continue;
+      }
+      const bad = checkInput(t, input);
+      if (bad) {
+        fail(bad);
+        continue;
+      }
+      let label = t.name;
+      try {
+        label = t.describe(input, { me });
+      } catch {
+        /* descrizione non disponibile */
+      }
+      if (t.write && prefs.mode === "confirm" && !(await ev.confirm(label, t.name))) {
+        fail("La persona ha rifiutato questa modifica: non rifarla, chiedi se vuole qualcosa di diverso.", "refused", label);
+        continue;
+      }
+      try {
+        const out = await t.run(input, { me });
+        results.push({ type: "tool_result", tool_use_id: b.id, content: JSON.stringify(out ?? { ok: true }) });
+        if (t.write) c.actions[b.id] = { label, outcome: "done" };
+      } catch (e) {
+        fail(e instanceof ToolError || e instanceof Error ? e.message : String(e), "error", label);
+      }
+    }
+    c = { ...c, messages: [...c.messages, { role: "user", content: results }] };
+    ev.onStep(c);
+  }
+  return c;
+}
+
+// ---------------------------------------------------------------- conversazioni salvate (su questo dispositivo)
+
+const chatsKey = (uid: number) => `ai_chats_${uid}`;
+
+export async function loadChats(uid: number): Promise<Conversation[]> {
+  try {
+    return ((await idbGet<Conversation[]>(chatsKey(uid))) ?? []).sort((a, b) => b.updated.localeCompare(a.updated));
+  } catch {
+    return [];
+  }
+}
+
+export async function saveChat(uid: number, c: Conversation) {
+  const list = (await loadChats(uid)).filter((x) => x.id !== c.id);
+  await idbSet(chatsKey(uid), [c, ...list].slice(0, 100));
+}
+
+export async function deleteChat(uid: number, id: string) {
+  await idbSet(
+    chatsKey(uid),
+    (await loadChats(uid)).filter((x) => x.id !== id),
+  );
+}
+
+export function newConversation(): Conversation {
+  const now = new Date().toISOString();
+  return {
+    id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    title: "",
+    created: now,
+    updated: now,
+    messages: [],
+    actions: {},
+  };
+}
+
+// ---------------------------------------------------------------- giornata consigliata
+
+export interface DayPlan {
+  day: string;
+  text: string;
+  at: string;
+  conv: Conversation;
+}
+
+const planKey = (uid: number) => `ai_plan_${uid}`;
+export const loadPlan = async (uid: number) => {
+  try {
+    return (await idbGet<DayPlan>(planKey(uid))) ?? null;
+  } catch {
+    return null;
+  }
+};
+export const savePlan = (uid: number, p: DayPlan) => idbSet(planKey(uid), p);
+
+/** Testo dell'ultima risposta dell'assistente. */
+export function lastText(c: Conversation): string {
+  for (let i = c.messages.length - 1; i >= 0; i--) {
+    const m = c.messages[i];
+    if (m.role !== "assistant" || typeof m.content === "string") continue;
+    const t = m.content
+      .filter((b) => b.type === "text")
+      .map((b) => (b as { text: string }).text)
+      .join("");
+    if (t.trim()) return t;
+  }
+  return "";
+}

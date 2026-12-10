@@ -199,7 +199,7 @@ export const SHORTCUTS: [string, string][] = [
   ["?", "Questo elenco"],
 ];
 
-const GOTO: Record<string, string> = { d: "/", f: "/da-fare", b: "/da-fare", l: "/lavori", t: "/timeline", s: "/timesheet", k: "/ticket" };
+const GOTO: Record<string, string> = { a: "/assistente", d: "/", f: "/da-fare", b: "/da-fare", l: "/lavori", t: "/timeline", s: "/timesheet", k: "/ticket" };
 
 /** È in corso la scrittura in un campo, o è aperta una finestra: le scorciatoie a una lettera non valgono. */
 function busy(e: KeyboardEvent) {

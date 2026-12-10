@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { ZammadCard, ZammadTeamCard } from "../components/Zammad";
 import { M365Card, M365TeamCard } from "../components/Microsoft365";
 import { VpnCard } from "../components/Vpn";
+import { AiSettingsSection } from "../components/AiSettings";
 import { ServerUpdateSection } from "../components/ServerUpdate";
 import { ask } from "../components/confirm";
 import { useLocation, useSearchParams } from "react-router";
 import {
   Archive,
+  Bot,
   ArchiveRestore,
   ArrowDown,
   ArrowUp,
@@ -46,7 +48,7 @@ import { DisplayConfigCard, DisplayConfigEditor } from "../components/DisplayCon
 import { parseDisplayConfig } from "../lib/displayConfig";
 import { toast } from "../components/toast";
 
-type SectionKey = "profilo" | "collegamenti" | "dispositivo" | "generali" | "persone" | "categorie" | "integrazioni" | "schermi" | "server";
+type SectionKey = "profilo" | "assistente" | "collegamenti" | "dispositivo" | "generali" | "persone" | "categorie" | "integrazioni" | "schermi" | "server";
 
 interface Section {
   key: SectionKey;
@@ -62,6 +64,7 @@ const GROUPS: { label: string; sections: Section[] }[] = [
     label: "Personali",
     sections: [
       { key: "profilo", label: "Profilo", icon: UserRound, hint: "Nome, email, password e tema" },
+      { key: "assistente", label: "Assistente", icon: Bot, hint: "Il tuo assistente: chiave di Claude, modalità, modello ed efficienza" },
       { key: "collegamenti", label: "I tuoi collegamenti", icon: Plug, hint: "Il tuo account Microsoft 365, Zammad e Claude" },
       { key: "dispositivo", label: "Questo dispositivo", icon: MonitorSmartphone, hint: isDesktop ? "Sincronizzazione, VPN, versione e aggiornamenti" : "Sincronizzazione e versione" },
     ],
@@ -143,6 +146,7 @@ export function SettingsPage() {
             <p className="text-body-md text-muted">{current.hint}</p>
           </div>
           {current.key === "profilo" && <ProfileSection />}
+          {current.key === "assistente" && <AiSettingsSection />}
           {current.key === "collegamenti" && (
             <>
               <M365Card />

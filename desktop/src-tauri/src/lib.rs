@@ -41,6 +41,8 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        // Ticket di Zammad a server EasyFlow spento (web/src/lib/zammadDirect.ts).
+        .plugin(tauri_plugin_http::init())
         .invoke_handler(tauri::generate_handler![vpn::vpn_clients, vpn::vpn_connect])
         .setup(|app| {
             let open = MenuItem::with_id(app, "open", "Apri EasyFlow", true, None::<&str>)?;

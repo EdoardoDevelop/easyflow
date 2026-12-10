@@ -1578,3 +1578,67 @@ async fn aggiornamento_del_server_dall_app() {
     assert_eq!((v["agent"]["alive"].as_bool(), v["config"]["hour"].as_u64()), (Some(true), Some(4)));
     assert_eq!(v["status"]["message"], "Aggiornato alla 9.9.9");
 }
+
+// ------------------------------------------------------------------ assistente
+
+#[tokio::test]
+async fn assistente_chiave_preferenze_e_inoltro() {
+    use axum::{
+        http::HeaderMap,
+        routing::{get, post},
+        Json, Router,
+    };
+    // Finto Claude: accetta solo la chiave giusta e restituisce chi ha chiamato con quali intestazioni.
+    const KEY: &str = "sk-ant-prova-0000000000000000000000000000-abcd";
+    let ok = |h: &HeaderMap| h.get("x-api-key").and_then(|v| v.to_str().ok()) == Some(KEY);
+    let fake = Router::new()
+        .route(
+            "/v1/models",
+            get(move |h: HeaderMap| async move {
+                if ok(&h) {
+                    (StatusCode::OK, Json(json!({ "data": [] })))
+                } else {
+                    (StatusCode::UNAUTHORIZED, Json(json!({})))
+                }
+            }),
+        )
+        .route(
+            "/v1/messages",
+            post(move |h: HeaderMap, Json(b): Json<Value>| async move {
+                let beta = h.get("anthropic-beta").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+                Json(json!({ "ok": ok(&h), "model": b["model"], "beta": beta }))
+            }),
+        );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(l, fake).await.unwrap() });
+    std::env::set_var("EASYFLOW_ANTHROPIC_API", format!("http://127.0.0.1:{port}"));
+
+    let a = app().await;
+    let v = a.ok("GET", "/api/ai", None).await;
+    assert_eq!(v["has_key"], false);
+    // Senza chiave niente inoltro; chiavi malformate o rifiutate non vengono salvate.
+    assert_eq!(a.req("POST", "/api/ai/v1/messages", Some(json!({ "model": "m" }))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(a.req("PUT", "/api/ai/key", Some(json!({ "key": "abc" }))).await.0, StatusCode::BAD_REQUEST);
+    let wrong = format!("{}x", &KEY[..KEY.len() - 1]);
+    assert_eq!(a.req("PUT", "/api/ai/key", Some(json!({ "key": wrong }))).await.0, StatusCode::BAD_REQUEST);
+
+    let v = a.ok("PUT", "/api/ai/key", Some(json!({ "key": format!("  {KEY} ") }))).await;
+    assert_eq!((v["has_key"].as_bool(), v["key_hint"].as_str()), (Some(true), Some("abcd")));
+    assert!(!v.to_string().contains("sk-ant-"), "la chiave non torna mai indietro");
+
+    let v = a.ok("PUT", "/api/ai/prefs", Some(json!({ "model": "claude-opus-5-5", "mode": "confirm" }))).await;
+    assert_eq!(v["prefs"]["mode"], "confirm");
+    assert_eq!(a.req("PUT", "/api/ai/prefs", Some(json!([1, 2]))).await.0, StatusCode::BAD_REQUEST);
+
+    // Le preferenze sono personali: un'altra persona non le vede.
+    let (_, member) = a.member("ai@prova.test").await;
+    let (_, v) = call(&a.router, "GET", "/api/ai", Some(&member), None).await;
+    assert_eq!((v["has_key"].as_bool(), v["prefs"].as_object().map(|o| o.len())), (Some(false), Some(0)));
+
+    let v = a.ok("POST", "/api/ai/v1/messages", Some(json!({ "model": "claude-opus-5-5", "max_tokens": 10, "messages": [] }))).await;
+    assert_eq!((v["ok"].as_bool(), v["model"].as_str()), (Some(true), Some("claude-opus-5-5")));
+
+    a.ok("DELETE", "/api/ai/key", None).await;
+    assert_eq!(a.ok("GET", "/api/ai", None).await["has_key"], false);
+}

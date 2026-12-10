@@ -1,0 +1,131 @@
+// «Giornata consigliata»: una volta al giorno l'assistente legge lavori, giornata, ticket, calendario, email e To Do
+// e propone cosa fare e in che ordine. Solo lettura (non modifica nulla); si rigenera a richiesta e si può
+// continuare nella chat. Il piano resta su questo dispositivo, così si rilegge anche offline.
+
+import { useEffect, useRef, useState } from "react";
+import { RefreshCw, MessageSquare, Sparkles } from "lucide-react";
+import { useMe, useSettings } from "../lib/hooks";
+import { todayISO } from "../lib/dates";
+import { aiReady, useAi } from "../lib/ai/prefs";
+import {
+  PLAN_PROMPT,
+  errorText,
+  lastText,
+  loadPlan,
+  newConversation,
+  runTurn,
+  saveChat,
+  savePlan,
+  type Conversation,
+  type DayPlan,
+} from "../lib/ai/agent";
+import { Markdown } from "./Markdown";
+import { Button, Card } from "./ui";
+
+/** Una sola generazione automatica per giorno e per dispositivo, anche se la pagina si riapre. */
+const autoKey = (uid: number) => `ef_ai_plan_auto_${uid}`;
+
+export function DayPlanCard({ onContinue, compact }: { onContinue?: (c: Conversation) => void; compact?: boolean }) {
+  const me = useMe().data!;
+  const ai = useAi(me.id);
+  const team = useSettings().data?.team_name ?? "";
+  const [plan, setPlan] = useState<DayPlan | null | undefined>(undefined);
+  const [live, setLive] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const started = useRef(false);
+  const today = todayISO();
+  const state = ai.data;
+  const ready = aiReady(state, me.id) && !!state?.prefs.plan;
+
+  const generate = async () => {
+    if (!state || busy) return;
+    setBusy(true);
+    setError(null);
+    setLive("");
+    try {
+      const conv = await runTurn(
+        newConversation(),
+        PLAN_PROMPT,
+        { me, state, team, readOnly: true },
+        { onText: (d) => setLive((t) => t + d), onStep: () => setLive(""), confirm: async () => false },
+      );
+      const p: DayPlan = {
+        day: todayISO(),
+        text: lastText(conv),
+        at: new Date().toISOString(),
+        conv: { ...conv, title: `Giornata del ${todayISO()}` },
+      };
+      await savePlan(me.id, p);
+      setPlan(p);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+      setLive("");
+    }
+  };
+
+  useEffect(() => {
+    void loadPlan(me.id).then(setPlan);
+  }, [me.id]);
+
+  useEffect(() => {
+    if (!ready || plan === undefined || started.current) return;
+    if (plan?.day === today) return;
+    try {
+      if (localStorage.getItem(autoKey(me.id)) === today) return;
+      localStorage.setItem(autoKey(me.id), today);
+    } catch {
+      /* archiviazione non disponibile */
+    }
+    started.current = true;
+    void generate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, plan, today]);
+
+  if (!ready) return null;
+  const current = plan?.day === today ? plan : null;
+  const text = busy ? live : (current?.text ?? "");
+
+  return (
+    <Card
+      title="Giornata consigliata"
+      icon={Sparkles}
+      tone="violet"
+      actions={
+        <div className="flex items-center gap-1">
+          {current && onContinue && !busy && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={async () => {
+                await saveChat(me.id, current.conv);
+                onContinue(current.conv);
+              }}
+            >
+              <MessageSquare size={14} /> Continua nella chat
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => void generate()} disabled={busy} aria-label="Rigenera">
+            <RefreshCw size={14} className={busy ? "animate-spin" : undefined} /> {busy ? "Preparo…" : current ? "Rigenera" : "Prepara"}
+          </Button>
+        </div>
+      }
+      bodyClass={compact ? "max-h-96 overflow-y-auto p-4" : "p-4"}
+    >
+      {text ? (
+        <Markdown text={text} className="text-fg" />
+      ) : busy ? (
+        <p className="animate-pulse text-body-sm text-muted">Leggo lavori, ticket, calendario ed email…</p>
+      ) : error ? (
+        <p className="text-body-sm text-danger">{error}</p>
+      ) : plan ? (
+        <p className="text-body-sm text-muted">Il piano di oggi non è ancora pronto: premi «Prepara».</p>
+      ) : (
+        <p className="text-body-sm text-muted">Premi «Prepara» per avere il piano della giornata.</p>
+      )}
+      {error && text && <p className="mt-2 text-body-sm text-danger">{error}</p>}
+    </Card>
+  );
+}

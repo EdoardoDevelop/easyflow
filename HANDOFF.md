@@ -59,6 +59,25 @@ Aggiornato al 10 dicembre 2026, versione **0.5.12** (l'app si chiamava TeamFlow 
   impostazioni (`display_config`) e applicata dagli schermi con la sincronizzazione. Chiave revocata: il dispositivo
   cancella chiave e dati e torna all'accesso (prima restava bloccato in modalità schermo).
 
+- **Assistente** (dopo la 0.5.12, non ancora rilasciato): pagina `/assistente` (chat, conversazioni salvate in
+  IndexedDB sul dispositivo, «Giornata consigliata» in cima e nella Dashboard) e Impostazioni → Assistente, tutto
+  personale: chiave di Claude (`server/src/ai.rs`, migrazione 0019 `user_ai`, cifrata come i token di Zammad, mai
+  restituita), modalità (Solo consigli / Chiede conferma / Autonomo), modello (Opus 5.5 predefinito, Sonnet 5.5, Haiku
+  5.5, Fable 5.2), efficienza (`output_config.effort`), fonti, «Cosa deve sapere di te», assistente come pagina iniziale
+  (la Dashboard va su `/dashboard`). Il ciclo con gli strumenti gira nel client (`web/src/lib/ai/`: `tools.ts` lavora
+  sulla copia locale con le stesse regole dell'interfaccia, `agent.ts` con `@anthropic-ai/sdk`, caricato solo con la
+  pagina). Strada: `POST /api/ai/v1/messages` (il server aggiunge la chiave e inoltra lo streaming; CORS ammette
+  `anthropic-version`/`anthropic-beta`); a server spento, direttamente a Claude con la copia della chiave che la persona
+  ha scelto di tenere sul dispositivo (localStorage). Calendario, email non lette e To Do da `GET /api/m365/context`
+  (email solo con `m365_mail` = 1 in Integrazioni → Microsoft 365 e permesso `Mail.Read` in Entra ID; chi era già
+  collegato deve ricollegarsi). Ticket e Microsoft 365 hanno una copia sul dispositivo per quando il server è spento.
+  Test del server con un finto Claude (`assistente_chiave_preferenze_e_inoltro`); anteprima con un finto Claude in
+  streaming. Da provare con una chiave vera, anche la strada diretta a server spento.
+- **Ticket a server spento** (stesso rilascio): `web/src/lib/zammadDirect.ts` risponde alle rotte `/zammad/…` come il
+  server quando la VPS non risponde e sul dispositivo c'è l'accesso diretto (Impostazioni → I tuoi collegamenti →
+  Zammad → «Ticket anche a server spento», token solo in localStorage). Funziona nell'app desktop (`tauri-plugin-http`
+  ~2.7, chiamate da Rust): dal browser Zammad non ammette l'intestazione `Authorization` nel CORS. Creare lavori da un
+  ticket e collegare/scollegare restano solo col server.
 - **Panoramica e Tutti i lavori da fare sullo schermo** (0.5.12): due pagine nuove in `Display.tsx`
   (`overviewScreens`, `allScreens`), chiavi `panoramica` e `lavori` in `displayConfig.ts`, opzione `all.group`
   (persona, stato, cliente). Contano tutti i lavori aperti, compresi i «Da fare» senza data, che le altre pagine

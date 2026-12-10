@@ -1,0 +1,179 @@
+//! Assistente di EasyFlow: preferenze e chiave di Claude di ogni persona, e inoltro delle richieste a Claude.
+//!
+//! Il ciclo dell'assistente (strumenti sui dati, conferme) gira nel client, così funziona anche a server spento con la
+//! copia locale. Quando il server risponde, il client manda qui le richieste a Claude: il server aggiunge la chiave
+//! personale (cifrata, mai restituita) e inoltra il flusso così com'è. Nessun contenuto finisce nei log.
+
+use std::time::Duration;
+
+use axum::{
+    body::{Body, Bytes},
+    extract::State,
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::{
+    api::now,
+    auth::CurrentUser,
+    error::{bad, AppError, AppResult},
+    zammad::{seal, server_key, unseal},
+    AppState,
+};
+
+const MAX_PREFS: usize = 8000;
+
+fn api_base() -> String {
+    crate::env("ANTHROPIC_API").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "https://api.anthropic.com".into())
+}
+
+fn http() -> &'static reqwest::Client {
+    static C: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    C.get_or_init(|| {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(15))
+            .user_agent("EasyFlow")
+            .build()
+            .expect("client HTTP")
+    })
+}
+
+fn personal(u: &CurrentUser) -> AppResult<()> {
+    if u.api_key || u.display {
+        return Err(bad("L'assistente si usa dall'app, con il proprio accesso"));
+    }
+    Ok(())
+}
+
+async fn row(s: &AppState, user: i64) -> AppResult<Option<(Option<Vec<u8>>, String, String)>> {
+    Ok(sqlx::query_as("SELECT key_enc, key_hint, prefs FROM user_ai WHERE user_id = ?").bind(user).fetch_optional(&s.db).await?)
+}
+
+/// Stato per la persona: se c'è la chiave (solo le ultime cifre) e le preferenze.
+pub async fn get_ai(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<Value>> {
+    personal(&u)?;
+    let r = row(&s, u.id).await?;
+    let (has_key, hint, prefs) = match r {
+        Some((k, hint, prefs)) => (k.is_some(), hint, serde_json::from_str::<Value>(&prefs).unwrap_or(json!({}))),
+        None => (false, String::new(), json!({})),
+    };
+    Ok(Json(json!({ "has_key": has_key, "key_hint": if has_key { hint } else { String::new() }, "prefs": prefs })))
+}
+
+pub async fn put_prefs(State(s): State<AppState>, u: CurrentUser, Json(prefs): Json<Value>) -> AppResult<Json<Value>> {
+    personal(&u)?;
+    let text = prefs.to_string();
+    if !prefs.is_object() || text.len() > MAX_PREFS {
+        return Err(bad("Preferenze dell'assistente non valide"));
+    }
+    sqlx::query(
+        "INSERT INTO user_ai (user_id, prefs, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET prefs = excluded.prefs, updated_at = excluded.updated_at",
+    )
+    .bind(u.id)
+    .bind(&text)
+    .bind(now())
+    .execute(&s.db)
+    .await?;
+    get_ai(State(s), u).await
+}
+
+#[derive(Deserialize)]
+pub struct KeyBody {
+    key: String,
+}
+
+/// Forma di una chiave API di Claude: stesso controllo del client (`aiKeyError` in web/src/lib/ai/prefs.ts).
+pub(crate) fn check_key(key: &str) -> AppResult<()> {
+    if !key.starts_with("sk-ant-") || key.len() < 30 || key.len() > 300 || !key.chars().all(|c| c.is_ascii_graphic()) {
+        return Err(bad("Chiave di Claude non valida: deve iniziare con sk-ant- (Claude Console → API keys)"));
+    }
+    Ok(())
+}
+
+/// Prova la chiave con una richiesta che non costa nulla (elenco dei modelli).
+async fn verify(key: &str) -> AppResult<()> {
+    let res = http()
+        .get(format!("{}/v1/models?limit=1", api_base()))
+        .header("x-api-key", key)
+        .header("anthropic-version", "2023-06-01")
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|_| bad("Claude non risponde: riprova tra poco"))?;
+    match res.status().as_u16() {
+        200 => Ok(()),
+        401 | 403 => Err(bad("Claude ha rifiutato la chiave: controlla di averla copiata tutta e che sia attiva")),
+        c => Err(bad(format!("Claude ha risposto con un errore ({c}): riprova tra poco"))),
+    }
+}
+
+pub async fn put_key(State(s): State<AppState>, u: CurrentUser, Json(b): Json<KeyBody>) -> AppResult<Json<Value>> {
+    personal(&u)?;
+    let key = b.key.trim().to_string();
+    check_key(&key)?;
+    verify(&key).await?;
+    let sealed = seal(&server_key(&s.files_dir)?, &key)?;
+    let hint: String = key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+    sqlx::query(
+        "INSERT INTO user_ai (user_id, key_enc, key_hint, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET key_enc = excluded.key_enc, key_hint = excluded.key_hint, updated_at = excluded.updated_at",
+    )
+    .bind(u.id)
+    .bind(sealed)
+    .bind(hint)
+    .bind(now())
+    .execute(&s.db)
+    .await?;
+    get_ai(State(s), u).await
+}
+
+pub async fn delete_key(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<Value>> {
+    personal(&u)?;
+    sqlx::query("UPDATE user_ai SET key_enc = NULL, key_hint = '', updated_at = ? WHERE user_id = ?")
+        .bind(now())
+        .bind(u.id)
+        .execute(&s.db)
+        .await?;
+    get_ai(State(s), u).await
+}
+
+/// `POST /api/ai/v1/messages`: inoltra la richiesta a Claude con la chiave della persona e restituisce la risposta
+/// (anche in streaming) senza leggerla. Passano solo le intestazioni `anthropic-version` e `anthropic-beta`.
+pub async fn messages(State(s): State<AppState>, u: CurrentUser, h: HeaderMap, body: Bytes) -> AppResult<Response> {
+    personal(&u)?;
+    let key = match row(&s, u.id).await? {
+        Some((Some(sealed), _, _)) => {
+            unseal(&server_key(&s.files_dir)?, &sealed).ok_or_else(|| bad("Chiave di Claude non leggibile: inseriscila di nuovo"))?
+        }
+        _ => return Err(bad("Inserisci prima la tua chiave di Claude (Impostazioni → Assistente)")),
+    };
+    if serde_json::from_slice::<Value>(&body).map(|v| !v.is_object()).unwrap_or(true) {
+        return Err(bad("Richiesta all'assistente non valida"));
+    }
+    let header_of = |name: &str| h.get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let mut req = http()
+        .post(format!("{}/v1/messages", api_base()))
+        .header("x-api-key", key)
+        .header("anthropic-version", header_of("anthropic-version").unwrap_or_else(|| "2023-06-01".into()))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(body);
+    if let Some(b) = header_of("anthropic-beta") {
+        req = req.header("anthropic-beta", b);
+    }
+    let res = req.send().await.map_err(|_| AppError::Conflict("Claude non risponde: controlla la connessione del server".into()))?;
+    let status = StatusCode::from_u16(res.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let ctype = res.headers().get(header::CONTENT_TYPE).cloned();
+    let mut out = Response::builder().status(status).header(header::CACHE_CONTROL, "no-store").header("x-accel-buffering", "no");
+    if let Some(c) = ctype {
+        out = out.header(header::CONTENT_TYPE, c);
+    }
+    if let Some(id) = res.headers().get("request-id").cloned() {
+        out = out.header("request-id", id);
+    }
+    Ok(out.body(Body::from_stream(res.bytes_stream())).map_err(|e| AppError::Internal(e.into()))?.into_response())
+}

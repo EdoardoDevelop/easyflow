@@ -87,6 +87,11 @@ pub fn routes() -> Router<AppState> {
         .route("/m365/connect", post(crate::m365::connect))
         .route("/m365/callback", get(crate::m365::callback))
         .route("/m365/options", put(crate::m365::options))
+        .route("/m365/context", get(crate::m365::context))
+        .route("/ai", get(crate::ai::get_ai))
+        .route("/ai/prefs", put(crate::ai::put_prefs))
+        .route("/ai/key", put(crate::ai::put_key).delete(crate::ai::delete_key))
+        .route("/ai/v1/messages", post(crate::ai::messages).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)))
         .route("/m365/sync", post(crate::m365::sync_now))
         .route("/m365/connection", axum::routing::delete(crate::m365::disconnect))
         .route("/tasks", get(list_tasks))
@@ -1555,7 +1560,7 @@ async fn list_activity(State(s): State<AppState>, _u: CurrentUser, Query(q): Que
 // ---------------------------------------------------------------- settings
 
 const SETTING_KEYS: &[&str] =
-    &["team_name", "weekly_capacity", "billable_flag", "timesheet_approval", "display_config", "zammad_url", "zammad_group"];
+    &["team_name", "weekly_capacity", "billable_flag", "timesheet_approval", "display_config", "zammad_url", "zammad_group", "m365_mail"];
 
 /// Configurazione degli schermi in ufficio: oggetto JSON di al massimo 8000 caratteri. I singoli valori li
 /// normalizza lo schermo (`parseDisplayConfig` in web/src/lib/displayConfig.ts); stesso controllo di

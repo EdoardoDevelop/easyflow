@@ -22,6 +22,8 @@ import {
   type ZammadStatus,
   type ZammadTicket,
 } from "../lib/zammad";
+import { isDesktop } from "../lib/config";
+import { directAccess, disableDirect, enableDirect, knownZammadUrl, useDirectAccessVersion } from "../lib/zammadDirect";
 import { ask } from "./confirm";
 import { toast } from "./toast";
 import { Button, Card, ErrorBox, Field, IconTile, Modal, cx } from "./ui";
@@ -242,7 +244,94 @@ export function ZammadCard() {
           </form>
         </div>
       )}
+      {(saved || directAccess()) && <ZammadDirectBox saved={saved} />}
     </Card>
+  );
+}
+
+/** Accesso diretto a Zammad da questo dispositivo, per i ticket a server EasyFlow spento (lib/zammadDirect.ts). */
+function ZammadDirectBox({ saved }: { saved: string }) {
+  useDirectAccessVersion();
+  const acc = directAccess();
+  const [url, setUrl] = useState(saved || knownZammadUrl());
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => {
+    if (saved) setUrl(saved);
+  }, [saved]);
+  const enable = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const a = await enableDirect(url, token);
+      setToken("");
+      toast(`Accesso diretto attivo su questo dispositivo come ${a.name}`);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const disable = async () => {
+    if (
+      await ask({
+        title: "Disattivare l'accesso diretto?",
+        message: "Il token viene cancellato da questo dispositivo. A server spento la pagina Ticket non funzionerà più.",
+        confirmLabel: "Disattiva",
+      })
+    )
+      disableDirect();
+  };
+  return (
+    <div className="space-y-3 border-t border-line pt-4">
+      <p className="text-body-md font-medium">Ticket anche a server spento (questo dispositivo)</p>
+      <p className="text-body-sm text-muted">
+        Se il server EasyFlow non risponde ma c'è internet, la pagina Ticket parla direttamente con Zammad. Serve un token di Zammad scritto
+        qui: resta <strong>solo su questo dispositivo</strong> (non va al server e non viene mai scaricato da lì). Collegare lavori e ticket
+        richiede comunque il server.
+        {!isDesktop && " Funziona nell'app desktop: dal browser Zammad di solito non accetta chiamate dirette (CORS)."}
+      </p>
+      {acc ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-2 rounded-md bg-success-bg px-2.5 py-1 text-body-sm font-medium text-success-text">
+            <LifeBuoy size={14} /> Attivo come {acc.name || "utente Zammad"} su {acc.url.replace(/^https?:\/\//, "")}
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => void disable()}>
+            <Unlink size={14} /> Disattiva
+          </Button>
+        </div>
+      ) : (
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void enable();
+          }}
+        >
+          {!saved && (
+            <input
+              className="input max-w-xs flex-1"
+              placeholder="https://supporto.azienda.it"
+              aria-label="Indirizzo di Zammad"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
+          )}
+          <input
+            type="password"
+            autoComplete="off"
+            className="input max-w-md flex-1"
+            placeholder="Token di Zammad (ticket.agent)"
+            aria-label="Token di Zammad per questo dispositivo"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+          />
+          <Button disabled={busy || token.trim().length < 10 || !url.trim()}>{busy ? "Verifica…" : "Attiva su questo dispositivo"}</Button>
+        </form>
+      )}
+      <ErrorBox error={error} />
+    </div>
   );
 }
 

@@ -17,6 +17,7 @@ import {
   Clock,
   FolderKanban,
   Inbox,
+  Bot,
   LayoutDashboard,
   LifeBuoy,
   ListTodo,
@@ -33,6 +34,7 @@ import {
 } from "lucide-react";
 import { useItems, useLookups, useMe, useSettings } from "../lib/hooks";
 import { useMyDayToday } from "../lib/myDay";
+import { useAi } from "../lib/ai/prefs";
 import { ROLE_LABEL } from "../lib/labels";
 import { useDialogs } from "./dialogs";
 import { Avatar, Button, cx } from "./ui";
@@ -43,6 +45,7 @@ import { setTheme, useTheme } from "../lib/theme";
 
 /** `keys`: scorciatoia da tastiera per arrivarci (G poi la lettera), mostrata al passaggio del mouse. */
 const NAV: { to: string; label: string; icon: typeof Sun; end?: boolean; also?: string[]; keys?: string }[] = [
+  { to: "/assistente", label: "Assistente", icon: Bot, keys: "G A" },
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true, keys: "G D" },
   { to: "/oggi", label: "La mia giornata", icon: Sun },
   { to: "/da-fare", label: "Da fare", icon: Inbox, keys: "G F" },
@@ -76,7 +79,11 @@ const SECTIONS: [string, string, string][] = [
 function Breadcrumb() {
   const { pathname, search } = useLocation();
   const L = useLookups();
-  if (pathname === "/") return <Crumb a="Dashboard" b="Panoramica operativa" />;
+  const me = useMe().data;
+  const ai = useAi(me?.id ?? 0).data?.prefs;
+  const aiHome = !!ai?.enabled && !!ai.home;
+  if (pathname === "/assistente" || (pathname === "/" && aiHome)) return <Crumb a="Assistente" b="Piano della giornata e chat" />;
+  if (pathname === "/" || pathname === "/dashboard") return <Crumb a="Dashboard" b="Panoramica operativa" />;
   const item = pathname.match(/^\/lavori\/(\d+)/);
   if (item) return <Crumb a="Tutti i lavori" to="/lavori" b={`EF-${item[1]}`} />;
   const proj = pathname.match(/^\/progetti\/(\d+)/);
@@ -269,6 +276,13 @@ export function Layout() {
   const team = settings?.team_name;
   // «Ticket» solo quando l'amministratore ha collegato Zammad.
   const zammad = !!settings?.zammad_url?.trim();
+  // Con l'assistente come pagina iniziale, «/» è l'assistente e la Dashboard si sposta su /dashboard.
+  const meId = useMe().data?.id ?? 0;
+  const aiPrefs = useAi(meId).data?.prefs;
+  const aiHome = !!aiPrefs?.enabled && !!aiPrefs.home;
+  const navItems = NAV.filter((n) => zammad || n.to !== "/ticket").map((n) =>
+    !aiHome ? n : n.to === "/" ? { ...n, to: "/dashboard", end: false } : n.to === "/assistente" ? { ...n, to: "/", end: true } : n,
+  );
   const { openWorkItem } = useDialogs();
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
@@ -291,7 +305,7 @@ export function Layout() {
 
   const nav = (
     <nav className="flex flex-col gap-0.5 overflow-y-auto p-3" aria-label="Navigazione principale">
-      {NAV.filter((n) => zammad || n.to !== "/ticket").map(({ to, label, icon: Icon, end, also, keys }) => {
+      {navItems.map(({ to, label, icon: Icon, end, also, keys }) => {
         const extra = also?.some((p) => pathname.startsWith(p));
         return (
           <NavLink

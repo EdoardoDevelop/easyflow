@@ -1,0 +1,407 @@
+// «Assistente»: la chat con l'assistente di EasyFlow (Claude) sui dati del team, le conversazioni salvate su questo
+// dispositivo e, in cima, la giornata consigliata. Le modifiche passano dalle stesse regole dell'interfaccia e, in
+// modalità «Chiede conferma», aspettano il sì.
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import type Anthropic from "@anthropic-ai/sdk";
+import { Bot, Brain, Check, CloudOff, MessageSquarePlus, PanelLeft, Send, Settings2, Square, Trash2, Wrench, X } from "lucide-react";
+import { useMe, useSettings } from "../lib/hooks";
+import { fmtAgo } from "../lib/dates";
+import { EFFORTS, MODELS, MODES, aiReady, useAi } from "../lib/ai/prefs";
+import { TOOLS } from "../lib/ai/tools";
+import {
+  PLAN_PROMPT,
+  deleteChat,
+  errorText,
+  loadChats,
+  newConversation,
+  runTurn,
+  saveChat,
+  type Conversation,
+  type Route,
+} from "../lib/ai/agent";
+import { DayPlanCard } from "../components/DayPlan";
+import { Markdown } from "../components/Markdown";
+import { Button, Empty, Loading, cx } from "../components/ui";
+
+const SUGGESTIONS = [
+  "Cosa devo fare per primo oggi?",
+  "Cosa è scaduto o in scadenza questa settimana in tutto il team?",
+  "Chi è più carico nel team e cosa si potrebbe spostare?",
+  "Quali ticket aspettano una mia risposta?",
+];
+
+interface Pending {
+  label: string;
+  resolve: (ok: boolean) => void;
+}
+
+export function AssistantPage() {
+  const me = useMe().data!;
+  const ai = useAi(me.id);
+  const team = useSettings().data?.team_name ?? "";
+  const [params, setParams] = useSearchParams();
+  const [chats, setChats] = useState<Conversation[] | null>(null);
+  const [conv, setConv] = useState<Conversation>(() => newConversation());
+  const [text, setText] = useState("");
+  const [live, setLive] = useState("");
+  const [thinking, setThinking] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [route, setRoute] = useState<Route | null>(null);
+  const [side, setSide] = useState(false);
+  const abort = useRef<AbortController | null>(null);
+  const bottom = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    void loadChats(me.id).then((list) => {
+      setChats(list);
+      const id = params.get("chat");
+      const found = id && list.find((c) => c.id === id);
+      if (found) setConv(found);
+    });
+    // Solo all'apertura: poi la conversazione la sceglie la persona.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me.id]);
+
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: "end" });
+  }, [conv.messages.length, live, pending]);
+
+  const state = ai.data;
+  if (!state && ai.isLoading) return <Loading />;
+  const ready = aiReady(state, me.id);
+
+  const open = (c: Conversation) => {
+    if (busy) return;
+    setConv(c);
+    setError(null);
+    setSide(false);
+    setParams(c.messages.length ? { chat: c.id } : {}, { replace: true });
+  };
+
+  const send = async (content: string) => {
+    const msg = content.trim();
+    if (!msg || busy || !state) return;
+    setText("");
+    setError(null);
+    setLive("");
+    setThinking("");
+    setBusy(true);
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    let latest = conv;
+    try {
+      latest = await runTurn(
+        conv,
+        msg,
+        { me, state, team },
+        {
+          signal: ctrl.signal,
+          onRoute: setRoute,
+          onText: (d) => setLive((t) => t + d),
+          onThinking: (d) => setThinking((t) => t + d),
+          onStep: (c) => {
+            latest = c;
+            setConv(c);
+            setLive("");
+            setThinking("");
+          },
+          confirm: (label) => new Promise<boolean>((resolve) => setPending({ label, resolve })),
+        },
+      );
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+      setLive("");
+      setThinking("");
+      setPending(null);
+      abort.current = null;
+      setConv(latest);
+      await saveChat(me.id, latest);
+      setChats(await loadChats(me.id));
+      setParams({ chat: latest.id }, { replace: true });
+      input.current?.focus();
+    }
+  };
+
+  const answer = (ok: boolean) => {
+    pending?.resolve(ok);
+    setPending(null);
+  };
+
+  const remove = async (id: string) => {
+    await deleteChat(me.id, id);
+    setChats(await loadChats(me.id));
+    if (conv.id === id) open(newConversation());
+  };
+
+  const model = MODELS.find((m) => m.id === state?.prefs.model)?.label ?? "";
+  const mode = MODES.find((m) => m.id === state?.prefs.mode)?.label ?? "";
+  const effort = EFFORTS.find((e) => e.id === state?.prefs.effort)?.label ?? "";
+
+  const list = (
+    <aside className={cx("flex min-h-0 flex-col border-line md:border-r", side ? "flex" : "hidden md:flex")}>
+      <div className="p-3">
+        <Button variant="primary" className="w-full" onClick={() => open(newConversation())} disabled={busy}>
+          <MessageSquarePlus size={16} /> Nuova conversazione
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {chats === null ? null : chats.length === 0 ? (
+          <p className="px-2 py-4 text-body-sm text-muted">Le conversazioni restano su questo dispositivo.</p>
+        ) : (
+          chats.map((c) => (
+            <div
+              key={c.id}
+              className={cx(
+                "group flex items-center gap-1 rounded-md pr-1",
+                c.id === conv.id ? "bg-primary-container text-on-primary-container" : "hover:bg-subtle",
+              )}
+            >
+              <button className="min-w-0 flex-1 px-2.5 py-2 text-left" onClick={() => open(c)}>
+                <span className="block truncate text-body-sm font-medium">{c.title || "Conversazione"}</span>
+                <span className="block text-label-sm text-muted">{fmtAgo(c.updated)}</span>
+              </button>
+              <button
+                className="rounded p-1 text-muted opacity-0 group-hover:opacity-100 hover:text-danger focus:opacity-100"
+                onClick={() => void remove(c.id)}
+                aria-label={`Elimina «${c.title}»`}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+    </aside>
+  );
+
+  return (
+    <div className="card -mx-2 flex h-[calc(100dvh-7.5rem)] min-h-[28rem] overflow-hidden md:mx-0 md:grid md:grid-cols-[240px_minmax(0,1fr)]">
+      {list}
+      <section className={cx("min-h-0 min-w-0 flex-1 flex-col", side ? "hidden md:flex" : "flex")}>
+        <header className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+          <button className="rounded p-1 text-muted hover:bg-subtle md:hidden" onClick={() => setSide(true)} aria-label="Conversazioni">
+            <PanelLeft size={18} />
+          </button>
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-container text-on-primary-container">
+            <Bot size={18} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-title-md font-semibold">{conv.title || "Assistente"}</h1>
+            {ready && (
+              <p className="truncate text-label-sm text-muted">
+                {model} · {mode} · efficienza {effort.toLowerCase()}
+                {route === "device" && (
+                  <span className="ml-2 inline-flex items-center gap-1 text-warning-text">
+                    <CloudOff size={12} /> server spento: diretto a Claude
+                  </span>
+                )}
+              </p>
+            )}
+          </div>
+          <Link
+            to="/impostazioni?sezione=assistente"
+            className="rounded p-1.5 text-muted hover:bg-subtle hover:text-fg"
+            aria-label="Impostazioni dell'assistente"
+            title="Impostazioni dell'assistente"
+          >
+            <Settings2 size={18} />
+          </Link>
+        </header>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          {!ready ? (
+            <Empty
+              icon={<Bot size={40} />}
+              title={state?.prefs.enabled === false ? "Assistente spento" : "Configura il tuo assistente"}
+              action={
+                <Link to="/impostazioni?sezione=assistente">
+                  <Button variant="primary">Apri le impostazioni</Button>
+                </Link>
+              }
+            >
+              L'assistente usa Claude con la tua chiave personale: legge lavori, ticket, calendario ed email, ti consiglia la giornata e, se
+              vuoi, aggiorna i lavori per te.
+            </Empty>
+          ) : (
+            <div className="mx-auto max-w-3xl space-y-4">
+              {conv.messages.length === 0 && (
+                <>
+                  {state!.prefs.plan && <DayPlanCard onContinue={(c) => open(c)} />}
+                  <div className="py-2">
+                    <p className="mb-2 text-body-sm text-muted">Chiedi qualcosa, per esempio:</p>
+                    <div className="flex flex-wrap gap-2">
+                      {[...(state!.prefs.plan ? [] : ["Prepara la mia giornata"]), ...SUGGESTIONS].map((s) => (
+                        <button
+                          key={s}
+                          onClick={() => void send(s === "Prepara la mia giornata" ? PLAN_PROMPT : s)}
+                          className="rounded-full border border-line bg-surface px-3 py-1.5 text-body-sm text-subtle-fg hover:border-line-strong hover:bg-subtle hover:text-fg"
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+              <Transcript conv={conv} />
+              {busy && (thinking || live) && (
+                <div className="space-y-2">
+                  {thinking && !live && <ThinkingLine text={thinking} live />}
+                  {live && <Markdown text={live} className="text-fg" />}
+                </div>
+              )}
+              {busy && !live && !thinking && !pending && <p className="animate-pulse text-body-sm text-muted">Sto lavorando…</p>}
+              {pending && (
+                <div className="rounded-lg border border-primary/40 bg-primary-container/40 p-3">
+                  <p className="text-label-sm font-medium text-muted">L'assistente vuole fare questa modifica:</p>
+                  <p className="mt-1 text-body-md font-medium text-fg">{pending.label}</p>
+                  <div className="mt-3 flex gap-2">
+                    <Button variant="primary" size="sm" onClick={() => answer(true)} autoFocus>
+                      <Check size={14} /> Conferma
+                    </Button>
+                    <Button size="sm" onClick={() => answer(false)}>
+                      <X size={14} /> No
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {error && <p className="rounded-md bg-danger-bg px-3 py-2 text-body-sm text-danger">{error}</p>}
+              <div ref={bottom} />
+            </div>
+          )}
+        </div>
+
+        {ready && (
+          <form
+            className="border-t border-line p-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send(text);
+            }}
+          >
+            <div className="mx-auto flex max-w-3xl items-end gap-2">
+              <textarea
+                ref={input}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void send(text);
+                  }
+                }}
+                rows={Math.min(6, Math.max(1, text.split("\n").length))}
+                placeholder="Scrivi all'assistente… (Invio per inviare, Maiusc+Invio per andare a capo)"
+                className="input min-h-10 flex-1 resize-none"
+                disabled={busy}
+                aria-label="Messaggio per l'assistente"
+              />
+              {busy ? (
+                <Button type="button" onClick={() => abort.current?.abort()} aria-label="Ferma">
+                  <Square size={16} />
+                </Button>
+              ) : (
+                <Button type="submit" variant="primary" disabled={!text.trim()} aria-label="Invia">
+                  <Send size={16} />
+                </Button>
+              )}
+            </div>
+          </form>
+        )}
+      </section>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- conversazione
+
+type Block = Anthropic.Beta.BetaContentBlockParam;
+
+const TOOL_LABEL = Object.fromEntries(TOOLS.map((t) => [t.name, t])) as Record<string, (typeof TOOLS)[number]>;
+
+export function Transcript({ conv }: { conv: Conversation }) {
+  const rows = useMemo(() => {
+    const out: { key: string; role: "user" | "assistant"; blocks: Block[] | string }[] = [];
+    conv.messages.forEach((m, i) => {
+      if (m.role === "user") {
+        if (typeof m.content === "string") out.push({ key: `u${i}`, role: "user", blocks: m.content });
+        return;
+      }
+      out.push({ key: `a${i}`, role: "assistant", blocks: m.content as Block[] });
+    });
+    return out;
+  }, [conv.messages]);
+
+  return (
+    <>
+      {rows.map((r) =>
+        r.role === "user" ? (
+          <div key={r.key} className="flex justify-end">
+            <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary-container px-3.5 py-2 text-body-md whitespace-pre-wrap text-on-primary-container">
+              {r.blocks === PLAN_PROMPT ? "Prepara la mia giornata" : (r.blocks as string)}
+            </div>
+          </div>
+        ) : (
+          <div key={r.key} className="space-y-2">
+            {(r.blocks as Block[]).map((b, j) => {
+              if (b.type === "text") return b.text.trim() ? <Markdown key={j} text={b.text} className="text-fg" /> : null;
+              if (b.type === "thinking") return b.thinking.trim() ? <ThinkingLine key={j} text={b.thinking} /> : null;
+              if (b.type === "tool_use") {
+                const t = TOOL_LABEL[b.name];
+                const act = conv.actions[b.id];
+                if (!t?.write && !act) {
+                  return (
+                    <p key={j} className="flex items-center gap-1.5 text-label-sm text-muted">
+                      <Wrench size={12} /> {t ? t.describe(b.input as Record<string, unknown>, { me: null as never }) : b.name}
+                    </p>
+                  );
+                }
+                if (!act) {
+                  return (
+                    <p key={j} className="flex items-center gap-1.5 text-label-sm text-muted">
+                      <Wrench size={12} /> In attesa di conferma
+                    </p>
+                  );
+                }
+                const tone =
+                  act.outcome === "done"
+                    ? "border-success/40 bg-success-bg text-success-text"
+                    : act.outcome === "refused"
+                      ? "border-line bg-subtle text-muted"
+                      : "border-danger/40 bg-danger-bg text-danger";
+                return (
+                  <div key={j} className={cx("rounded-md border px-3 py-2 text-body-sm", tone)}>
+                    <span className="font-medium">
+                      {act?.outcome === "done" ? "Fatto: " : act?.outcome === "refused" ? "Non fatto (rifiutato): " : "Non riuscito: "}
+                    </span>
+                    {act?.label ?? b.name}
+                    {act?.outcome === "error" && act.detail && <span className="block text-label-sm opacity-80">{act.detail}</span>}
+                  </div>
+                );
+              }
+              return null;
+            })}
+          </div>
+        ),
+      )}
+    </>
+  );
+}
+
+function ThinkingLine({ text, live }: { text: string; live?: boolean }) {
+  return (
+    <details className="group text-body-sm text-muted" open={live}>
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 select-none">
+        <Brain size={13} /> {live ? "Sta ragionando…" : "Ragionamento"}
+      </summary>
+      <p className="mt-1 border-l-2 border-line pl-3 whitespace-pre-wrap">{text}</p>
+    </details>
+  );
+}

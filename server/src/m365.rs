@@ -46,6 +46,14 @@ use crate::{
 /// Fuso dei lavori (ore locali italiane), nel nome che usa Microsoft.
 const TZ: &str = "W. Europe Standard Time";
 const SCOPES: &str = "offline_access User.Read Calendars.ReadWrite Tasks.ReadWrite";
+/// Lettura della posta per l'assistente: chiesta al collegamento solo se l'amministratore l'ha attivata
+/// (impostazione `m365_mail`), perché richiede il permesso `Mail.Read` anche in Entra ID.
+const MAIL_SCOPE: &str = "offline_access Mail.Read";
+
+async fn connect_scopes(db: &SqlitePool) -> AppResult<String> {
+    let mail = crate::zammad::setting(db, "m365_mail").await?.is_some_and(|v| v == "1");
+    Ok(if mail { format!("{SCOPES} Mail.Read") } else { SCOPES.to_string() })
+}
 const CATEGORY: &str = "EasyFlow";
 const LIST_NAME: &str = "EasyFlow";
 const EVERY: Duration = Duration::from_secs(120);
@@ -255,6 +263,7 @@ pub async fn connect(State(s): State<AppState>, u: CurrentUser, h: HeaderMap) ->
     let verifier = random(48);
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     let redirect = redirect_uri(&h);
+    let scopes = connect_scopes(&s.db).await?;
     sqlx::query("INSERT INTO m365_logins (state, user_id, verifier, redirect_uri, app_url, created_at) VALUES (?, ?, ?, ?, ?, ?)")
         .bind(&state)
         .bind(u.id)
@@ -271,7 +280,7 @@ pub async fn connect(State(s): State<AppState>, u: CurrentUser, h: HeaderMap) ->
             ("response_type", "code"),
             ("redirect_uri", redirect.as_str()),
             ("response_mode", "query"),
-            ("scope", SCOPES),
+            ("scope", scopes.as_str()),
             ("state", state.as_str()),
             ("code_challenge", challenge.as_str()),
             ("code_challenge_method", "S256"),
@@ -340,6 +349,7 @@ async fn finish(s: &AppState, q: CallbackQuery) -> Result<String, String> {
     }
     let code = q.code.filter(|c| !c.is_empty()).ok_or("Manca il codice di accesso")?;
     let a = app(&s.db, &s.files_dir).await.map_err(|e| e.message())?.ok_or("Microsoft 365 non è più configurato")?;
+    let scopes = connect_scopes(&s.db).await.map_err(|e| e.message())?;
     let tok = token_request(
         &a,
         &[
@@ -347,7 +357,7 @@ async fn finish(s: &AppState, q: CallbackQuery) -> Result<String, String> {
             ("code", &code),
             ("redirect_uri", &redirect),
             ("code_verifier", &verifier),
-            ("scope", SCOPES),
+            ("scope", &scopes),
         ],
     )
     .await?;
@@ -765,6 +775,10 @@ pub(crate) fn task_patch(i: &Item, t: &Value) -> serde_json::Map<String, Value> 
 // ---------------------------------------------------------------- sincronizzazione
 
 async fn graph_for(db: &SqlitePool, files_dir: &FsPath, user: i64) -> Result<Graph, String> {
+    graph_scoped(db, files_dir, user, SCOPES).await
+}
+
+async fn graph_scoped(db: &SqlitePool, files_dir: &FsPath, user: i64, scopes: &str) -> Result<Graph, String> {
     let a = app(db, files_dir).await.map_err(|e| e.message())?.ok_or("Microsoft 365 non è configurato")?;
     let key = server_key(files_dir).map_err(|e| e.to_string())?;
     let sealed: Vec<u8> = sqlx::query_scalar("SELECT refresh_token FROM m365_accounts WHERE user_id = ?")
@@ -773,7 +787,7 @@ async fn graph_for(db: &SqlitePool, files_dir: &FsPath, user: i64) -> Result<Gra
         .await
         .map_err(|e| e.to_string())?;
     let refresh = unseal(&key, &sealed).ok_or("Token non leggibile (chiave del server cambiata): ricollega l'account")?;
-    let tok = token_request(&a, &[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("scope", SCOPES)]).await?;
+    let tok = token_request(&a, &[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("scope", scopes)]).await?;
     if let Some(r) = tok.refresh.filter(|r| *r != refresh) {
         let sealed = seal(&key, &r).map_err(|e| e.to_string())?;
         sqlx::query("UPDATE m365_accounts SET refresh_token = ? WHERE user_id = ?")
@@ -1284,4 +1298,130 @@ mod tests {
         let p = task_patch(&i, &json!({ "title": "Server da rifare", "status": "notStarted", "dueDateTime": null }));
         assert_eq!(Value::Object(p), json!({ "title": "Server da rifare", "due_date": null, "due_time": null }));
     }
+}
+
+// ---------------------------------------------------------------- contesto per l'assistente
+
+#[derive(Deserialize)]
+pub struct ContextQuery {
+    /// Giorni di calendario da oggi (1-14).
+    days: Option<i64>,
+}
+
+fn text_of(v: &Value, key: &str, max: usize) -> String {
+    v[key].as_str().unwrap_or_default().chars().take(max).collect()
+}
+
+/// Calendario, posta da leggere e attività di To Do della persona, in forma compatta per l'assistente. Ogni parte che non
+/// si può leggere porta il suo errore e non blocca le altre. Nulla viene salvato sul server.
+pub async fn context(State(s): State<AppState>, u: CurrentUser, Query(q): Query<ContextQuery>) -> AppResult<Json<Value>> {
+    personal(&u)?;
+    let connected: Option<i64> =
+        sqlx::query_scalar("SELECT user_id FROM m365_accounts WHERE user_id = ?").bind(u.id).fetch_optional(&s.db).await?;
+    if connected.is_none() {
+        return Err(bad("Microsoft 365 non è collegato (Impostazioni → I tuoi collegamenti)"));
+    }
+    let days = q.days.unwrap_or(1).clamp(1, 14);
+    let mut out = serde_json::Map::new();
+    match graph_for(&s.db, &s.files_dir, u.id).await {
+        Ok(g) => {
+            let today = chrono::Local::now().date_naive();
+            let (from, to) = (today.format("%Y-%m-%dT00:00:00"), (today + CDuration::days(days)).format("%Y-%m-%dT00:00:00"));
+            let path = format!(
+                "/me/calendarView?startDateTime={from}&endDateTime={to}&$top=100&$orderby=start/dateTime\
+                 &$select=subject,start,end,isAllDay,location,categories,showAs,isCancelled,organizer"
+            );
+            match g.get(&path).await {
+                Ok(v) => {
+                    let list: Vec<Value> = v["value"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|e| !e["isCancelled"].as_bool().unwrap_or(false))
+                        .map(|e| {
+                            json!({
+                                "titolo": text_of(e, "subject", 200),
+                                "inizio": e.pointer("/start/dateTime").and_then(Value::as_str).map(|t| t.chars().take(16).collect::<String>()),
+                                "fine": e.pointer("/end/dateTime").and_then(Value::as_str).map(|t| t.chars().take(16).collect::<String>()),
+                                "tutto_il_giorno": e["isAllDay"].as_bool().unwrap_or(false),
+                                "luogo": e.pointer("/location/displayName").and_then(Value::as_str).unwrap_or_default(),
+                                "da_easyflow": e["categories"].as_array().is_some_and(|c| c.iter().any(|c| c.as_str() == Some(CATEGORY))),
+                                "disponibilita": text_of(e, "showAs", 20),
+                            })
+                        })
+                        .collect();
+                    out.insert("calendario".into(), Value::Array(list));
+                }
+                Err(e) => {
+                    out.insert("calendario_errore".into(), e.into());
+                }
+            }
+            let mut tasks = Vec::new();
+            match g.all("/me/todo/lists?$select=id,displayName").await {
+                Ok(lists) => {
+                    for l in lists.iter().take(15) {
+                        let Some(id) = l["id"].as_str() else { continue };
+                        let path = format!(
+                            "/me/todo/lists/{id}/tasks?$filter=status ne 'completed'&$top=50&$select=title,importance,dueDateTime,status"
+                        );
+                        if let Ok(v) = g.get(&path).await {
+                            for t in v["value"].as_array().into_iter().flatten() {
+                                tasks.push(json!({
+                                    "elenco": text_of(l, "displayName", 80),
+                                    "titolo": text_of(t, "title", 200),
+                                    "importante": t["importance"].as_str() == Some("high"),
+                                    "scadenza": task_due(t),
+                                }));
+                            }
+                        }
+                    }
+                    out.insert("todo".into(), Value::Array(tasks));
+                }
+                Err(e) => {
+                    out.insert("todo_errore".into(), e.into());
+                }
+            }
+        }
+        Err(e) => {
+            out.insert("errore".into(), e.into());
+        }
+    }
+    if crate::zammad::setting(&s.db, "m365_mail").await?.is_some_and(|v| v == "1") {
+        match graph_scoped(&s.db, &s.files_dir, u.id, MAIL_SCOPE).await {
+            Ok(g) => {
+                let path = "/me/mailFolders/inbox/messages?$filter=isRead eq false&$top=25&$orderby=receivedDateTime desc\
+                            &$select=subject,from,receivedDateTime,bodyPreview,importance,flag";
+                match g.get(path).await {
+                    Ok(v) => {
+                        let list: Vec<Value> = v["value"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|m| {
+                                json!({
+                                    "oggetto": text_of(m, "subject", 200),
+                                    "da": m.pointer("/from/emailAddress/name").and_then(Value::as_str).unwrap_or_default(),
+                                    "ricevuta": m["receivedDateTime"].as_str().map(|t| t.chars().take(16).collect::<String>()),
+                                    "anteprima": text_of(m, "bodyPreview", 300),
+                                    "importante": m["importance"].as_str() == Some("high"),
+                                    "contrassegnata": m.pointer("/flag/flagStatus").and_then(Value::as_str) == Some("flagged"),
+                                })
+                            })
+                            .collect();
+                        out.insert("email_da_leggere".into(), Value::Array(list));
+                    }
+                    Err(e) => {
+                        out.insert("email_errore".into(), e.into());
+                    }
+                }
+            }
+            Err(_) => {
+                out.insert(
+                    "email_errore".into(),
+                    "Per leggere le email ricollega Microsoft 365 e accetta il permesso di lettura della posta".into(),
+                );
+            }
+        }
+    }
+    Ok(Json(Value::Object(out)))
 }

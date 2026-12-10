@@ -1,5 +1,7 @@
 // Collegamento con Zammad: tipi delle risposte del server (server/src/zammad.rs) e controllo dell'indirizzo.
-// Tutto passa dal server (rotte /zammad/…, solo in rete): il token personale non arriva mai al browser.
+// Tutto passa dal server (rotte /zammad/…, solo in rete): il token personale salvato lì non arriva mai al browser.
+// A server spento le stesse rotte si possono fare direttamente da questo dispositivo, con un token scritto qui
+// (zammadDirect.ts).
 
 export interface ZammadStatus {
   url: string | null;

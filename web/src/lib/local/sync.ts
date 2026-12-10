@@ -180,11 +180,24 @@ export async function net<T>(method: string, path: string, body?: unknown): Prom
     res = await send(method, path, body);
   } catch {
     setStatus({ online: false });
+    // Ticket di Zammad a server spento: se su questo dispositivo c'è l'accesso diretto, la richiesta va a Zammad.
+    if (path.startsWith("/zammad/")) {
+      const zd = await import("../zammadDirect");
+      if (zd.directAccess()) {
+        zd.setDirectMode(true);
+        return zd.zammadDirect<T>(method, path, body);
+      }
+    }
     throw new ApiError(0, "Server non raggiungibile: questa operazione richiede la connessione.");
   }
   if (!res.ok) throw new ApiError(res.status, await readError(res));
   if (!status.online) setStatus({ online: true });
-  return res.json() as Promise<T>;
+  if (!path.startsWith("/zammad/")) return res.json() as Promise<T>;
+  const data = (await res.json()) as T;
+  const zd = await import("../zammadDirect");
+  zd.setDirectMode(false);
+  if (path === "/zammad/status") zd.rememberZammadUrl((data as { url?: string | null } | null)?.url);
+  return data;
 }
 
 // ------------------------------------------------------------------ persistenza

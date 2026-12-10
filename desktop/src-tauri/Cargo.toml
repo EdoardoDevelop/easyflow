@@ -23,6 +23,9 @@ tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
 # Link verso altri siti (Zammad, Microsoft, link nei commenti) nel browser predefinito di Windows.
 tauri-plugin-opener = "2"
+# Ticket di Zammad a server EasyFlow spento: chiamate dirette a Zammad, che dal browser blocca il CORS (non ammette
+# l'header Authorization). Fermo alla 2.7: le successive vogliono Rust 1.94 (anche per tauri-plugin-fs).
+tauri-plugin-http = "~2.7"
 # Usato da `generate_context!` per la sezione `plugins` di tauri.conf.json.
 serde_json = "1"
 # Risposte dei comandi della modalità VPN.

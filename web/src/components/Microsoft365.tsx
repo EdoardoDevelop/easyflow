@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Check, Cloud, Copy, ListTodo, RefreshCw, Unlink } from "lucide-react";
 import { api } from "../lib/api";
 import { fmtAgo } from "../lib/dates";
-import { useMe } from "../lib/hooks";
+import { useMe, useSettings } from "../lib/hooks";
 import { ask } from "./confirm";
 import { toast } from "./toast";
 import { Button, Card, ErrorBox, Field, cx } from "./ui";
@@ -177,6 +177,7 @@ export function M365TeamCard() {
           <p className="text-body-sm text-muted">
             Il segreto resta cifrato sul server e non si può rileggere. Quando scade, creane uno nuovo in Entra ID e incollalo qui.
           </p>
+          <MailToggle />
           <ErrorBox error={error} />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className={cx("text-body-sm", ready ? "text-success-text" : "text-muted")}>
@@ -200,6 +201,35 @@ export function M365TeamCard() {
         </>
       )}
     </Card>
+  );
+}
+
+/** Lettura della posta per l'assistente: chiede `Mail.Read` a chi si collega da ora in poi. */
+function MailToggle() {
+  const on = useSettings().data?.m365_mail === "1";
+  return (
+    <label className="flex items-start gap-2 rounded-md border border-line p-3 text-body-sm">
+      <input
+        className="mt-0.5"
+        type="checkbox"
+        checked={on}
+        onChange={async (e) => {
+          try {
+            await api.put("/settings", { m365_mail: e.target.checked ? "1" : "0" });
+          } catch (err) {
+            toast(err instanceof Error ? err.message : String(err), { tone: "error" });
+          }
+        }}
+      />
+      <span>
+        <span className="font-medium text-fg">Email per l'assistente</span>
+        <span className="block text-muted">
+          L'assistente di ognuno legge le email non lette per consigliare la giornata (solo lettura, nulla viene salvato). Aggiungi in Entra
+          ID anche il permesso delegato <code>Mail.Read</code> con il consenso amministratore; chi è già collegato deve ricollegare il
+          proprio account.
+        </span>
+      </span>
+    </label>
   );
 }
 

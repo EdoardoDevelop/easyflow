@@ -1,5 +1,9 @@
-import { useMemo } from "react";
-import { Link } from "react-router";
+import { Suspense, lazy, useMemo } from "react";
+import { Link, useNavigate } from "react-router";
+import { aiReady, useAi } from "../lib/ai/prefs";
+
+// Il piano dell'assistente porta con sé il client di Claude: si carica solo per chi lo usa.
+const DayPlanCard = lazy(() => import("../components/DayPlan").then((m) => ({ default: m.DayPlanCard })));
 import { AlertTriangle, Ban, CalendarClock, CheckCircle2, CircleDot, Clock, History, Inbox, Shapes, UserRound, Users } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { Avatar, Button, Card, CategoryBadge, Empty, Kpi, Loading, Person, PriorityBadge, Progress, StatusBadge } from "../components/ui";
@@ -18,6 +22,9 @@ export function Dashboard() {
   const active = useItems("active");
   const archive = useItems("archive");
   const activity = useActivity({ limit: 8 });
+  const navigate = useNavigate();
+  const ai = useAi(me.id).data;
+  const aiPlan = aiReady(ai, me.id) && !!ai?.prefs.plan;
   const { openLogTime } = useDialogs();
   const today = todayISO();
   const week = startOfWeek(today);
@@ -61,6 +68,14 @@ export function Dashboard() {
           <Clock size={16} /> Registra ore
         </Button>
       </div>
+
+      {aiPlan && (
+        <div className="mb-4 md:mb-6">
+          <Suspense fallback={null}>
+            <DayPlanCard compact onContinue={(c) => navigate(`/assistente?chat=${c.id}`)} />
+          </Suspense>
+        </div>
+      )}
 
       {/* Sul telefono prima «Il mio lavoro», poi i numeri del team. */}
       <div className="order-3 mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:order-none lg:mt-0 lg:mb-6 lg:grid-cols-5">

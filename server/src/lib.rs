@@ -6,6 +6,7 @@ pub fn env(name: &str) -> Result<String, std::env::VarError> {
     std::env::var(format!("EASYFLOW_{name}"))
 }
 
+pub mod ai;
 pub mod api;
 pub mod attachments;
 pub mod auth;
@@ -98,7 +99,7 @@ pub fn router(state: AppState, cors_origins: &[String]) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::PUT, Method::DELETE])
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, HeaderName::from_static("x-mutation-id"), HeaderName::from_static("x-file-name")])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, HeaderName::from_static("x-mutation-id"), HeaderName::from_static("x-file-name"), HeaderName::from_static("anthropic-version"), HeaderName::from_static("anthropic-beta")])
         .max_age(std::time::Duration::from_secs(86400));
     let api: Router = api::routes()
         .layer(middleware::from_fn_with_state(state.clone(), sync::idempotency))

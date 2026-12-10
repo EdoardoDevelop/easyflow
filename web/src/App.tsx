@@ -3,7 +3,8 @@ import { useSyncStatus, checkServer } from "./lib/local/sync";
 import { Layout } from "./components/Layout";
 import { DialogsProvider } from "./components/dialogs";
 import { Button, Loading } from "./components/ui";
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
+import { useAi } from "./lib/ai/prefs";
 import { useMe } from "./lib/hooks";
 import type { ReactNode } from "react";
 import { ConnectServer, Login, Setup, Unreachable } from "./pages/Auth";
@@ -24,6 +25,23 @@ import { SettingsPage } from "./pages/Settings";
 import { CustomersPage } from "./pages/Customers";
 import { TicketPage, TicketsPage } from "./pages/Tickets";
 import { Display, DisplayNotConnected } from "./pages/Display";
+
+// L'assistente (con il client di Claude) si carica solo quando serve.
+const AssistantPage = lazy(() => import("./pages/Assistant").then((m) => ({ default: m.AssistantPage })));
+
+/** Pagina iniziale: l'assistente se la persona l'ha scelto come cuore di EasyFlow, altrimenti la Dashboard. */
+function Home() {
+  const me = useMe().data!;
+  const ai = useAi(me.id).data;
+  if (ai?.prefs.enabled && ai.prefs.home) {
+    return (
+      <Suspense fallback={<Loading />}>
+        <AssistantPage />
+      </Suspense>
+    );
+  }
+  return <Dashboard />;
+}
 
 export function App() {
   const sync = useSyncStatus();
@@ -64,7 +82,16 @@ export function App() {
       <WhenProfileLoaded>
         <Routes>
           <Route element={<Layout />}>
-            <Route index element={<Dashboard />} />
+            <Route index element={<Home />} />
+            <Route path="dashboard" element={<Dashboard />} />
+            <Route
+              path="assistente"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <AssistantPage />
+                </Suspense>
+              }
+            />
             <Route path="oggi" element={<MyDay />} />
             <Route path="da-fare" element={<Backlog />} />
             <Route path="backlog" element={<Navigate to="/da-fare" replace />} />

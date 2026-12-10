@@ -55,6 +55,7 @@ import {
   type ZammadContact,
 } from "../lib/zammad";
 import { NotConnected, ZammadImportModal, useZammadStatus, useZammadUrl } from "../components/Zammad";
+import { directAccess, directAttachment, useZammadDirectMode } from "../lib/zammadDirect";
 import { ask, askText } from "../components/confirm";
 import { toast } from "../components/toast";
 import { Button, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, PriorityIcon, cx } from "../components/ui";
@@ -80,6 +81,8 @@ async function fetchAttachment(ticket: number, article: number, file: number): P
       credentials: serverUrl() ? "omit" : "same-origin",
     });
   } catch {
+    // Server spento: direttamente da Zammad, se su questo dispositivo c'è l'accesso diretto.
+    if (directAccess()) return directAttachment(ticket, article, file);
     throw new Error("Gli allegati richiedono la connessione al server.");
   }
   if (!res.ok) {
@@ -122,6 +125,7 @@ function StateBadge({ name, kind }: { name: string; kind: string }) {
 function Gate({ children }: { children: ReactNode }) {
   const url = useZammadUrl();
   const status = useZammadStatus();
+  const direct = useZammadDirectMode();
   if (!url)
     return (
       <Empty icon={<Inbox size={40} />} title="Zammad non è collegato">
@@ -136,7 +140,16 @@ function Gate({ children }: { children: ReactNode }) {
         <NotConnected />
       </div>
     );
-  return <>{children}</>;
+  return (
+    <>
+      {direct && (
+        <p role="status" className="mb-3 rounded-md bg-warning-bg px-3 py-2 text-body-sm text-warning-text">
+          Server EasyFlow non raggiungibile: ticket letti direttamente da Zammad.
+        </p>
+      )}
+      {children}
+    </>
+  );
 }
 
 // ================================================================ elenco

@@ -1,7 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Finestra principale: controllo e installazione degli aggiornamenti, riavvio dell'app, notifiche degli avvisi, link verso altri siti nel browser di sistema.",
+  "description": "Finestra principale: controllo e installazione degli aggiornamenti, riavvio dell'app, notifiche degli avvisi, link verso altri siti nel browser di sistema, chiamate dirette a Zammad (https) quando il server EasyFlow non risponde.",
   "windows": ["main"],
-  "permissions": ["core:default", "updater:default", "process:allow-restart", "notification:default", "opener:default"]
+  "permissions": [
+    "core:default",
+    "updater:default",
+    "process:allow-restart",
+    "notification:default",
+    "opener:default",
+    {
+      "identifier": "http:default",
+      "allow": [{ "url": "https://*:*" }, { "url": "http://localhost:*" }, { "url": "http://127.0.0.1:*" }]
+    }
+  ]
 }
