@@ -3,7 +3,9 @@
 // quindi arriva agli schermi con la normale sincronizzazione: le modifiche valgono entro 30 secondi, senza toccarli.
 // Valori mancanti o fuori limite vengono sostituiti da quelli predefiniti, così uno schermo non si blocca mai.
 
-export type DisplayPageKey = "settimana" | "oggi" | "scadenze";
+export type DisplayPageKey = "panoramica" | "settimana" | "oggi" | "scadenze" | "lavori";
+/** Come raggruppare «Tutti i lavori da fare». */
+export type AllGroup = "person" | "status" | "customer";
 export type TodayColumn = "due" | "progress" | "overdue" | "stuck";
 
 export interface DisplayConfig {
@@ -24,6 +26,7 @@ export interface DisplayConfig {
   };
   today: { columns: TodayColumn[] };
   upcoming: { days: number };
+  all: { group: AllGroup };
   look: {
     theme: "dark" | "light";
     /** Dimensione del testo in percentuale rispetto a quella calcolata (70–160). */
@@ -37,9 +40,17 @@ export interface DisplayConfig {
 }
 
 export const PAGE_LABEL: Record<DisplayPageKey, string> = {
+  panoramica: "Panoramica: numeri, persone, stati e clienti",
   settimana: "Settimana del team",
   oggi: "Oggi: scadenze, in corso, scaduti, bloccati",
   scadenze: "Prossime scadenze",
+  lavori: "Tutti i lavori da fare",
+};
+
+export const ALL_GROUP_LABEL: Record<AllGroup, string> = {
+  person: "Per persona",
+  status: "Per stato",
+  customer: "Per cliente",
 };
 
 export const TODAY_COLUMN_LABEL: Record<TodayColumn, string> = {
@@ -51,13 +62,16 @@ export const TODAY_COLUMN_LABEL: Record<TodayColumn, string> = {
 
 export const DEFAULT_DISPLAY: DisplayConfig = {
   pages: [
+    { key: "panoramica", on: true, seconds: 30 },
     { key: "settimana", on: true, seconds: 30 },
     { key: "oggi", on: true, seconds: 30 },
     { key: "scadenze", on: true, seconds: 30 },
+    { key: "lavori", on: true, seconds: 30 },
   ],
   week: { days: "auto", people: [], unassigned: true, tasks: true, dayStart: 8, dayEnd: 19 },
   today: { columns: ["due", "progress", "overdue", "stuck"] },
   upcoming: { days: 14 },
+  all: { group: "person" },
   look: { theme: "dark", scale: 100, clock: true },
   message: "",
   reload: 0,
@@ -103,6 +117,7 @@ export function parseDisplayConfig(raw: unknown): DisplayConfig {
     (c, i, a): c is TodayColumn => typeof c === "string" && c in TODAY_COLUMN_LABEL && a.indexOf(c) === i,
   );
   const look = obj(src.look);
+  const group = obj(src.all).group as AllGroup;
 
   return {
     pages,
@@ -116,6 +131,7 @@ export function parseDisplayConfig(raw: unknown): DisplayConfig {
     },
     today: { columns: cols.length ? cols : [...D.today.columns] },
     upcoming: { days: clamp(obj(src.upcoming).days, 1, 90, D.upcoming.days) },
+    all: { group: Object.hasOwn(ALL_GROUP_LABEL, group) ? group : D.all.group },
     look: {
       theme: look.theme === "light" ? "light" : "dark",
       scale: clamp(look.scale, 70, 160, 100),

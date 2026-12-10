@@ -7,7 +7,9 @@ import { ArrowDown, ArrowUp, Eye, RefreshCw, Save } from "lucide-react";
 import { api } from "../lib/api";
 import {
   DEFAULT_DISPLAY,
+  ALL_GROUP_LABEL,
   PAGE_LABEL,
+  type AllGroup,
   TODAY_COLUMN_LABEL,
   parseDisplayConfig,
   type DisplayConfig,
@@ -264,6 +266,21 @@ export function DisplayConfigEditor({
                 {[7, 14, 21, 30, 60, 90].map((d) => (
                   <option key={d} value={d}>
                     prossimi {d} giorni
+                  </option>
+                ))}
+              </select>
+            </label>
+          </section>
+
+          {/* Tutti i lavori */}
+          <section className="space-y-2">
+            <h3 className="font-medium">Tutti i lavori da fare</h3>
+            <label className="flex items-center justify-between gap-3 text-body-md">
+              Raggruppa
+              <select className="input-sm" value={cfg.all.group} onChange={(e) => set("all", { group: e.target.value as AllGroup })}>
+                {(Object.keys(ALL_GROUP_LABEL) as AllGroup[]).map((g) => (
+                  <option key={g} value={g}>
+                    {ALL_GROUP_LABEL[g].toLowerCase()}
                   </option>
                 ))}
               </select>

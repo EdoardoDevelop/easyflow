@@ -32,8 +32,12 @@ describe("configurazione degli schermi", () => {
     expect(c.pages).toEqual([
       { key: "oggi", on: true, seconds: 30 },
       { key: "settimana", on: false, seconds: 45 },
+      { key: "panoramica", on: true, seconds: 30 },
       { key: "scadenze", on: true, seconds: 30 },
+      { key: "lavori", on: true, seconds: 30 },
     ]);
+    expect(c.all.group).toBe("person");
+    expect(parseDisplayConfig({ all: { group: "customer" } }).all.group).toBe("customer");
     expect(c.week).toEqual({ days: "7", people: [3, 5], unassigned: false, tasks: true, dayStart: 8, dayEnd: 19 });
     expect(c.today.columns).toEqual(["overdue"]);
     expect(c.upcoming.days).toBe(14);
