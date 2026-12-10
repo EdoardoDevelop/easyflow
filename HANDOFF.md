@@ -1,6 +1,6 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 10 dicembre 2026, versione **0.5.13** (l'app si chiamava TeamFlow fino alla 0.4.10): release desktop e immagine server 0.5.13 (assistente personale con Claude via chiave API, Claude Code o Antigravity, giornata consigliata, ticket a server spento nell'app desktop, colori delle persone; dalla 0.5.12 schermo con «Panoramica» e «Tutti i lavori da fare»; dalla 0.5.11 aggiornamento del server dall'app: Impostazioni → Server, servizio systemd `deploy/updater`, immagine su ghcr.io). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 10 dicembre 2026, versione **0.5.14** (l'app si chiamava TeamFlow fino alla 0.4.10): release desktop e immagine server 0.5.14 (dalla 0.5.14 Claude Code e Antigravity anche sul server con l'account di ognuno, servizio `agente`; dalla 0.5.13 assistente personale con Claude via chiave API, Claude Code o Antigravity, giornata consigliata, ticket a server spento nell'app desktop, colori delle persone; dalla 0.5.12 schermo con «Panoramica» e «Tutti i lavori da fare»; dalla 0.5.11 aggiornamento del server dall'app: Impostazioni → Server, servizio systemd `deploy/updater`, immagine su ghcr.io). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
@@ -73,7 +73,7 @@ Aggiornato al 10 dicembre 2026, versione **0.5.13** (l'app si chiamava TeamFlow 
   collegato deve ricollegarsi). Ticket e Microsoft 365 hanno una copia sul dispositivo per quando il server è spento.
   Test del server con un finto Claude (`assistente_chiave_preferenze_e_inoltro`); anteprima con un finto Claude in
   streaming. Da provare con una chiave vera, anche la strada diretta a server spento.
-- **Motori dell'assistente sul server** (dopo la 0.5.13, non ancora rilasciato): Claude Code e Antigravity anche dal
+- **Motori dell'assistente sul server** (0.5.14): Claude Code e Antigravity anche dal
   browser e dal telefono, con l'account di ognuno, come in EasyMemory. Servizio `agente` nei compose (`agente/`:
   `servizio.mjs` adattato da EasyMemory, solo claude e agy; immagine `ghcr.io/edoardodevelop/easyflow-agente`, fatta
   dalla release). `server/src/agente.rs`: account sigillati in `user_ai_engine` (Claude Code: codice di
