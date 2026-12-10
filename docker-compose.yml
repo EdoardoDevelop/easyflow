@@ -25,11 +25,14 @@ services:
     restart: unless-stopped
     environment:
       AGENTE_SEGRETO_FILE: /segreto/agente.segreto
+      MAX_TURNI: ${AGENTE_TURNI:-2}
+      TZ: Europe/Rome
     volumes:
       - agente-lavoro:/lavoro
       - agente-segreto:/segreto
-    mem_limit: 3g
-    cpus: 2.5
+    # Limiti modificabili in .env (AGENTE_MEM, AGENTE_CPUS, AGENTE_TURNI): una VM piccola e condivisa regge 1,5 GB e 1 CPU.
+    mem_limit: ${AGENTE_MEM:-1536m}
+    cpus: ${AGENTE_CPUS:-1.0}
 
   caddy:
     image: caddy:2
