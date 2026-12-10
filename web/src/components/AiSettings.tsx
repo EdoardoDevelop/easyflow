@@ -1,5 +1,5 @@
-// Impostazioni → Assistente: tutto personale. Chiave di Claude (salvata cifrata sul server, e se vuoi anche su questo
-// dispositivo per usarlo a server spento), modalità, modello, efficienza, fonti, giornata consigliata e pagina iniziale.
+// Impostazioni → Assistente: tutto personale. Motore (Claude Code o Antigravity con il proprio account, sul PC o sul
+// server; oppure una chiave API di Claude), modalità, modello, efficienza, fonti, giornata consigliata e pagina iniziale.
 
 import { useEffect, useState } from "react";
 import { Bot, CloudOff, KeyRound, ListChecks, Sparkles } from "lucide-react";
@@ -22,6 +22,7 @@ import {
   type AiPrefs,
 } from "../lib/ai/prefs";
 import { toast } from "./toast";
+import { net } from "../lib/local/sync";
 import { Button, Card, ChoiceChips, ErrorBox, Field, Loading, cx } from "./ui";
 
 export function AiSettingsSection() {
@@ -78,12 +79,7 @@ export function AiSettingsSection() {
             options={ENGINES.map((m) => ({ value: m.id, label: m.label }))}
           />
           <p className="text-body-sm text-muted">{ENGINES.find((m) => m.id === prefs.engine)?.hint}</p>
-          {prefs.engine !== "api" && !isDesktop && (
-            <p className="rounded-md bg-warning-bg px-3 py-2 text-body-sm text-warning-text">
-              Claude Code e Antigravity girano solo nell'app desktop di EasyFlow: qui (browser o telefono) l'assistente usa la tua chiave di
-              Claude, se l'hai inserita.
-            </p>
-          )}
+          {prefs.engine !== "api" && <ServerAccount engine={prefs.engine} />}
           {prefs.engine !== "api" && isDesktop && <EngineStatus engine={prefs.engine} />}
         </div>
         <div className="space-y-2">
@@ -123,20 +119,7 @@ export function AiSettingsSection() {
         </div>
       </Card>
 
-      {prefs.engine === "api" ? (
-        <KeyCard />
-      ) : (
-        <details className="card p-4 text-body-md">
-          <summary className="cursor-pointer font-medium">Chiave di Claude per browser e telefono (facoltativa)</summary>
-          <p className="mt-2 text-body-sm text-muted">
-            Con {prefs.engine === "agy" ? "Antigravity" : "Claude Code"} la chiave non serve: usa il tuo abbonamento, dall'app desktop.
-            Mettila solo se vuoi l'assistente anche nel browser o sul telefono, dove i programmi del PC non ci sono.
-          </p>
-          <div className="mt-3">
-            <KeyCard />
-          </div>
-        </details>
-      )}
+      {prefs.engine === "api" && <KeyCard />}
 
       <Card title="Cosa può leggere" icon={ListChecks} tone="teal" bodyClass="p-4 space-y-3">
         <div className="grid gap-2 sm:grid-cols-2">
@@ -198,6 +181,173 @@ export function AiSettingsSection() {
   );
 }
 
+interface ServerEngines {
+  available: boolean;
+  claude_code: boolean;
+  agy: boolean;
+  agy_login: { url: string; waiting: boolean; error: string | null } | null;
+}
+
+/** L'account della persona per il motore sul server (browser, telefono, e app desktop senza il programma). */
+function ServerAccount({ engine }: { engine: AiEngine }) {
+  const [st, setSt] = useState<ServerEngines | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [token, setToken] = useState("");
+  const [code, setCode] = useState("");
+  const [link, setLink] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () =>
+    net<ServerEngines>("GET", "/ai/server-engines").then(
+      (r) => {
+        setSt(r);
+        setError(null);
+        return r;
+      },
+      (e) => {
+        setError(e instanceof Error ? e.message : String(e));
+        return null;
+      },
+    );
+  useEffect(() => {
+    void load();
+  }, []);
+  // Mentre Google conferma l'accesso di Antigravity: controlla finché il collegamento è salvato o fallito.
+  useEffect(() => {
+    if (!st?.agy_login?.waiting) return;
+    const t = setInterval(() => void load(), 2500);
+    return () => clearInterval(t);
+  }, [st?.agy_login?.waiting]);
+  const run = async (f: () => Promise<unknown>, ok?: string) => {
+    setBusy(true);
+    try {
+      await f();
+      if (ok) toast(ok);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), { tone: "error" });
+    } finally {
+      setBusy(false);
+      void load();
+    }
+  };
+  const where = isDesktop ? "Sul server (browser, telefono, e PC senza il programma)" : "Sul server";
+  if (error)
+    return (
+      <p className="rounded-md bg-warning-bg px-3 py-2 text-body-sm text-warning-text">
+        {where}: {error}
+      </p>
+    );
+  if (!st) return <p className="text-body-sm text-muted">Controllo il server…</p>;
+  if (!st.available)
+    return (
+      <p className="rounded-md bg-warning-bg px-3 py-2 text-body-sm text-warning-text">
+        {where}: i motori non sono ancora attivi su questo server (manca il contenitore dell'agente). L'amministratore lo aggiunge come
+        spiegato in deploy/NUOVA-VPS.md.
+      </p>
+    );
+  const linked = engine === "claude_code" ? st.claude_code : st.agy;
+  return (
+    <div className="space-y-2 rounded-md border border-line p-3 text-body-sm">
+      <p className="font-medium">{where}</p>
+      {linked ? (
+        <p className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-success-bg px-2.5 py-0.5 text-label-md text-success-text">
+            {engine === "claude_code" ? "Claude Code collegato" : "Antigravity collegato"}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => void run(() => net("DELETE", `/ai/server-engines/${engine}`), "Account tolto dal server")}
+          >
+            Togli
+          </Button>
+        </p>
+      ) : engine === "claude_code" ? (
+        <>
+          <p className="text-muted">
+            Sul tuo PC apri un terminale e scrivi <span className="font-mono">claude setup-token</span>: accedi con il tuo account Claude e
+            incolla qui il codice che stampa. Resta cifrato sul server e vale solo per te.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <input
+              className="input min-w-0 flex-1 font-mono"
+              type="password"
+              autoComplete="off"
+              placeholder="Codice di claude setup-token"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+            />
+            <Button
+              variant="primary"
+              disabled={busy || !token.trim()}
+              onClick={() =>
+                void run(async () => {
+                  await net("PUT", "/ai/server-engines/claude_code", { token: token.trim() });
+                  setToken("");
+                }, "Claude Code collegato")
+              }
+            >
+              Collega
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="text-muted">
+            Premi «Collega»: si apre l'accesso di Google; quando hai finito, Google mostra un codice da incollare qui. L'accesso resta
+            cifrato sul server e vale solo per te.
+          </p>
+          {st.agy_login?.error && <p className="text-danger-text">{st.agy_login.error}</p>}
+          {st.agy_login?.waiting ? (
+            <p className="text-muted">Collegamento in corso…</p>
+          ) : link || st.agy_login?.url ? (
+            <div className="space-y-2">
+              <a className="link break-all" href={link ?? st.agy_login?.url} target="_blank" rel="noreferrer">
+                Apri l'accesso di Google
+              </a>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  className="input min-w-0 flex-1 font-mono"
+                  autoComplete="off"
+                  placeholder="Codice mostrato da Google"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                />
+                <Button
+                  variant="primary"
+                  disabled={busy || !code.trim()}
+                  onClick={() =>
+                    void run(async () => {
+                      await net("POST", "/ai/server-engines/agy/code", { code: code.trim() });
+                      setCode("");
+                    })
+                  }
+                >
+                  Conferma
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const r = await net<{ url: string }>("POST", "/ai/server-engines/agy/login");
+                  setLink(r.url);
+                  window.open(r.url, "_blank", "noopener");
+                })
+              }
+            >
+              Collega Antigravity
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 interface Engines {
   claude: string | null;
   agy: string | null;
@@ -215,14 +365,13 @@ function EngineStatus({ engine }: { engine: AiEngine }) {
   useEffect(() => {
     void load();
   }, []);
-  if (!e) return <p className="text-body-sm text-muted">Cerco il motore su questo PC…</p>;
+  if (!e) return <p className="text-body-sm text-muted">Cerco il programma su questo PC…</p>;
   const path = engine === "claude_code" ? e.claude : e.agy;
   if (!path) {
     return (
-      <p className="rounded-md bg-warning-bg px-3 py-2 text-body-sm text-warning-text">
-        {engine === "claude_code"
-          ? "Claude Code non è installato su questo PC: installalo, apri un terminale, scrivi «claude» e fai il login."
-          : "Antigravity (agy) non è installato su questo PC: installa la sua CLI, apri un terminale, scrivi «agy» e accedi con il tuo account Google."}
+      <p className="rounded-md border border-line p-3 text-body-sm text-muted">
+        Sul PC: {engine === "claude_code" ? "Claude Code" : "Antigravity (agy)"} non è installato, quindi l'assistente usa quello sul
+        server. Installandolo funziona anche a server spento.
       </p>
     );
   }
@@ -251,6 +400,7 @@ function EngineStatus({ engine }: { engine: AiEngine }) {
   };
   return (
     <div className="space-y-2 rounded-md border border-line p-3 text-body-sm">
+      <p className="font-medium">Sul PC (anche a server spento)</p>
       <p>
         Trovato: <span className="font-mono text-muted">{path}</span>
       </p>

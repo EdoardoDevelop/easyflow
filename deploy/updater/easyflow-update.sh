@@ -69,7 +69,20 @@ running_version() {
   docker run --rm --network "container:$c" alpine:3 wget -qO- -T 5 http://127.0.0.1:8080/api/version 2>/dev/null \
     | sed -n 's/.*"version":"\([0-9.]*\)".*/\1/p'
 }
-local_tag() { compose config --images 2>/dev/null | head -n1; }
+# Immagine del servizio nel compose (con più servizi l'ordine non è garantito: si chiede quella del servizio).
+local_tag() { compose config --images "${1:-$SERVICE}" 2>/dev/null | head -n1; }
+# Motori dell'assistente (servizio «agente», se c'è nel compose): stessa versione di EasyFlow. Se non riesce, EasyFlow
+# resta aggiornato e l'assistente continua con l'immagine di prima.
+update_agent() {
+  compose config --services 2>/dev/null | grep -qx agente || return 0
+  atag=$(local_tag agente); [ -n "$atag" ] || return 0
+  if docker pull -q "$IMAGE-agente:$TARGET" >> "$U/log" 2>&1; then
+    docker tag "$IMAGE-agente:$TARGET" "$atag"
+    compose up -d --no-build agente >> "$U/log" 2>&1 && log "agente $TARGET in linea" || log "agente: riavvio non riuscito"
+  else
+    log "immagine dell'agente $TARGET non disponibile: resta quella di prima"
+  fi
+}
 
 put "$U/heartbeat" "$(date +%s)"
 
@@ -133,6 +146,7 @@ while [ $i -lt "$HEALTH_SECS" ]; do
 done
 if [ -n "$ok" ]; then
   log "EasyFlow $TARGET in linea"
+  update_agent
   status ok "Aggiornato alla $TARGET"
   ls -1t "$BACKUP_DIR"/easyflow-pre-*.db 2>/dev/null | tail -n +"$((KEEP_BACKUPS + 1))" | xargs -r rm -f
   exit 0

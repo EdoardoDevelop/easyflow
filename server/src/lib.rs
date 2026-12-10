@@ -6,6 +6,7 @@ pub fn env(name: &str) -> Result<String, std::env::VarError> {
     std::env::var(format!("EASYFLOW_{name}"))
 }
 
+pub mod agente;
 pub mod ai;
 pub mod api;
 pub mod attachments;

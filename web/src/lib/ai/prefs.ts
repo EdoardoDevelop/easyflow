@@ -7,7 +7,6 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { net } from "../local/sync";
-import { isDesktop } from "../config";
 
 export type AiMode = "advise" | "confirm" | "auto";
 export type AiEffort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -47,20 +46,18 @@ export const MODELS: { id: string; label: string; hint: string; fallbacks: boole
   { id: "claude-fable-5-2", label: "Claude Fable 5.2", hint: "Il più capace, più lento e costoso", fallbacks: true },
 ];
 
-export const ENGINES: { id: AiEngine; label: string; hint: string; desktop?: boolean }[] = [
-  { id: "api", label: "Claude (chiave API)", hint: "Funziona ovunque, anche nel browser e sul telefono; consumi sulla tua chiave" },
+export const ENGINES: { id: AiEngine; label: string; hint: string }[] = [
   {
     id: "claude_code",
     label: "Claude Code",
-    hint: "Usa Claude Code installato su questo PC, con il tuo abbonamento Claude",
-    desktop: true,
+    hint: "Con il tuo abbonamento Claude: nell'app desktop usa Claude Code del PC, nel browser e sul telefono quello sul server",
   },
   {
     id: "agy",
     label: "Antigravity (agy)",
-    hint: "Usa la CLI di Antigravity installata su questo PC, con il tuo account Google",
-    desktop: true,
+    hint: "Con il tuo account Google: nell'app desktop usa agy del PC, nel browser e sul telefono quello sul server",
   },
+  { id: "api", label: "Claude (chiave API)", hint: "Con una chiave API di Claude Console: consumi a parte, sulla chiave" },
 ];
 
 /** Modelli proposti per Claude Code (accetta anche i nomi completi). */
@@ -96,8 +93,8 @@ export const SOURCES: { id: AiSource; label: string }[] = [
 
 export const DEFAULT_PREFS: AiPrefs = {
   enabled: true,
-  // Nell'app desktop si parte da Claude Code (abbonamento, nessuna chiave); altrove resta la chiave API.
-  engine: isDesktop ? "claude_code" : "api",
+  // Claude Code con l'abbonamento della persona: nessuna chiave API.
+  engine: "claude_code",
   cli_model: "",
   mode: "confirm",
   model: "claude-opus-5-5",
@@ -198,9 +195,9 @@ export function useAi(uid: number) {
   });
 }
 
-/** Motore usato davvero qui: Claude Code e Antigravity solo nell'app desktop (altrove si ripiega sulla chiave). */
+/** Motore scelto dalla persona (Claude Code e Antigravity: sul PC nell'app desktop, altrimenti sul server). */
 export function engineHere(s: AiState): AiEngine {
-  return s.prefs.engine !== "api" && !isDesktop ? "api" : s.prefs.engine;
+  return s.prefs.engine;
 }
 
 /** Configurato: acceso e con un motore utilizzabile qui (motore del PC, o una chiave sul server o sul dispositivo). */

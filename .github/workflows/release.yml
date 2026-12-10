@@ -56,6 +56,19 @@ jobs:
             org.opencontainers.image.description=EasyFlow server
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # Motori dell'assistente sul server (agente/): stessa versione del server.
+      - uses: docker/build-push-action@v6
+        with:
+          context: agente
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/edoardodevelop/easyflow-agente:${{ steps.v.outputs.version }}
+            ghcr.io/edoardodevelop/easyflow-agente:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.v.outputs.version }}
+            org.opencontainers.image.description=EasyFlow agente (Claude Code, Antigravity)
 
   windows:
     runs-on: windows-latest

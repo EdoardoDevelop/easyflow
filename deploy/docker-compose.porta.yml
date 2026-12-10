@@ -14,8 +14,27 @@ services:
     environment:
       EASYFLOW_SECURE_COOKIES: "1"
       RUST_LOG: info
+      # Motori dell'assistente sul server (servizio agente qui sotto).
+      EASYFLOW_AGENTE: agente:7070
+      EASYFLOW_AGENTE_SEGRETO_FILE: /segreto/agente.segreto
+      EASYFLOW_AGENTE_MCP: http://easyflow:8080/api/ai/mcp
     volumes:
       - easyflow-data:/data
+      - agente-segreto:/segreto:ro
+
+  # Motori dell'assistente con l'account di ognuno (agente/): Claude Code e Antigravity. Nessuna porta pubblicata, non
+  # vede il database né la chiave; parla solo con EasyFlow, con il segreto che crea nel volume agente-segreto.
+  agente:
+    build: ../agente
+    image: ghcr.io/edoardodevelop/easyflow-agente:latest
+    restart: unless-stopped
+    environment:
+      AGENTE_SEGRETO_FILE: /segreto/agente.segreto
+    volumes:
+      - agente-lavoro:/lavoro
+      - agente-segreto:/segreto
+    mem_limit: 3g
+    cpus: 2.5
 
   caddy:
     image: caddy:2
@@ -37,3 +56,5 @@ services:
 
 volumes:
   easyflow-data:
+  agente-lavoro:
+  agente-segreto:

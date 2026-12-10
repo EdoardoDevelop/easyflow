@@ -11,7 +11,12 @@ import { toolsFor } from "./tools";
 import type { AiState } from "./prefs";
 
 let current: { me: User; state: AiState } | null = null;
-let turn: { confirm: (label: string, tool: string) => Promise<boolean>; readOnly: boolean } | null = null;
+let turn: {
+  confirm: (label: string, tool: string) => Promise<boolean>;
+  readOnly: boolean;
+  /** Le modifiche fatte durante il turno, per mostrarle nella chat. */
+  actions?: Record<string, { label: string; outcome: "done" | "refused" | "error"; detail?: string }>;
+} | null = null;
 let listening = false;
 
 export function setBridgeTurn(t: typeof turn) {
@@ -46,6 +51,8 @@ export async function updateBridge(me: User | null, state: AiState | null) {
       const r = await execTool(tools(), name, args ?? {}, current.me, current.state.prefs.mode, confirm);
       text = r.text;
       isError = r.isError;
+      if (r.outcome && turn?.actions)
+        turn.actions[`pc${call_id}`] = { label: r.label, outcome: r.outcome, detail: r.isError ? r.text : undefined };
     }
     await invoke("ai_tool_result", { callId: call_id, text, isError }).catch(() => undefined);
   });

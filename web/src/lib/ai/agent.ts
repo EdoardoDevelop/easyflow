@@ -24,6 +24,8 @@ export interface Conversation {
   actions: Record<string, { label: string; outcome: "done" | "refused" | "error"; detail?: string }>;
   /** Motore del PC (Claude Code, Antigravity): la sua sessione, ripresa al messaggio dopo. */
   engine?: AiEngine;
+  /** Dove gira il motore: sul PC (app desktop) o sul server. */
+  where?: "pc" | "server";
   session?: string;
 }
 

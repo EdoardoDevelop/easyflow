@@ -16,6 +16,7 @@ anyhow = "1"
 aes-gcm = "0.10"
 argon2 = "0.5"
 base64 = "0.22"
+futures-util = { version = "0.3", default-features = false }
 axum = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
 hkdf = "0.12"

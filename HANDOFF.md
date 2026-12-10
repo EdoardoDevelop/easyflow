@@ -73,6 +73,17 @@ Aggiornato al 10 dicembre 2026, versione **0.5.13** (l'app si chiamava TeamFlow 
   collegato deve ricollegarsi). Ticket e Microsoft 365 hanno una copia sul dispositivo per quando il server è spento.
   Test del server con un finto Claude (`assistente_chiave_preferenze_e_inoltro`); anteprima con un finto Claude in
   streaming. Da provare con una chiave vera, anche la strada diretta a server spento.
+- **Motori dell'assistente sul server** (dopo la 0.5.13, non ancora rilasciato): Claude Code e Antigravity anche dal
+  browser e dal telefono, con l'account di ognuno, come in EasyMemory. Servizio `agente` nei compose (`agente/`:
+  `servizio.mjs` adattato da EasyMemory, solo claude e agy; immagine `ghcr.io/edoardodevelop/easyflow-agente`, fatta
+  dalla release). `server/src/agente.rs`: account sigillati in `user_ai_engine` (Claude Code: codice di
+  `claude setup-token`; agy: `agy login --no-browser` nel contenitore, collegamento di Google e codice incollato),
+  turno `POST /api/ai/turn` in righe JSON, server MCP `POST /api/ai/mcp` con gettone del turno: ogni `tools/call` torna
+  al client nel flusso (`tool`) e il client risponde con `POST /api/ai/turn/tool`, quindi strumenti e conferme sono
+  quelli della chat (`web/src/lib/ai/cli.ts`). Segreto creato dall'agente nel volume `agente-segreto`. App desktop: il
+  programma del PC se c'è, altrimenti il server. L'updater aggiorna anche l'agente. Sulla VPS serve un passo una volta
+  sola (deploy/NUOVA-VPS.md, 8.3). Provati: test `assistente_motori_sul_server_e_strumenti_dal_client` (finto agente,
+  strumento eseguito dal client) e il servizio che parte; non ancora un turno vero nel contenitore (manca Docker qui).
 - **Motori del PC per l'assistente** (stesso rilascio, solo app desktop): Impostazioni → Assistente → Motore: «Claude
   (chiave API)», «Claude Code» (`claude -p`, abbonamento della persona) o «Antigravity (agy)» (`agy --print`, account
   Google), come in EasyIsland: un processo per turno, `stream-json`, sessione ripresa (`--resume` / `--conversation`),

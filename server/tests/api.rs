@@ -1642,3 +1642,106 @@ async fn assistente_chiave_preferenze_e_inoltro() {
     a.ok("DELETE", "/api/ai/key", None).await;
     assert_eq!(a.ok("GET", "/api/ai", None).await["has_key"], false);
 }
+
+#[tokio::test]
+async fn assistente_motori_sul_server_e_strumenti_dal_client() {
+    use futures_util::StreamExt;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let a = app().await;
+    // Finto contenitore dell'agente: controlla la richiesta, usa il server MCP di EasyFlow con il gettone del turno
+    // (uno strumento, eseguito dal client) e risponde come agente/servizio.mjs.
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::env::set_var("EASYFLOW_AGENTE", l.local_addr().unwrap().to_string());
+    std::env::set_var("EASYFLOW_AGENTE_SEGRETO", "segreto-di-prova");
+    const TOKEN: &str = "sk-ant-oat01-prova-0000000000000000000000000000";
+    let router = a.router.clone();
+    tokio::spawn(async move {
+        let (sock, _) = l.accept().await.unwrap();
+        let (r, mut w) = sock.into_split();
+        let mut lines = BufReader::new(r).lines();
+        let req: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            (req["segreto"].as_str(), req["motore"].as_str(), req["token"].as_str()),
+            (Some("segreto-di-prova"), Some("claude"), Some(TOKEN))
+        );
+        let gettone = req["mcp"]["gettone"].as_str().unwrap().to_string();
+        let rpc = |body: Value| {
+            let (router, gettone) = (router.clone(), gettone.clone());
+            async move { call(&router, "POST", "/api/ai/mcp", Some(&gettone), Some(body)).await }
+        };
+        let (st, v) = rpc(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).await;
+        assert_eq!((st, v["result"]["tools"][0]["name"].as_str()), (StatusCode::OK, Some("riepilogo_lavori")));
+        let (_, v) =
+            rpc(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "riepilogo_lavori", "arguments": {} } }))
+                .await;
+        let got = v["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        for line in [
+            json!({ "tipo": "sessione", "id": "s1" }),
+            json!({ "tipo": "testo", "testo": format!("Risposta: {got}") }),
+            json!({ "tipo": "fine", "testo": format!("Risposta: {got}"), "sessione": "s1" }),
+        ] {
+            w.write_all(format!("{line}\n").as_bytes()).await.unwrap();
+        }
+    });
+
+    let v = a.ok("GET", "/api/ai/server-engines", None).await;
+    assert_eq!((v["available"].as_bool(), v["claude_code"].as_bool()), (Some(true), Some(false)));
+    // Una chiave API non è il codice dell'abbonamento; senza account niente turno.
+    assert_eq!(
+        a.req("PUT", "/api/ai/server-engines/claude_code", Some(json!({ "token": "sk-ant-api03-xxxxxxxxxxxxxxxxxxxxxxxx" }))).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let turn = json!({ "engine": "claude_code", "conversation": "c1", "prompt": "Come vanno i lavori?", "tools": [{ "name": "riepilogo_lavori", "description": "Situazione", "inputSchema": { "type": "object" } }] });
+    assert_eq!(a.req("POST", "/api/ai/turn", Some(turn.clone())).await.0, StatusCode::BAD_REQUEST);
+    let v = a.ok("PUT", "/api/ai/server-engines/claude_code", Some(json!({ "token": TOKEN }))).await;
+    assert_eq!(v["claude_code"], true);
+    assert!(!v.to_string().contains("sk-ant-"), "il codice non torna mai indietro");
+
+    // Il turno: righe JSON; lo strumento lo esegue il client e risponde con /api/ai/turn/tool.
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/ai/turn")
+        .header("Authorization", format!("Bearer {}", a.admin))
+        .header("Content-Type", "application/json")
+        .body(Body::from(turn.to_string()))
+        .unwrap();
+    let res = a.router.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let mut body = res.into_body().into_data_stream();
+    let (mut buf, mut events) = (String::new(), Vec::<Value>::new());
+    while let Some(chunk) = tokio::time::timeout(std::time::Duration::from_secs(10), body.next()).await.unwrap() {
+        buf.push_str(std::str::from_utf8(&chunk.unwrap()).unwrap());
+        while let Some(i) = buf.find('\n') {
+            let e: Value = serde_json::from_str(&buf[..i]).unwrap();
+            buf.drain(..=i);
+            if e["t"] == "tool" {
+                assert_eq!(e["name"], "riepilogo_lavori");
+                // Un'altra persona non può rispondere al posto di chi ha aperto il turno.
+                let (_, member) = a.member("motori@prova.test").await;
+                let answer = json!({ "call_id": e["call_id"], "text": "7 aperti" });
+                assert_eq!(
+                    call(&a.router, "POST", "/api/ai/turn/tool", Some(&member), Some(answer.clone())).await.0,
+                    StatusCode::BAD_REQUEST
+                );
+                a.ok("POST", "/api/ai/turn/tool", Some(answer)).await;
+            }
+            events.push(e);
+        }
+    }
+    let end = events.last().unwrap();
+    assert_eq!((end["t"].as_str(), end["text"].as_str(), end["session"].as_str()), (Some("end"), Some("Risposta: 7 aperti"), Some("s1")));
+    // Finito il turno il gettone non vale più.
+    let (st, _) = call(
+        &a.router,
+        "POST",
+        "/api/ai/mcp",
+        Some("gettone-sbagliato"),
+        Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    a.ok("DELETE", "/api/ai/server-engines/claude_code", None).await;
+    assert_eq!(a.ok("GET", "/api/ai/server-engines", None).await["claude_code"], false);
+}

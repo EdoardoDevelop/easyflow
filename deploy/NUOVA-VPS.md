@@ -524,6 +524,30 @@ Comandi utili: `sudo easyflow-update.sh status`, `systemctl list-timers easyflow
 `journalctl -u easyflow-update --since today`. Per sospendere: `sudo systemctl disable --now easyflow-update.timer`.
 Gli aggiornamenti a mano con la build locale (sezioni 2–4) continuano a funzionare.
 
+## 8.3 Motori dell'assistente sul server (Claude Code e Antigravity)
+
+Dalla 0.5.14 l'assistente può usare Claude Code e Antigravity (agy) **sul server**, con l'account di ogni persona
+(abbonamento Claude o account Google, niente chiavi API): così funzionano anche dal browser e dal telefono. Girano nel
+servizio `agente` dei compose del repository (cartella `agente/`, come in EasyMemory): nessuna porta pubblicata, non vede
+il database né la chiave, parla solo con EasyFlow con un segreto che crea da solo nel volume `agente-segreto`.
+Ogni persona collega il suo account in Impostazioni → Assistente (Claude Code: codice di `claude setup-token`;
+Antigravity: «Collega» e il codice di Google), sigillato nel database con la chiave del server.
+
+Una volta sola, sulla VPS, dopo aver aggiornato i sorgenti (`git pull` nella cartella del progetto) e con lo stesso
+file compose usato per EasyFlow:
+
+```bash
+cd <CARTELLA_SORGENTI>
+sudo -E docker compose -p easyflow -f <COMPOSE_FILE> pull agente     # immagine ghcr.io/edoardodevelop/easyflow-agente
+sudo -E docker compose -p easyflow -f <COMPOSE_FILE> up -d            # crea agente e i volumi, riavvia easyflow
+sudo docker logs --tail 5 easyflow-agente-1                            # «agente in ascolto sulla 7070»
+sudo sh deploy/updater/install.sh                                      # updater nuovo: aggiorna anche l'agente
+```
+
+Con un compose scritto a mano basta copiare il servizio `agente`, i volumi `agente-lavoro` e `agente-segreto` e le tre
+variabili `EASYFLOW_AGENTE*` del servizio easyflow da `deploy/docker-compose.porta.yml`. Senza servizio `agente`
+EasyFlow funziona come prima: in Impostazioni → Assistente il motore sul server risulta «non attivo».
+
 ## 9. Informazioni da chiedere all'utente
 
 1. `<IP>` della nuova VPS e `<UTENTE>` SSH; chiave SSH già configurata sul PC nuovo? `sudo` senza password?
