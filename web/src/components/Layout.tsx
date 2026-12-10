@@ -83,7 +83,7 @@ function Breadcrumb() {
   const me = useMe().data;
   const ai = useAi(me?.id ?? 0).data?.prefs;
   const aiHome = !!ai?.enabled && !!ai.home;
-  if (pathname === "/assistente" || (pathname === "/" && aiHome)) return <Crumb a="Assistente" b="Piano della giornata e chat" />;
+  if (pathname === "/assistente" || (pathname === "/" && aiHome)) return <Crumb a="Assistente" b="Chat" />;
   if (pathname === "/" || pathname === "/dashboard") return <Crumb a="Dashboard" b="Panoramica operativa" />;
   const item = pathname.match(/^\/lavori\/(\d+)/);
   if (item) return <Crumb a="Tutti i lavori" to="/lavori" b={`EF-${item[1]}`} />;

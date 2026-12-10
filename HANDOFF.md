@@ -1,6 +1,6 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 10 dicembre 2026, versione **0.5.14** (l'app si chiamava TeamFlow fino alla 0.4.10): release desktop e immagine server 0.5.14 (dalla 0.5.14 Claude Code e Antigravity anche sul server con l'account di ognuno, servizio `agente`; dalla 0.5.13 assistente personale con Claude via chiave API, Claude Code o Antigravity, giornata consigliata, ticket a server spento nell'app desktop, colori delle persone; dalla 0.5.12 schermo con «Panoramica» e «Tutti i lavori da fare»; dalla 0.5.11 aggiornamento del server dall'app: Impostazioni → Server, servizio systemd `deploy/updater`, immagine su ghcr.io). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 10 dicembre 2026, versione **0.5.15** (l'app si chiamava TeamFlow fino alla 0.4.10): release desktop e immagine server 0.5.15 (dalla 0.5.15 conversazioni dell'assistente uguali su ogni dispositivo e rinominabili, giornata consigliata in una finestra; dalla 0.5.14 Claude Code e Antigravity anche sul server con l'account di ognuno, servizio `agente`; dalla 0.5.13 assistente personale con Claude via chiave API, Claude Code o Antigravity, giornata consigliata, ticket a server spento nell'app desktop, colori delle persone; dalla 0.5.12 schermo con «Panoramica» e «Tutti i lavori da fare»; dalla 0.5.11 aggiornamento del server dall'app: Impostazioni → Server, servizio systemd `deploy/updater`, immagine su ghcr.io). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
@@ -73,6 +73,12 @@ Aggiornato al 10 dicembre 2026, versione **0.5.14** (l'app si chiamava TeamFlow 
   collegato deve ricollegarsi). Ticket e Microsoft 365 hanno una copia sul dispositivo per quando il server è spento.
   Test del server con un finto Claude (`assistente_chiave_preferenze_e_inoltro`); anteprima con un finto Claude in
   streaming. Da provare con una chiave vera, anche la strada diretta a server spento.
+- **Conversazioni uguali ovunque** (0.5.15): sul server (`ai_chats`, `GET/PUT/DELETE /api/ai/chats[/{id}]`, vince
+  `updated` più recente, le tolte restano come `deleted`) con la copia sul dispositivo e una coda di modifiche
+  (`ai_chats_pending_<uid>`) per la VPS spenta; `syncChats` all'apertura, ogni minuto e tornando sulla pagina.
+  Rinomina dalla lista e dal titolo. Giornata consigliata: una al giorno per persona (`user_ai.plan`, `/api/ai/plan`),
+  in una finestra dal pulsante «Giornata consigliata» nella chat e in «La mia giornata» (`DayPlanButton`); non più
+  dentro la chat.
 - **Motori dell'assistente sul server** (0.5.14): Claude Code e Antigravity anche dal
   browser e dal telefono, con l'account di ognuno, come in EasyMemory. Servizio `agente` nei compose (`agente/`:
   `servizio.mjs` adattato da EasyMemory, solo claude e agy; immagine `ghcr.io/edoardodevelop/easyflow-agente`, fatta

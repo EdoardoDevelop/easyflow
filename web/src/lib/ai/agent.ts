@@ -5,7 +5,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { User } from "../api";
 import { apiUrl, getToken } from "../config";
-import { getStatus } from "../local/sync";
+import { getStatus, net } from "../local/sync";
 import { fmtLongDate } from "../dates";
 import { idbGet, idbSet } from "../local/idb";
 import { MODELS, deviceKey, engineHere, type AiEngine, type AiPrefs, type AiState } from "./prefs";
@@ -257,28 +257,119 @@ export async function execTool(
   }
 }
 
-// ---------------------------------------------------------------- conversazioni salvate (su questo dispositivo)
+// ---------------------------------------------------------------- conversazioni salvate
+// Uguali su web, PWA e app desktop: sul server (`/api/ai/chats`) e una copia sul dispositivo, così la chat funziona
+// anche a VPS spenta. Le modifiche fatte senza server restano in coda e partono appena risponde; vince la più recente.
 
 const chatsKey = (uid: number) => `ai_chats_${uid}`;
+const pendingKey = (uid: number) => `ai_chats_pending_${uid}`;
+type Pending = Record<string, "put" | "delete">;
 
-export async function loadChats(uid: number): Promise<Conversation[]> {
+async function localChats(uid: number): Promise<Conversation[]> {
   try {
     return ((await idbGet<Conversation[]>(chatsKey(uid))) ?? []).sort((a, b) => b.updated.localeCompare(a.updated));
   } catch {
     return [];
   }
 }
+const setLocal = (uid: number, list: Conversation[]) =>
+  idbSet(chatsKey(uid), list.sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 200));
+const pending = async (uid: number) => (await idbGet<Pending>(pendingKey(uid)).catch(() => undefined)) ?? {};
+
+/** Le conversazioni su questo dispositivo (subito, anche senza server). */
+export const loadChats = localChats;
+
+let syncing: Promise<Conversation[]> | null = null;
+
+/** Allinea con il server: manda le modifiche in coda, prende quelle fatte altrove. Senza server restano quelle locali. */
+export function syncChats(uid: number): Promise<Conversation[]> {
+  syncing ??= (async () => {
+    try {
+      await flush(uid);
+      const remote = await net<{ id: string; title: string; updated: string; deleted: boolean }[]>("GET", "/ai/chats");
+      const local = await localChats(uid);
+      const byId = new Map(local.map((c) => [c.id, c]));
+      const wait = await pending(uid);
+      for (const r of remote) {
+        const mine = byId.get(r.id);
+        if (r.deleted) {
+          if (mine && wait[r.id] !== "put") byId.delete(r.id);
+          continue;
+        }
+        if (wait[r.id]) continue;
+        if (!mine || r.updated > mine.updated) {
+          const full = await net<Conversation>("GET", `/ai/chats/${r.id}`).catch(() => null);
+          if (full?.messages) byId.set(r.id, full);
+        }
+      }
+      // Conversazioni nate qui prima che ci fosse il server: si mandano.
+      const known = new Set(remote.map((r) => r.id));
+      const out = [...byId.values()];
+      const extra = out.filter((c) => !known.has(c.id) && !wait[c.id]);
+      if (extra.length) {
+        await idbSet(pendingKey(uid), { ...wait, ...Object.fromEntries(extra.map((c) => [c.id, "put" as const])) });
+        await setLocal(uid, out);
+        await flush(uid);
+      } else await setLocal(uid, out);
+      return localChats(uid);
+    } catch {
+      return localChats(uid);
+    } finally {
+      syncing = null;
+    }
+  })();
+  return syncing;
+}
+
+/** Manda al server le modifiche in coda; si ferma al primo errore di rete (riprova al prossimo giro). */
+async function flush(uid: number) {
+  const wait = await pending(uid);
+  const ids = Object.keys(wait);
+  if (!ids.length) return;
+  const local = new Map((await localChats(uid)).map((c) => [c.id, c]));
+  for (const id of ids) {
+    if (wait[id] === "delete") await net("DELETE", `/ai/chats/${id}`);
+    else {
+      const c = local.get(id);
+      if (c) {
+        const r = await net<{ stale: boolean }>("PUT", `/ai/chats/${id}`, c);
+        if (r.stale) {
+          // Altrove è più recente (o è stata tolta): si riprende quella del server.
+          const full = await net<Conversation>("GET", `/ai/chats/${id}`).catch(() => null);
+          const rest = (await localChats(uid)).filter((x) => x.id !== id);
+          await setLocal(uid, full?.messages ? [full, ...rest] : rest);
+        }
+      }
+    }
+    const now = await pending(uid);
+    if (now[id] === wait[id]) delete now[id];
+    await idbSet(pendingKey(uid), now);
+  }
+}
+
+const queue = async (uid: number, id: string, op: "put" | "delete") => {
+  await idbSet(pendingKey(uid), { ...(await pending(uid)), [id]: op });
+  void flush(uid).catch(() => undefined);
+};
 
 export async function saveChat(uid: number, c: Conversation) {
-  const list = (await loadChats(uid)).filter((x) => x.id !== c.id);
-  await idbSet(chatsKey(uid), [c, ...list].slice(0, 100));
+  const list = (await localChats(uid)).filter((x) => x.id !== c.id);
+  await setLocal(uid, [c, ...list]);
+  await queue(uid, c.id, "put");
+}
+
+export async function renameChat(uid: number, c: Conversation, title: string): Promise<Conversation> {
+  const next = { ...c, title: title.trim().slice(0, 200), updated: new Date().toISOString() };
+  await saveChat(uid, next);
+  return next;
 }
 
 export async function deleteChat(uid: number, id: string) {
-  await idbSet(
-    chatsKey(uid),
-    (await loadChats(uid)).filter((x) => x.id !== id),
+  await setLocal(
+    uid,
+    (await localChats(uid)).filter((x) => x.id !== id),
   );
+  await queue(uid, id, "delete");
 }
 
 export function newConversation(): Conversation {
@@ -303,14 +394,20 @@ export interface DayPlan {
 }
 
 const planKey = (uid: number) => `ai_plan_${uid}`;
-export const loadPlan = async (uid: number) => {
-  try {
-    return (await idbGet<DayPlan>(planKey(uid))) ?? null;
-  } catch {
-    return null;
-  }
+
+/** La giornata consigliata: una al giorno per persona (sul server), con la copia sul dispositivo. */
+export const loadPlan = async (uid: number): Promise<DayPlan | null> => {
+  const local = await idbGet<DayPlan>(planKey(uid)).catch(() => undefined);
+  const remote = await net<DayPlan | null>("GET", "/ai/plan").catch(() => undefined);
+  const best = remote && (!local || remote.at > local.at) ? remote : (local ?? null);
+  if (best && best !== local) await idbSet(planKey(uid), best).catch(() => undefined);
+  if (local && remote !== undefined && (!remote || local.at > remote.at)) void net("PUT", "/ai/plan", local).catch(() => undefined);
+  return best;
 };
-export const savePlan = (uid: number, p: DayPlan) => idbSet(planKey(uid), p);
+export const savePlan = async (uid: number, p: DayPlan) => {
+  await idbSet(planKey(uid), p);
+  await net("PUT", "/ai/plan", p).catch(() => undefined);
+};
 
 /** Testo dell'ultima risposta dell'assistente. */
 export function lastText(c: Conversation): string {

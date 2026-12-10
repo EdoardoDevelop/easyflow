@@ -1,6 +1,7 @@
 // «Giornata consigliata»: una volta al giorno l'assistente legge lavori, giornata, ticket, calendario, email e To Do
 // e propone cosa fare e in che ordine. Solo lettura (non modifica nulla); si rigenera a richiesta e si può
-// continuare nella chat. Il piano resta su questo dispositivo, così si rilegge anche offline.
+// continuare nella chat. Si apre in una finestra dal pulsante nella chat e in «La mia giornata»; il piano è uno al
+// giorno per persona (sul server, con la copia sul dispositivo per rileggerlo offline).
 
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw, MessageSquare, Sparkles } from "lucide-react";
@@ -20,12 +21,21 @@ import {
   type DayPlan,
 } from "../lib/ai/agent";
 import { Markdown } from "./Markdown";
-import { Button, Card } from "./ui";
+import { Button, Card, Modal } from "./ui";
 
 /** Una sola generazione automatica per giorno e per dispositivo, anche se la pagina si riapre. */
 const autoKey = (uid: number) => `ef_ai_plan_auto_${uid}`;
 
-export function DayPlanCard({ onContinue, compact }: { onContinue?: (c: Conversation) => void; compact?: boolean }) {
+export function DayPlanCard({
+  onContinue,
+  compact,
+  bare,
+}: {
+  onContinue?: (c: Conversation) => void;
+  compact?: boolean;
+  /** Senza la scheda intorno (dentro la finestra). */
+  bare?: boolean;
+}) {
   const me = useMe().data!;
   const ai = useAi(me.id);
   const team = useSettings().data?.team_name ?? "";
@@ -88,32 +98,27 @@ export function DayPlanCard({ onContinue, compact }: { onContinue?: (c: Conversa
   const current = plan?.day === today ? plan : null;
   const text = busy ? live : (current?.text ?? "");
 
-  return (
-    <Card
-      title="Giornata consigliata"
-      icon={Sparkles}
-      tone="violet"
-      actions={
-        <div className="flex items-center gap-1">
-          {current && onContinue && !busy && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={async () => {
-                await saveChat(me.id, current.conv);
-                onContinue(current.conv);
-              }}
-            >
-              <MessageSquare size={14} /> Continua nella chat
-            </Button>
-          )}
-          <Button size="sm" variant="ghost" onClick={() => void generate()} disabled={busy} aria-label="Rigenera">
-            <RefreshCw size={14} className={busy ? "animate-spin" : undefined} /> {busy ? "Preparo…" : current ? "Rigenera" : "Prepara"}
-          </Button>
-        </div>
-      }
-      bodyClass={compact ? "max-h-96 overflow-y-auto p-4" : "p-4"}
-    >
+  const actions = (
+    <div className="flex items-center gap-1">
+      {current && onContinue && !busy && (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={async () => {
+            await saveChat(me.id, current.conv);
+            onContinue(current.conv);
+          }}
+        >
+          <MessageSquare size={14} /> Continua nella chat
+        </Button>
+      )}
+      <Button size="sm" variant="ghost" onClick={() => void generate()} disabled={busy} aria-label="Rigenera">
+        <RefreshCw size={14} className={busy ? "animate-spin" : undefined} /> {busy ? "Preparo…" : current ? "Rigenera" : "Prepara"}
+      </Button>
+    </div>
+  );
+  const content = (
+    <>
       {text ? (
         <Markdown text={text} className="text-fg" />
       ) : busy ? (
@@ -126,6 +131,52 @@ export function DayPlanCard({ onContinue, compact }: { onContinue?: (c: Conversa
         <p className="text-body-sm text-muted">Premi «Prepara» per avere il piano della giornata.</p>
       )}
       {error && text && <p className="mt-2 text-body-sm text-danger">{error}</p>}
+    </>
+  );
+  if (bare)
+    return (
+      <div className="space-y-3">
+        <div className="flex justify-end">{actions}</div>
+        {content}
+      </div>
+    );
+  return (
+    <Card
+      title="Giornata consigliata"
+      icon={Sparkles}
+      tone="violet"
+      actions={actions}
+      bodyClass={compact ? "max-h-96 overflow-y-auto p-4" : "p-4"}
+    >
+      {content}
     </Card>
+  );
+}
+
+/** Pulsante «Giornata consigliata» che apre il piano in una finestra (solo con l'assistente pronto e il piano acceso). */
+export function DayPlanButton({ onContinue, className }: { onContinue: (c: Conversation) => void; className?: string }) {
+  const me = useMe().data!;
+  const state = useAi(me.id).data;
+  const [open, setOpen] = useState(false);
+  if (!aiReady(state, me.id) || !state?.prefs.plan) return null;
+  return (
+    <>
+      <Button variant="secondary" size="sm" className={className} onClick={() => setOpen(true)}>
+        <Sparkles size={15} /> Giornata consigliata
+      </Button>
+      {open && (
+        <Modal title="Giornata consigliata" onClose={() => setOpen(false)} width="max-w-3xl">
+          <div className="max-h-[70vh] overflow-y-auto">
+            <DayPlanCard
+              bare
+              onContinue={(c) => {
+                setOpen(false);
+                onContinue(c);
+              }}
+            />
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }

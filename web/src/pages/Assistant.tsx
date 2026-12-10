@@ -1,11 +1,26 @@
-// «Assistente»: la chat con l'assistente di EasyFlow (Claude) sui dati del team, le conversazioni salvate su questo
-// dispositivo e, in cima, la giornata consigliata. Le modifiche passano dalle stesse regole dell'interfaccia e, in
+// «Assistente»: la chat con l'assistente di EasyFlow sui dati del team. Le conversazioni sono le stesse su web, PWA e
+// app desktop (sul server, con la copia sul dispositivo per la VPS spenta) e si possono rinominare; la giornata
+// consigliata si apre in una finestra dal pulsante in alto. Le modifiche passano dalle stesse regole dell'interfaccia e, in
 // modalità «Chiede conferma», aspettano il sì.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type Anthropic from "@anthropic-ai/sdk";
-import { Bot, Brain, Check, CloudOff, MessageSquarePlus, PanelLeft, Send, Settings2, Square, Trash2, Wrench, X } from "lucide-react";
+import {
+  Bot,
+  Brain,
+  Check,
+  CloudOff,
+  MessageSquarePlus,
+  PanelLeft,
+  Pencil,
+  Send,
+  Settings2,
+  Square,
+  Trash2,
+  Wrench,
+  X,
+} from "lucide-react";
 import { useMe, useSettings } from "../lib/hooks";
 import { fmtAgo } from "../lib/dates";
 import { EFFORTS, ENGINES, MODELS, MODES, aiReady, engineHere, useAi } from "../lib/ai/prefs";
@@ -16,12 +31,15 @@ import {
   errorText,
   loadChats,
   newConversation,
+  renameChat,
   runTurn,
   saveChat,
+  syncChats,
   type Conversation,
   type Route,
 } from "../lib/ai/agent";
-import { DayPlanCard } from "../components/DayPlan";
+import { DayPlanButton } from "../components/DayPlan";
+import { askText } from "../components/confirm";
 import { Markdown } from "../components/Markdown";
 import { Button, Empty, Loading, cx } from "../components/ui";
 
@@ -56,13 +74,37 @@ export function AssistantPage() {
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
+  const busyRef = useRef(false);
+  busyRef.current = busy;
   useEffect(() => {
-    void loadChats(me.id).then((list) => {
+    let first = true;
+    // Subito quelle del dispositivo, poi allineate con il server (e di nuovo ogni minuto e tornando sulla pagina).
+    const apply = (list: Conversation[]) => {
       setChats(list);
-      const id = params.get("chat");
-      const found = id && list.find((c) => c.id === id);
-      if (found) setConv(found);
-    });
+      const id = first ? params.get("chat") : null;
+      if (id) {
+        const found = list.find((c) => c.id === id);
+        if (found) {
+          setConv(found);
+          first = false;
+        }
+      } else if (!busyRef.current) {
+        // La conversazione aperta, se è cambiata altrove.
+        setConv((cur) => list.find((c) => c.id === cur.id && c.updated > cur.updated) ?? cur);
+      }
+    };
+    void loadChats(me.id).then(apply);
+    const sync = () => {
+      if (!busyRef.current) void syncChats(me.id).then(apply);
+    };
+    sync();
+    const t = setInterval(sync, 60_000);
+    const onVis = () => document.visibilityState === "visible" && sync();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVis);
+    };
     // Solo all'apertura: poi la conversazione la sceglie la persona.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me.id]);
@@ -124,6 +166,7 @@ export function AssistantPage() {
       setConv(latest);
       await saveChat(me.id, latest);
       setChats(await loadChats(me.id));
+      void syncChats(me.id).then(setChats);
       setParams({ chat: latest.id }, { replace: true });
       input.current?.focus();
     }
@@ -132,6 +175,14 @@ export function AssistantPage() {
   const answer = (ok: boolean) => {
     pending?.resolve(ok);
     setPending(null);
+  };
+
+  const rename = async (c: Conversation) => {
+    const title = await askText({ title: "Rinomina la conversazione", placeholder: c.title || "Titolo", confirmLabel: "Rinomina" });
+    if (!title) return;
+    const next = await renameChat(me.id, c, title);
+    if (conv.id === c.id) setConv((cur) => ({ ...cur, title: next.title, updated: next.updated }));
+    setChats(await loadChats(me.id));
   };
 
   const remove = async (id: string) => {
@@ -157,7 +208,7 @@ export function AssistantPage() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {chats === null ? null : chats.length === 0 ? (
-          <p className="px-2 py-4 text-body-sm text-muted">Le conversazioni restano su questo dispositivo.</p>
+          <p className="px-2 py-4 text-body-sm text-muted">Le conversazioni sono le stesse su browser, telefono e app desktop.</p>
         ) : (
           chats.map((c) => (
             <div
@@ -170,6 +221,15 @@ export function AssistantPage() {
               <button className="min-w-0 flex-1 px-2.5 py-2 text-left" onClick={() => open(c)}>
                 <span className="block truncate text-body-sm font-medium">{c.title || "Conversazione"}</span>
                 <span className="block text-label-sm text-muted">{fmtAgo(c.updated)}</span>
+              </button>
+              <button
+                className="rounded p-1 text-muted opacity-0 group-hover:opacity-100 hover:text-fg focus:opacity-100"
+                onClick={() => void rename(c)}
+                disabled={busy && c.id === conv.id}
+                aria-label={`Rinomina «${c.title}»`}
+                title="Rinomina"
+              >
+                <Pencil size={14} />
               </button>
               <button
                 className="rounded p-1 text-muted opacity-0 group-hover:opacity-100 hover:text-danger focus:opacity-100"
@@ -197,7 +257,19 @@ export function AssistantPage() {
             <Bot size={18} />
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-title-md font-semibold">{conv.title || "Assistente"}</h1>
+            <h1 className="flex min-w-0 items-center gap-1 text-title-md font-semibold">
+              <span className="truncate">{conv.title || "Assistente"}</span>
+              {conv.messages.length > 0 && !busy && (
+                <button
+                  className="shrink-0 rounded p-1 text-muted hover:bg-subtle hover:text-fg"
+                  onClick={() => void rename(conv)}
+                  aria-label="Rinomina la conversazione"
+                  title="Rinomina"
+                >
+                  <Pencil size={14} />
+                </button>
+              )}
+            </h1>
             {ready && (
               <p className="truncate text-label-sm text-muted">
                 {model} · {mode} · efficienza {effort.toLowerCase()}
@@ -209,6 +281,7 @@ export function AssistantPage() {
               </p>
             )}
           </div>
+          <DayPlanButton onContinue={(c) => open(c)} />
           <Link
             to="/impostazioni?sezione=assistente"
             className="rounded p-1.5 text-muted hover:bg-subtle hover:text-fg"
@@ -237,11 +310,10 @@ export function AssistantPage() {
             <div className="mx-auto max-w-3xl space-y-4">
               {conv.messages.length === 0 && (
                 <>
-                  {state!.prefs.plan && <DayPlanCard onContinue={(c) => open(c)} />}
                   <div className="py-2">
                     <p className="mb-2 text-body-sm text-muted">Chiedi qualcosa, per esempio:</p>
                     <div className="flex flex-wrap gap-2">
-                      {[...(state!.prefs.plan ? [] : ["Prepara la mia giornata"]), ...SUGGESTIONS].map((s) => (
+                      {["Prepara la mia giornata", ...SUGGESTIONS].map((s) => (
                         <button
                           key={s}
                           onClick={() => void send(s === "Prepara la mia giornata" ? PLAN_PROMPT : s)}

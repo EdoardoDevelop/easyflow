@@ -177,3 +177,129 @@ pub async fn messages(State(s): State<AppState>, u: CurrentUser, h: HeaderMap, b
     }
     Ok(out.body(Body::from_stream(res.bytes_stream())).map_err(|e| AppError::Internal(e.into()))?.into_response())
 }
+
+// ---------------------------------------------------------------- conversazioni e giornata, uguali su ogni dispositivo
+
+const MAX_CHAT: usize = 4 * 1024 * 1024;
+
+fn chat_id(id: &str) -> AppResult<()> {
+    if id.is_empty() || id.len() > 80 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(bad("Conversazione non valida"));
+    }
+    Ok(())
+}
+
+/// `GET /api/ai/chats`: elenco leggero (senza i messaggi), anche quelle tolte, per allineare i dispositivi.
+pub async fn list_chats(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<Value>> {
+    personal(&u)?;
+    let rows: Vec<(String, String, String, bool)> =
+        sqlx::query_as("SELECT id, title, updated, deleted FROM ai_chats WHERE user_id = ? ORDER BY updated DESC")
+            .bind(u.id)
+            .fetch_all(&s.db)
+            .await?;
+    Ok(Json(json!(rows
+        .into_iter()
+        .map(|(id, title, updated, deleted)| json!({ "id": id, "title": title, "updated": updated, "deleted": deleted }))
+        .collect::<Vec<_>>())))
+}
+
+pub async fn get_chat(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> AppResult<Json<Value>> {
+    personal(&u)?;
+    chat_id(&id)?;
+    let data: Option<String> = sqlx::query_scalar("SELECT data FROM ai_chats WHERE user_id = ? AND id = ? AND deleted = 0")
+        .bind(u.id)
+        .bind(&id)
+        .fetch_optional(&s.db)
+        .await?;
+    let data = data.ok_or(AppError::NotFound)?;
+    Ok(Json(serde_json::from_str(&data).unwrap_or(json!({}))))
+}
+
+/// `PUT /api/ai/chats/{id}`: la conversazione intera. Se sul server ce n'è una versione più recente resta quella
+/// (risposta `stale: true`): il client la riprende.
+pub async fn put_chat(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    body: Bytes,
+) -> AppResult<Json<Value>> {
+    personal(&u)?;
+    chat_id(&id)?;
+    if body.len() > MAX_CHAT {
+        return Err(bad("Conversazione troppo lunga: iniziane una nuova"));
+    }
+    let v: Value = serde_json::from_slice(&body).map_err(|_| bad("Conversazione non valida"))?;
+    let updated =
+        v["updated"].as_str().filter(|t| t.len() <= 40 && !t.is_empty()).ok_or_else(|| bad("Conversazione non valida"))?.to_string();
+    if v["id"].as_str() != Some(id.as_str()) || !v["messages"].is_array() {
+        return Err(bad("Conversazione non valida"));
+    }
+    let title: String = v["title"].as_str().unwrap_or("").chars().take(200).collect();
+    let r = sqlx::query(
+        "INSERT INTO ai_chats (user_id, id, title, updated, deleted, data) VALUES (?, ?, ?, ?, 0, ?)
+         ON CONFLICT(user_id, id) DO UPDATE SET title = excluded.title, updated = excluded.updated, deleted = 0, data = excluded.data
+         WHERE excluded.updated >= ai_chats.updated AND ai_chats.deleted = 0",
+    )
+    .bind(u.id)
+    .bind(&id)
+    .bind(title)
+    .bind(updated)
+    .bind(String::from_utf8_lossy(&body).into_owned())
+    .execute(&s.db)
+    .await?;
+    Ok(Json(json!({ "ok": true, "stale": r.rows_affected() == 0 })))
+}
+
+/// `DELETE /api/ai/chats/{id}`: resta il segno, così sparisce anche dagli altri dispositivi.
+pub async fn delete_chat(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> AppResult<Json<Value>> {
+    personal(&u)?;
+    chat_id(&id)?;
+    let t = now();
+    sqlx::query(
+        "INSERT INTO ai_chats (user_id, id, title, updated, deleted, data) VALUES (?, ?, '', ?, 1, '{}')
+         ON CONFLICT(user_id, id) DO UPDATE SET title = '', updated = excluded.updated, deleted = 1, data = '{}'",
+    )
+    .bind(u.id)
+    .bind(&id)
+    .bind(&t)
+    .execute(&s.db)
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// `GET /api/ai/plan`: la giornata consigliata più recente (una al giorno per persona, non per dispositivo).
+pub async fn get_plan(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<Value>> {
+    personal(&u)?;
+    let p: Option<Option<String>> =
+        sqlx::query_scalar("SELECT plan FROM user_ai WHERE user_id = ?").bind(u.id).fetch_optional(&s.db).await?;
+    Ok(Json(p.flatten().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)))
+}
+
+pub async fn put_plan(State(s): State<AppState>, u: CurrentUser, body: Bytes) -> AppResult<Json<Value>> {
+    personal(&u)?;
+    if body.len() > MAX_CHAT {
+        return Err(bad("Giornata troppo lunga"));
+    }
+    let v: Value = serde_json::from_slice(&body).map_err(|_| bad("Giornata non valida"))?;
+    if !v["day"].is_string() || !v["text"].is_string() {
+        return Err(bad("Giornata non valida"));
+    }
+    sqlx::query(
+        "INSERT INTO user_ai (user_id, plan, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET plan = excluded.plan",
+    )
+    .bind(u.id)
+    .bind(v.to_string())
+    .bind(now())
+    .execute(&s.db)
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}

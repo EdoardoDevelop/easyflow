@@ -91,6 +91,15 @@ pub fn routes() -> Router<AppState> {
         .route("/ai", get(crate::ai::get_ai))
         .route("/ai/prefs", put(crate::ai::put_prefs))
         .route("/ai/key", put(crate::ai::put_key).delete(crate::ai::delete_key))
+        .route("/ai/chats", get(crate::ai::list_chats))
+        .route(
+            "/ai/chats/{id}",
+            get(crate::ai::get_chat)
+                .put(crate::ai::put_chat)
+                .delete(crate::ai::delete_chat)
+                .layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)),
+        )
+        .route("/ai/plan", get(crate::ai::get_plan).put(crate::ai::put_plan).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)))
         .route("/ai/server-engines", get(crate::agente::status))
         .route("/ai/server-engines/claude_code", put(crate::agente::put_claude).delete(crate::agente::delete_claude))
         .route("/ai/server-engines/agy/login", post(crate::agente::agy_login))

@@ -1745,3 +1745,37 @@ async fn assistente_motori_sul_server_e_strumenti_dal_client() {
     a.ok("DELETE", "/api/ai/server-engines/claude_code", None).await;
     assert_eq!(a.ok("GET", "/api/ai/server-engines", None).await["claude_code"], false);
 }
+
+#[tokio::test]
+async fn assistente_conversazioni_uguali_su_ogni_dispositivo() {
+    let a = app().await;
+    let conv = |title: &str, updated: &str| json!({ "id": "c1", "title": title, "updated": updated, "created": updated, "messages": [{ "role": "user", "content": "ciao" }], "actions": {} });
+    let v = a.ok("PUT", "/api/ai/chats/c1", Some(conv("Prima", "2026-12-10T10:00:00.000Z"))).await;
+    assert_eq!(v["stale"], false);
+    // Rinominata su un altro dispositivo: vince la modifica più recente, una più vecchia non la sovrascrive.
+    a.ok("PUT", "/api/ai/chats/c1", Some(conv("Rinominata", "2026-12-10T11:00:00.000Z"))).await;
+    let v = a.ok("PUT", "/api/ai/chats/c1", Some(conv("Vecchia", "2026-12-10T10:30:00.000Z"))).await;
+    assert_eq!(v["stale"], true);
+    let list = a.ok("GET", "/api/ai/chats", None).await;
+    assert_eq!((list[0]["title"].as_str(), list[0]["deleted"].as_bool()), (Some("Rinominata"), Some(false)));
+    assert_eq!(a.ok("GET", "/api/ai/chats/c1", None).await["messages"][0]["content"], "ciao");
+    assert_eq!(a.req("PUT", "/api/ai/chats/c2", Some(conv("Id diverso", "2026-12-10T12:00:00.000Z"))).await.0, StatusCode::BAD_REQUEST);
+
+    // Le conversazioni sono personali.
+    let (_, member) = a.member("chat@prova.test").await;
+    assert_eq!(call(&a.router, "GET", "/api/ai/chats", Some(&member), None).await.1, json!([]));
+    assert_eq!(call(&a.router, "GET", "/api/ai/chats/c1", Some(&member), None).await.0, StatusCode::NOT_FOUND);
+
+    // Tolta: resta il segno per gli altri dispositivi e non torna con una copia vecchia.
+    a.ok("DELETE", "/api/ai/chats/c1", None).await;
+    assert_eq!(a.ok("GET", "/api/ai/chats", None).await[0]["deleted"], true);
+    assert_eq!(a.ok("PUT", "/api/ai/chats/c1", Some(conv("Rinominata", "2026-12-10T11:00:00.000Z"))).await["stale"], true);
+    assert_eq!(a.req("GET", "/api/ai/chats/c1", None).await.0, StatusCode::NOT_FOUND);
+
+    // Giornata consigliata: una per persona.
+    assert_eq!(a.ok("GET", "/api/ai/plan", None).await, Value::Null);
+    a.ok("PUT", "/api/ai/plan", Some(json!({ "day": "2026-12-10", "text": "Prima la VPN", "at": "2026-12-10T08:00:00Z", "conv": {} })))
+        .await;
+    assert_eq!(a.ok("GET", "/api/ai/plan", None).await["text"], "Prima la VPN");
+    assert_eq!(call(&a.router, "GET", "/api/ai/plan", Some(&member), None).await.1, Value::Null);
+}

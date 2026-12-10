@@ -1,8 +1,8 @@
 // «La mia giornata»: i lavori scelti per oggi, i suggerimenti presi dai propri lavori e quelli rimasti dai giorni
 // scorsi. Si aggiungono con il sole (qui, nel lavoro o nella Dashboard) o scrivendo una riga nuova.
 
-import { useState } from "react";
-import { Link } from "react-router";
+import { Suspense, lazy, useState } from "react";
+import { Link, useNavigate } from "react-router";
 import { ChevronRight, History, ListChecks, Plus, Sparkles, Sun, X } from "lucide-react";
 import type { WorkItem } from "../lib/api";
 import { todayISO } from "../lib/dates";
@@ -11,11 +11,15 @@ import { itemCode } from "../lib/labels";
 import { addToMyDay, myDayView, removeFromMyDay, useMyDayEntries } from "../lib/myDay";
 import { CompleteCheck } from "../components/CompleteCheck";
 import { MyDayButton } from "../components/MyDayButton";
+
+// Giornata consigliata dall'assistente (in una finestra): caricata a parte, porta con sé l'assistente.
+const DayPlanButton = lazy(() => import("../components/DayPlan").then((m) => ({ default: m.DayPlanButton })));
 import { QuickAdd } from "../components/QuickAdd";
 import { ContextLine, DueDate, RepeatMark } from "../components/WorkRefs";
 import { Button, Card, PriorityBadge, cx } from "../components/ui";
 
 export function MyDay() {
+  const navigate = useNavigate();
   const me = useMe().data!;
   const cats = useCategories();
   const items = useItems("all").data ?? [];
@@ -40,6 +44,9 @@ export function MyDay() {
           <h1 className="text-headline-lg font-semibold">La mia giornata</h1>
           <p className="text-body-md text-muted first-letter:uppercase">{date}</p>
         </div>
+        <Suspense fallback={null}>
+          <DayPlanButton onContinue={(c) => navigate(`/assistente?chat=${c.id}`)} />
+        </Suspense>
         {total > 0 && (
           <div className="w-48" aria-label={`${v.done.length} di ${total} completati`}>
             <div className="mb-1 flex justify-between text-label-sm text-muted">
