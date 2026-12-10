@@ -1,6 +1,6 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 9 dicembre 2026, versione **0.5.9** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.9 (Microsoft 365: calendario di Outlook e To Do nei due sensi con l'account di ognuno; Impostazioni divise in sezioni; dalla 0.5.8 ticket di Zammad dentro EasyFlow, «Da fare» al posto del Backlog). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 10 dicembre 2026, versione **0.5.10** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.10 (modalità VPN facoltativa dell'app desktop con «Collega VPN» per OpenVPN GUI/Connect; link esterni dell'app desktop nel browser; dalla 0.5.9 Microsoft 365 con Outlook e To Do e Impostazioni in sezioni). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
@@ -79,7 +79,7 @@ Aggiornato al 9 dicembre 2026, versione **0.5.9** (l'app si chiamava TeamFlow fi
   ticket», «Scollega». Ogni minuto il server controlla i ticket collegati: messaggi nuovi → commenti, ticket chiuso →
   lavoro completato; commenti nuovi → note interne (col token di chi scrive, altrimenti del responsabile e altri),
   lavoro completato → ticket chiuso. Niente webhook. Test con un finto Zammad in `server/tests/api.rs`.
-- **Modalità VPN dell'app desktop** (dopo la 0.5.9, non ancora rilasciata): Impostazioni → Questo dispositivo,
+- **Modalità VPN dell'app desktop** (0.5.10): Impostazioni → Questo dispositivo,
   spenta di serie, salvata per dispositivo (`ef_vpn`). Accesa, quando il server non risponde compare «Collega VPN»
   (barra in alto e schermata «Server non raggiungibile»): `desktop/src-tauri/src/vpn.rs` avvia OpenVPN GUI
   (`--command connect` se già aperto, altrimenti `--connect <profilo>.ovpn`) o OpenVPN Connect
