@@ -1,6 +1,6 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 10 dicembre 2026, versione **0.5.11** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.11 (aggiornamento del server dall'app: Impostazioni → Server, servizio systemd `deploy/updater`, immagine su ghcr.io; dalla 0.5.10 modalità VPN dell'app desktop e link esterni nel browser). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 10 dicembre 2026, versione **0.5.12** (l'app si chiamava TeamFlow fino alla 0.4.10): release desktop e immagine server 0.5.12 (schermo in ufficio con le pagine «Panoramica» e «Tutti i lavori da fare»; dalla 0.5.11 aggiornamento del server dall'app: Impostazioni → Server, servizio systemd `deploy/updater`, immagine su ghcr.io). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
@@ -59,6 +59,10 @@ Aggiornato al 10 dicembre 2026, versione **0.5.11** (l'app si chiamava TeamFlow 
   impostazioni (`display_config`) e applicata dagli schermi con la sincronizzazione. Chiave revocata: il dispositivo
   cancella chiave e dati e torna all'accesso (prima restava bloccato in modalità schermo).
 
+- **Panoramica e Tutti i lavori da fare sullo schermo** (0.5.12): due pagine nuove in `Display.tsx`
+  (`overviewScreens`, `allScreens`), chiavi `panoramica` e `lavori` in `displayConfig.ts`, opzione `all.group`
+  (persona, stato, cliente). Contano tutti i lavori aperti, compresi i «Da fare» senza data, che le altre pagine
+  escludono. Sugli schermi già configurati compaiono in fondo alla rotazione, attive.
 - **Impostazioni per singolo schermo** (0.4.7): ogni schermo può avere la sua configurazione (Impostazioni → Schermi
   in ufficio → «Impostazioni»), altrimenti usa quella predefinita; «Ricarica» del singolo schermo (migrazione `0012`,
   colonne `display_config` e `display_reload` in `api_tokens`, inviate allo schermo in `display_screen` della sync).
