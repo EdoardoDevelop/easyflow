@@ -5,7 +5,22 @@ import { useEffect, useState } from "react";
 import { Bot, CloudOff, KeyRound, ListChecks, Sparkles } from "lucide-react";
 import { useMe } from "../lib/hooks";
 import { isDesktop, isInstalledPwa } from "../lib/config";
-import { EFFORTS, MODELS, MODES, SOURCES, aiKeyError, deviceKey, setDeviceKey, useAi, useAiActions, type AiPrefs } from "../lib/ai/prefs";
+import { ask } from "./confirm";
+import {
+  CLAUDE_CODE_MODELS,
+  ENGINES,
+  EFFORTS,
+  MODELS,
+  MODES,
+  SOURCES,
+  type AiEngine,
+  aiKeyError,
+  deviceKey,
+  setDeviceKey,
+  useAi,
+  useAiActions,
+  type AiPrefs,
+} from "../lib/ai/prefs";
 import { toast } from "./toast";
 import { Button, Card, ChoiceChips, ErrorBox, Field, Loading, cx } from "./ui";
 
@@ -56,14 +71,44 @@ export function AiSettingsSection() {
           <p className="text-body-sm text-muted">{MODES.find((m) => m.id === prefs.mode)?.hint}</p>
         </div>
         <div className="space-y-2">
-          <p className="text-label-md font-medium">Modello</p>
+          <p className="text-label-md font-medium">Motore</p>
           <ChoiceChips
-            label="Modello"
-            value={prefs.model}
-            onChange={(model) => set({ model })}
-            options={MODELS.map((m) => ({ value: m.id, label: m.label }))}
+            label="Motore"
+            value={prefs.engine}
+            onChange={(engine) => set({ engine, cli_model: engine === prefs.engine ? prefs.cli_model : "" })}
+            options={ENGINES.map((m) => ({ value: m.id, label: m.label }))}
           />
-          <p className="text-body-sm text-muted">{MODELS.find((m) => m.id === prefs.model)?.hint}</p>
+          <p className="text-body-sm text-muted">{ENGINES.find((m) => m.id === prefs.engine)?.hint}</p>
+          {prefs.engine !== "api" && !isDesktop && (
+            <p className="rounded-md bg-warning-bg px-3 py-2 text-body-sm text-warning-text">
+              Claude Code e Antigravity girano solo nell'app desktop di EasyFlow: qui (browser o telefono) l'assistente usa la tua chiave di
+              Claude, se l'hai inserita.
+            </p>
+          )}
+          {prefs.engine !== "api" && isDesktop && <EngineStatus engine={prefs.engine} />}
+        </div>
+        <div className="space-y-2">
+          <p className="text-label-md font-medium">Modello</p>
+          {prefs.engine === "api" ? (
+            <>
+              <ChoiceChips
+                label="Modello"
+                value={prefs.model}
+                onChange={(model) => set({ model })}
+                options={MODELS.map((m) => ({ value: m.id, label: m.label }))}
+              />
+              <p className="text-body-sm text-muted">{MODELS.find((m) => m.id === prefs.model)?.hint}</p>
+            </>
+          ) : prefs.engine === "claude_code" ? (
+            <ChoiceChips
+              label="Modello"
+              value={CLAUDE_CODE_MODELS.some((m) => m.id === prefs.cli_model) ? prefs.cli_model : ""}
+              onChange={(cli_model) => set({ cli_model })}
+              options={CLAUDE_CODE_MODELS.map((m) => ({ value: m.id, label: m.label }))}
+            />
+          ) : (
+            <AgyModel value={prefs.cli_model} onChange={(cli_model) => set({ cli_model })} />
+          )}
         </div>
         <div className="space-y-2">
           <p className="text-label-md font-medium">Efficienza</p>
@@ -136,6 +181,107 @@ export function AiSettingsSection() {
         </Button>
       </div>
     </>
+  );
+}
+
+interface Engines {
+  claude: string | null;
+  agy: string | null;
+  agy_linked: boolean;
+}
+
+/** Il motore del PC c'è? Per Antigravity, EasyFlow è tra i suoi server MCP? */
+function EngineStatus({ engine }: { engine: AiEngine }) {
+  const [e, setE] = useState<Engines | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = async () => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    setE(await invoke<Engines>("ai_engines"));
+  };
+  useEffect(() => {
+    void load();
+  }, []);
+  if (!e) return <p className="text-body-sm text-muted">Cerco il motore su questo PC…</p>;
+  const path = engine === "claude_code" ? e.claude : e.agy;
+  if (!path) {
+    return (
+      <p className="rounded-md bg-warning-bg px-3 py-2 text-body-sm text-warning-text">
+        {engine === "claude_code"
+          ? "Claude Code non è installato su questo PC: installalo, apri un terminale, scrivi «claude» e fai il login."
+          : "Antigravity (agy) non è installato su questo PC: installa la sua CLI, apri un terminale, scrivi «agy» e accedi con il tuo account Google."}
+      </p>
+    );
+  }
+  const link = async (install: boolean) => {
+    if (
+      install &&
+      !(await ask({
+        title: "Collegare EasyFlow ad Antigravity?",
+        message:
+          "Antigravity non ha un'opzione per un solo turno: EasyFlow si aggiunge ai suoi server MCP (~/.gemini/config/mcp_config.json, con «agy mcp add») dopo una copia datata del file. Lo vedranno anche le altre sessioni di agy su questo PC, con le stesse regole e conferme di EasyFlow.",
+        confirmLabel: "Collega",
+      }))
+    )
+      return;
+    setBusy(true);
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const copy = await invoke<string>("ai_agy_link", { install });
+      toast(install ? `EasyFlow collegato ad Antigravity${copy ? ` (copia: ${copy})` : ""}` : "EasyFlow tolto da Antigravity");
+      await load();
+    } catch (err) {
+      toast(String(err), { tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2 rounded-md border border-line p-3 text-body-sm">
+      <p>
+        Trovato: <span className="font-mono text-muted">{path}</span>
+      </p>
+      {engine === "claude_code" ? (
+        <p className="text-muted">Ogni turno parte con i soli strumenti di EasyFlow (niente file né comandi del PC).</p>
+      ) : e.agy_linked ? (
+        <p className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-success-bg px-2.5 py-0.5 text-label-md text-success-text">EasyFlow collegato</span>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void link(false)}>
+            Togli
+          </Button>
+        </p>
+      ) : (
+        <p className="flex flex-wrap items-center gap-2">
+          <span className="text-warning-text">Antigravity non vede ancora i dati di EasyFlow.</span>
+          <Button size="sm" variant="primary" disabled={busy} onClick={() => void link(true)}>
+            Collega EasyFlow ad Antigravity
+          </Button>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Modello di Antigravity: quelli che elenca `agy models`, o il suo predefinito. */
+function AgyModel({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [list, setList] = useState<string[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isDesktop) return;
+    void import("@tauri-apps/api/core").then(({ invoke }) => invoke<string[]>("ai_agy_models").then(setList, (e) => setError(String(e))));
+  }, []);
+  return (
+    <div className="space-y-1">
+      <select className="input max-w-md" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Modello di Antigravity">
+        <option value="">Il suo predefinito</option>
+        {(list ?? []).map((m) => (
+          <option key={m} value={m}>
+            {m}
+          </option>
+        ))}
+        {value && !(list ?? []).includes(value) && <option value={value}>{value}</option>}
+      </select>
+      {error && <p className="text-body-sm text-muted">{error}</p>}
+    </div>
   );
 }
 

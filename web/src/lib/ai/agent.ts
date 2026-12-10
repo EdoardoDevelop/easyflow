@@ -8,8 +8,9 @@ import { apiUrl, getToken } from "../config";
 import { getStatus } from "../local/sync";
 import { fmtLongDate } from "../dates";
 import { idbGet, idbSet } from "../local/idb";
-import { MODELS, deviceKey, type AiPrefs, type AiState } from "./prefs";
+import { MODELS, deviceKey, engineHere, type AiEngine, type AiPrefs, type AiState } from "./prefs";
 import { ToolError, apiTools, checkInput, toolsFor, type ToolDef } from "./tools";
+import { runCliTurn } from "./cli";
 
 export type Msg = Anthropic.Beta.BetaMessageParam;
 
@@ -21,6 +22,9 @@ export interface Conversation {
   messages: Msg[];
   /** Esito delle azioni (id del tool_use → testo), per mostrarle nella chat. */
   actions: Record<string, { label: string; outcome: "done" | "refused" | "error"; detail?: string }>;
+  /** Motore del PC (Claude Code, Antigravity): la sua sessione, ripresa al messaggio dopo. */
+  engine?: AiEngine;
+  session?: string;
 }
 
 export type Route = "server" | "device";
@@ -53,7 +57,13 @@ const proxyFetch: typeof fetch = (input, init) => {
 };
 
 function serverClient() {
-  return new Anthropic({ apiKey: "easyflow", baseURL: new URL(apiUrl("/ai"), location.href).href, dangerouslyAllowBrowser: true, fetch: proxyFetch, maxRetries: 1 });
+  return new Anthropic({
+    apiKey: "easyflow",
+    baseURL: new URL(apiUrl("/ai"), location.href).href,
+    dangerouslyAllowBrowser: true,
+    fetch: proxyFetch,
+    maxRetries: 1,
+  });
 }
 
 function deviceClient(key: string) {
@@ -146,6 +156,10 @@ export async function runTurn(
 ): Promise<Conversation> {
   const { me, state } = ctx;
   const prefs = state.prefs;
+  if (engineHere(state) !== "api") {
+    const system = systemPrompt(me, ctx.readOnly ? { ...prefs, mode: "advise" } : prefs, ctx.team);
+    return runCliTurn(conv, userContent, { me, state, system, readOnly: ctx.readOnly }, ev);
+  }
   const tools = toolsFor(prefs.mode, prefs.sources, ctx.readOnly);
   const system = systemPrompt(me, ctx.readOnly ? { ...prefs, mode: "advise" } : prefs, ctx.team);
   let c: Conversation = { ...conv, messages: [...conv.messages, { role: "user", content: userContent }], actions: { ...conv.actions } };
@@ -195,43 +209,50 @@ export async function runTurn(
     const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
     for (const b of msg.content) {
       if (b.type !== "tool_use") continue;
-      const t = tools.find((x) => x.name === b.name);
-      const input = b.input as Record<string, unknown>;
-      const fail = (text: string, outcome: "refused" | "error" = "error", label = b.name) => {
-        results.push({ type: "tool_result", tool_use_id: b.id, content: text, is_error: outcome === "error" });
-        c.actions[b.id] = { label, outcome, detail: text };
-      };
-      if (!t) {
-        fail(`Strumento «${b.name}» non disponibile`);
-        continue;
-      }
-      const bad = checkInput(t, input);
-      if (bad) {
-        fail(bad);
-        continue;
-      }
-      let label = t.name;
-      try {
-        label = t.describe(input, { me });
-      } catch {
-        /* descrizione non disponibile */
-      }
-      if (t.write && prefs.mode === "confirm" && !(await ev.confirm(label, t.name))) {
-        fail("La persona ha rifiutato questa modifica: non rifarla, chiedi se vuole qualcosa di diverso.", "refused", label);
-        continue;
-      }
-      try {
-        const out = await t.run(input, { me });
-        results.push({ type: "tool_result", tool_use_id: b.id, content: JSON.stringify(out ?? { ok: true }) });
-        if (t.write) c.actions[b.id] = { label, outcome: "done" };
-      } catch (e) {
-        fail(e instanceof ToolError || e instanceof Error ? e.message : String(e), "error", label);
-      }
+      const r = await execTool(tools, b.name, b.input, me, prefs.mode, ev.confirm);
+      results.push({ type: "tool_result", tool_use_id: b.id, content: r.text, is_error: r.isError });
+      if (r.outcome) c.actions[b.id] = { label: r.label, outcome: r.outcome, detail: r.isError ? r.text : undefined };
     }
     c = { ...c, messages: [...c.messages, { role: "user", content: results }] };
     ev.onStep(c);
   }
   return c;
+}
+
+/** Esegue uno strumento con le regole della modalità: input controllato, conferma delle modifiche se richiesta. */
+export async function execTool(
+  tools: ToolDef[],
+  name: string,
+  rawInput: unknown,
+  me: User,
+  mode: AiPrefs["mode"],
+  confirm: (label: string, tool: string) => Promise<boolean>,
+): Promise<{ text: string; isError: boolean; label: string; outcome?: "done" | "refused" | "error" }> {
+  const t = tools.find((x) => x.name === name);
+  if (!t) return { text: `Strumento «${name}» non disponibile`, isError: true, label: name, outcome: "error" };
+  const bad = checkInput(t, rawInput);
+  if (bad) return { text: bad, isError: true, label: name, outcome: t.write ? "error" : undefined };
+  const input = rawInput as Record<string, unknown>;
+  let label = t.name;
+  try {
+    label = t.describe(input, { me });
+  } catch {
+    /* descrizione non disponibile */
+  }
+  if (t.write && mode === "confirm" && !(await confirm(label, t.name))) {
+    return {
+      text: "La persona ha rifiutato questa modifica: non rifarla, chiedi se vuole qualcosa di diverso.",
+      isError: false,
+      label,
+      outcome: "refused",
+    };
+  }
+  try {
+    const out = await t.run(input, { me });
+    return { text: JSON.stringify(out ?? { ok: true }), isError: false, label, outcome: t.write ? "done" : undefined };
+  } catch (e) {
+    return { text: e instanceof ToolError || e instanceof Error ? e.message : String(e), isError: true, label, outcome: "error" };
+  }
 }
 
 // ---------------------------------------------------------------- conversazioni salvate (su questo dispositivo)

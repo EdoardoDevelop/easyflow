@@ -8,7 +8,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { Bot, Brain, Check, CloudOff, MessageSquarePlus, PanelLeft, Send, Settings2, Square, Trash2, Wrench, X } from "lucide-react";
 import { useMe, useSettings } from "../lib/hooks";
 import { fmtAgo } from "../lib/dates";
-import { EFFORTS, MODELS, MODES, aiReady, useAi } from "../lib/ai/prefs";
+import { EFFORTS, ENGINES, MODELS, MODES, aiReady, engineHere, useAi } from "../lib/ai/prefs";
 import { TOOLS } from "../lib/ai/tools";
 import {
   PLAN_PROMPT,
@@ -140,7 +140,11 @@ export function AssistantPage() {
     if (conv.id === id) open(newConversation());
   };
 
-  const model = MODELS.find((m) => m.id === state?.prefs.model)?.label ?? "";
+  const engine = state ? engineHere(state) : "api";
+  const model =
+    engine === "api"
+      ? (MODELS.find((m) => m.id === state?.prefs.model)?.label ?? "")
+      : `${ENGINES.find((e) => e.id === engine)?.label ?? ""}${state?.prefs.cli_model ? ` · ${state.prefs.cli_model}` : ""}`;
   const mode = MODES.find((m) => m.id === state?.prefs.mode)?.label ?? "";
   const effort = EFFORTS.find((e) => e.id === state?.prefs.effort)?.label ?? "";
 

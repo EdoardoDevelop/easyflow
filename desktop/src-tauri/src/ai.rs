@@ -1,0 +1,648 @@
+//! Motori dell'assistente che girano su questo PC: Claude Code (`claude -p`) e Antigravity (`agy --print`), con
+//! l'abbonamento di chi li usa. Come in EasyIsland: un processo per turno, `--output-format stream-json`, la
+//! conversazione ripresa con `--resume` / `--conversation`.
+//!
+//! I dati di EasyFlow arrivano a questi motori da un server MCP dell'app: un ponte su 127.0.0.1 (porta casuale, chiave
+//! casuale scritta in `%APPDATA%\EasyFlow\mcp-bridge.json`) che gira ogni chiamata all'interfaccia, dove gli strumenti
+//! dell'assistente (`web/src/lib/ai/tools.ts`) lavorano sulla copia locale con le stesse regole e conferme. Così
+//! funziona anche con la VPS spenta. Il motore lancia `EasyFlow.exe --mcp-bridge`, che collega il suo stdin/stdout al
+//! ponte (`bridge_main`).
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::{Mutex, OnceLock},
+    time::Duration,
+};
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::TcpListener,
+    sync::oneshot,
+};
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const NAME: &str = "easyflow";
+const TURN_LIMIT: Duration = Duration::from_secs(30 * 60);
+const TOOL_LIMIT: Duration = Duration::from_secs(15 * 60);
+
+// ---------------------------------------------------------------- stato condiviso
+
+struct Bridge {
+    tools: Vec<Value>,
+    pending: HashMap<u64, oneshot::Sender<(String, bool)>>,
+    next: u64,
+    app: Option<AppHandle>,
+}
+
+fn bridge() -> &'static Mutex<Bridge> {
+    static B: OnceLock<Mutex<Bridge>> = OnceLock::new();
+    B.get_or_init(|| Mutex::new(Bridge { tools: Vec::new(), pending: HashMap::new(), next: 1, app: None }))
+}
+
+fn data_dir() -> PathBuf {
+    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("EasyFlow")
+}
+
+fn bridge_file() -> PathBuf {
+    data_dir().join("mcp-bridge.json")
+}
+
+/// Cartella di lavoro dei motori: vuota, così non leggono file a caso del PC.
+fn work_dir() -> PathBuf {
+    let d = data_dir().join("assistente");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+fn random_hex(n: usize) -> String {
+    // Senza dipendenze in più: tempo, indirizzi e id del processo mescolati con l'hasher casuale della libreria.
+    use std::hash::{BuildHasher, Hasher};
+    let mut out = String::new();
+    while out.len() < n {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        h.write_u32(std::process::id());
+        h.write_usize(out.len());
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    out.truncate(n);
+    out
+}
+
+// ---------------------------------------------------------------- ponte MCP (lato app)
+
+/// All'avvio dell'app: ascolta su 127.0.0.1 e scrive porta e chiave per `--mcp-bridge`.
+pub fn start(app: AppHandle) {
+    bridge().lock().unwrap().app = Some(app);
+    tauri::async_runtime::spawn(async move {
+        let Ok(listener) = TcpListener::bind("127.0.0.1:0").await else { return };
+        let Ok(addr) = listener.local_addr() else { return };
+        let token = random_hex(48);
+        let _ = std::fs::create_dir_all(data_dir());
+        let _ = std::fs::write(bridge_file(), json!({ "port": addr.port(), "token": token }).to_string());
+        loop {
+            let Ok((sock, peer)) = listener.accept().await else { continue };
+            if !peer.ip().is_loopback() {
+                continue;
+            }
+            let token = token.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = serve(sock, &token).await;
+            });
+        }
+    });
+}
+
+async fn serve(sock: tokio::net::TcpStream, token: &str) -> std::io::Result<()> {
+    let (r, mut w) = sock.into_split();
+    let mut lines = BufReader::new(r).lines();
+    // Prima riga: la chiave del ponte; altrimenti si chiude.
+    match tokio::time::timeout(Duration::from_secs(5), lines.next_line()).await {
+        Ok(Ok(Some(l))) if l.trim() == token => {}
+        _ => return Ok(()),
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let writer = tauri::async_runtime::spawn(async move {
+        while let Some(line) = rx.recv().await {
+            if w.write_all(line.as_bytes()).await.is_err() || w.write_all(b"\n").await.is_err() {
+                break;
+            }
+        }
+    });
+    while let Some(line) = lines.next_line().await? {
+        let Ok(req) = serde_json::from_str::<Value>(&line) else { continue };
+        let tx = tx.clone();
+        // Ogni richiesta per conto suo: una conferma in attesa non blocca le altre.
+        tauri::async_runtime::spawn(async move {
+            if let Some(resp) = handle(req).await {
+                let _ = tx.send(resp.to_string());
+            }
+        });
+    }
+    drop(tx);
+    let _ = writer.await;
+    Ok(())
+}
+
+async fn handle(req: Value) -> Option<Value> {
+    let id = req.get("id").cloned()?; // le notifiche non hanno risposta
+    let method = req["method"].as_str().unwrap_or("");
+    let result = match method {
+        "initialize" => Ok(json!({
+            "protocolVersion": req.pointer("/params/protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": NAME, "version": env!("CARGO_PKG_VERSION") },
+            "instructions": "Strumenti di EasyFlow: lavori, cose da fare, la giornata, ticket di Zammad, calendario, email e To Do della persona che usa l'app.",
+        })),
+        "ping" => Ok(json!({})),
+        "tools/list" => {
+            let tools = bridge().lock().unwrap().tools.clone();
+            Ok(json!({ "tools": tools }))
+        }
+        "tools/call" => {
+            let name = req.pointer("/params/name").and_then(Value::as_str).unwrap_or("").to_string();
+            let args = req.pointer("/params/arguments").cloned().unwrap_or(json!({}));
+            let (text, is_error) = call_tool(&name, args).await;
+            Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
+        }
+        _ => Err(json!({ "code": -32601, "message": format!("metodo sconosciuto: {method}") })),
+    };
+    Some(match result {
+        Ok(r) => json!({ "jsonrpc": "2.0", "id": id, "result": r }),
+        Err(e) => json!({ "jsonrpc": "2.0", "id": id, "error": e }),
+    })
+}
+
+/// Gira la chiamata all'interfaccia (evento `ai-tool-call`) e aspetta `ai_tool_result`.
+async fn call_tool(name: &str, args: Value) -> (String, bool) {
+    let (tx, rx) = oneshot::channel();
+    let (app, call_id) = {
+        let mut b = bridge().lock().unwrap();
+        let id = b.next;
+        b.next += 1;
+        b.pending.insert(id, tx);
+        (b.app.clone(), id)
+    };
+    let Some(app) = app else { return ("EasyFlow non è pronto".into(), true) };
+    if app.emit("ai-tool-call", json!({ "call_id": call_id, "name": name, "arguments": args })).is_err() {
+        bridge().lock().unwrap().pending.remove(&call_id);
+        return ("EasyFlow non è pronto".into(), true);
+    }
+    match tokio::time::timeout(TOOL_LIMIT, rx).await {
+        Ok(Ok(r)) => r,
+        _ => {
+            bridge().lock().unwrap().pending.remove(&call_id);
+            ("Nessuna risposta da EasyFlow (finestra chiusa o conferma non data)".into(), true)
+        }
+    }
+}
+
+/// L'interfaccia dice quali strumenti offre (dipendono dalla persona e dalla modalità).
+#[tauri::command]
+pub fn ai_tools_register(tools: Vec<Value>) {
+    bridge().lock().unwrap().tools = tools;
+}
+
+#[tauri::command]
+pub fn ai_tool_result(call_id: u64, text: String, is_error: bool) {
+    if let Some(tx) = bridge().lock().unwrap().pending.remove(&call_id) {
+        let _ = tx.send((text, is_error));
+    }
+}
+
+// ---------------------------------------------------------------- ponte MCP (lato motore)
+
+/// `EasyFlow.exe --mcp-bridge`: collega stdin/stdout del motore al ponte dell'app. Senza Tauri e senza finestre.
+pub fn bridge_main() -> ! {
+    use std::io::{BufRead, Write};
+    let code = (|| -> Result<(), String> {
+        let cfg: Value = serde_json::from_str(&std::fs::read_to_string(bridge_file()).map_err(|_| "EasyFlow non è aperto su questo PC")?)
+            .map_err(|e| e.to_string())?;
+        let port = cfg["port"].as_u64().ok_or("configurazione del ponte non valida")? as u16;
+        let token = cfg["token"].as_str().ok_or("configurazione del ponte non valida")?;
+        let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).map_err(|_| "EasyFlow non è aperto su questo PC")?;
+        sock.write_all(format!("{token}\n").as_bytes()).map_err(|e| e.to_string())?;
+        let mut back = sock.try_clone().map_err(|e| e.to_string())?;
+        let reader = std::thread::spawn(move || {
+            let mut out = std::io::stdout().lock();
+            let _ = std::io::copy(&mut back, &mut out);
+        });
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else { break };
+            if sock.write_all(line.as_bytes()).and_then(|_| sock.write_all(b"\n")).is_err() {
+                break;
+            }
+        }
+        let _ = sock.shutdown(std::net::Shutdown::Write);
+        let _ = reader.join();
+        Ok(())
+    })();
+    if let Err(e) = code {
+        let _ = writeln!(std::io::stderr(), "EasyFlow: {e}");
+        std::process::exit(1);
+    }
+    std::process::exit(0)
+}
+
+// ---------------------------------------------------------------- dove sono i motori
+
+fn find_on_path(stem: &str) -> Option<PathBuf> {
+    let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+    let dirs = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&dirs) {
+        for ext in exts.split(';').filter(|e| !e.is_empty()) {
+            let c = dir.join(format!("{stem}{}", ext.to_lowercase()));
+            if c.is_file() {
+                return Some(c);
+            }
+        }
+    }
+    None
+}
+
+/// `claude`: sul PATH, poi le cartelle dell'installer e di npm (un'app avviata al login può non avere il PATH completo).
+fn find_claude() -> Option<PathBuf> {
+    if let Some(p) = find_on_path("claude") {
+        return Some(p);
+    }
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
+    [home.map(|h| h.join(".local").join("bin").join("claude.exe")), appdata.map(|a| a.join("npm").join("claude.cmd"))]
+        .into_iter()
+        .flatten()
+        .find(|p| p.is_file())
+}
+
+/// `agy`: dove lo mette il suo installer (`%LOCALAPPDATA%\agy\bin`), altrimenti sul PATH.
+fn find_agy() -> Option<PathBuf> {
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        for p in [local.join("agy").join("bin").join("agy.exe"), local.join("Antigravity").join("agy.exe")] {
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    find_on_path("agy")
+}
+
+fn command(exe: &Path) -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new(exe);
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).current_dir(work_dir());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
+}
+
+fn this_exe() -> String {
+    std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+#[derive(Serialize)]
+pub struct Engines {
+    claude: Option<String>,
+    agy: Option<String>,
+    /// EasyFlow è tra i server MCP di Antigravity (e punta a questa installazione).
+    agy_linked: bool,
+}
+
+#[tauri::command]
+pub async fn ai_engines() -> Engines {
+    let agy = find_agy();
+    let agy_linked = match &agy {
+        Some(exe) => agy_run(exe, &["mcp", "list"]).await.map(|l| linked_in(&l)).unwrap_or(false),
+        None => false,
+    };
+    Engines {
+        claude: find_claude().map(|p| p.to_string_lossy().into_owned()),
+        agy: agy.map(|p| p.to_string_lossy().into_owned()),
+        agy_linked,
+    }
+}
+
+fn linked_in(list: &str) -> bool {
+    let norm = |s: &str| s.replace('/', "\\").to_lowercase();
+    let list = norm(list);
+    list.lines().any(|l| l.contains(NAME)) && list.contains(&norm(&this_exe()))
+}
+
+async fn agy_run(exe: &Path, args: &[&str]) -> Result<String, String> {
+    let out = tokio::time::timeout(Duration::from_secs(30), command(exe).args(args).output())
+        .await
+        .map_err(|_| "Antigravity non ha risposto in tempo".to_string())?
+        .map_err(|e| e.to_string())?;
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    if out.status.success() {
+        Ok(text)
+    } else {
+        Err(text.trim().chars().take(300).collect())
+    }
+}
+
+/// `agy models`: i nomi che accetta `--model`.
+#[tauri::command]
+pub async fn ai_agy_models() -> Result<Vec<String>, String> {
+    let exe = find_agy().ok_or("Antigravity (agy) non è installato su questo PC")?;
+    let text = agy_run(&exe, &["models"]).await?;
+    let mut list: Vec<String> = text
+        .lines()
+        .filter_map(|l| {
+            let w = l.trim().trim_start_matches(['*', '-', '•', '>', ' ']).split_whitespace().next()?;
+            let ok =
+                w.len() >= 3 && w.contains('-') && w.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-._/:".contains(c));
+            ok.then(|| w.to_string())
+        })
+        .collect();
+    list.dedup();
+    Ok(list)
+}
+
+/// Aggiunge (o toglie) EasyFlow tra i server MCP di Antigravity, dopo una copia datata di `mcp_config.json`
+/// (agy non ha un'opzione per un solo turno). Restituisce il percorso della copia ("" se non c'era il file).
+#[tauri::command]
+pub async fn ai_agy_link(install: bool) -> Result<String, String> {
+    let exe = find_agy().ok_or("Antigravity (agy) non è installato su questo PC")?;
+    let cfg = std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".gemini").join("config").join("mcp_config.json"));
+    let backup = match cfg.filter(|p| std::fs::metadata(p).is_ok_and(|m| m.len() > 0)) {
+        Some(p) => {
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let copy = p.with_file_name(format!("mcp_config.json.bak-easyflow-{stamp}"));
+            std::fs::copy(&p, &copy).map_err(|e| format!("Copia di sicurezza non riuscita: {e}"))?;
+            copy.to_string_lossy().into_owned()
+        }
+        None => String::new(),
+    };
+    let list = agy_run(&exe, &["mcp", "list"]).await.unwrap_or_default();
+    if list.lines().any(|l| l.to_lowercase().contains(NAME)) {
+        agy_run(&exe, &["mcp", "remove", NAME]).await?;
+    }
+    if install {
+        let me = this_exe();
+        agy_run(&exe, &["mcp", "add", NAME, &me, "--mcp-bridge"]).await?;
+    }
+    Ok(backup)
+}
+
+// ---------------------------------------------------------------- un turno
+
+#[derive(Serialize)]
+pub struct TurnReply {
+    text: String,
+    session: Option<String>,
+}
+
+/// Turno di chat con un motore del PC. `engine`: `claude_code` o `agy`. Il testo arriva man mano con l'evento
+/// `ai-cli-text` (`{ turn, text }`, tutto il testo fin qui).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn ai_cli_turn(
+    app: AppHandle,
+    turn: String,
+    engine: String,
+    prompt: String,
+    system: String,
+    model: String,
+    effort: String,
+    session: Option<String>,
+) -> Result<TurnReply, String> {
+    match engine.as_str() {
+        "claude_code" => claude_turn(&app, &turn, &prompt, &system, &model, &effort, session.as_deref()).await,
+        "agy" => agy_turn(&app, &turn, &prompt, &system, &model, &effort, session.as_deref()).await,
+        _ => Err("Motore sconosciuto".into()),
+    }
+}
+
+#[tauri::command]
+pub fn ai_cli_stop(turn: String) {
+    if let Some(tx) = stops().lock().unwrap().remove(&turn) {
+        let _ = tx.send(());
+    }
+}
+
+fn stops() -> &'static Mutex<HashMap<String, oneshot::Sender<()>>> {
+    static S: OnceLock<Mutex<HashMap<String, oneshot::Sender<()>>>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Legge le righe del motore fino alla fine, al limite di tempo o a «Ferma».
+async fn pump(
+    app: &AppHandle,
+    turn: &str,
+    mut child: tokio::process::Child,
+    mut feed: impl FnMut(&str) -> Option<String>,
+) -> Result<(bool, String), String> {
+    let stdout = child.stdout.take().ok_or("il motore si è interrotto")?;
+    let mut stderr = child.stderr.take();
+    let err = tokio::spawn(async move {
+        let mut s = String::new();
+        if let Some(e) = stderr.as_mut() {
+            let _ = e.read_to_string(&mut s).await;
+        }
+        s
+    });
+    let (stop_tx, mut stop_rx) = oneshot::channel();
+    stops().lock().unwrap().insert(turn.to_string(), stop_tx);
+    let mut lines = BufReader::new(stdout).lines();
+    let deadline = tokio::time::Instant::now() + TURN_LIMIT;
+    let mut last = std::time::Instant::now() - Duration::from_secs(1);
+    let mut shown = String::new();
+    loop {
+        tokio::select! {
+            _ = &mut stop_rx => {
+                let _ = child.start_kill();
+                return Err("Interrotto.".into());
+            }
+            _ = tokio::time::sleep_until(deadline) => {
+                let _ = child.start_kill();
+                return Err("Il motore non ha finito entro 30 minuti: interrotto.".into());
+            }
+            l = lines.next_line() => match l {
+                Ok(Some(line)) => {
+                    if let Some(s) = feed(&line) {
+                        shown = s;
+                        if last.elapsed() >= Duration::from_millis(120) {
+                            last = std::time::Instant::now();
+                            let _ = app.emit("ai-cli-text", json!({ "turn": turn, "text": shown }));
+                        }
+                    }
+                }
+                Ok(None) => break,
+                Err(e) => return Err(format!("Il motore si è interrotto: {e}")),
+            }
+        }
+    }
+    stops().lock().unwrap().remove(turn);
+    let _ = app.emit("ai-cli-text", json!({ "turn": turn, "text": shown }));
+    let ok = matches!(child.wait().await, Ok(s) if s.success());
+    Ok((ok, err.await.unwrap_or_default()))
+}
+
+fn step_line(name: &str) -> String {
+    let short = name.rsplit("__").next().unwrap_or(name).replace('_', " ");
+    format!("> ⚙ {short}\n\n")
+}
+
+async fn claude_turn(
+    app: &AppHandle,
+    turn: &str,
+    prompt: &str,
+    system: &str,
+    model: &str,
+    effort: &str,
+    session: Option<&str>,
+) -> Result<TurnReply, String> {
+    let exe = find_claude().ok_or("Claude Code non è installato su questo PC (claude). Installalo e fai il login, poi riprova.")?;
+    let dir = work_dir();
+    let mcp = dir.join("easyflow-mcp.json");
+    std::fs::write(&mcp, json!({ "mcpServers": { NAME: { "command": this_exe(), "args": ["--mcp-bridge"] } } }).to_string())
+        .map_err(|e| e.to_string())?;
+    let prompt_file = dir.join("easyflow-prompt.txt");
+    std::fs::write(&prompt_file, system).map_err(|e| e.to_string())?;
+    let mut cmd = command(&exe);
+    cmd.stdin(Stdio::piped());
+    cmd.args(["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
+    cmd.arg("--mcp-config").arg(&mcp).arg("--strict-mcp-config");
+    // Solo gli strumenti di EasyFlow: il resto (file, comandi) è rifiutato senza chiedere.
+    cmd.args(["--permission-mode", "dontAsk", "--allowedTools", "mcp__easyflow"]);
+    cmd.args(["--disallowedTools", "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"]);
+    cmd.arg("--append-system-prompt-file").arg(&prompt_file);
+    if !effort.is_empty() {
+        cmd.arg("--settings").arg(json!({ "effortLevel": effort }).to_string());
+    }
+    if !model.trim().is_empty() {
+        cmd.arg("--model").arg(model.trim());
+    }
+    if let Some(id) = session {
+        cmd.arg("--resume").arg(id);
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("Claude Code non si avvia: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(prompt.as_bytes()).await.map_err(|e| e.to_string())?;
+        drop(stdin);
+    }
+    let mut shown = String::new();
+    let mut session_id: Option<String> = None;
+    let mut result: Option<Value> = None;
+    let (ok, stderr) = pump(app, turn, child, |line| {
+        let v: Value = serde_json::from_str(line).ok()?;
+        if let Some(id) = v["session_id"].as_str() {
+            session_id = Some(id.to_string());
+        }
+        match v["type"].as_str()? {
+            "stream_event" if v["parent_tool_use_id"].is_null() => {
+                let e = &v["event"];
+                if e["type"] == "content_block_delta" && e.pointer("/delta/type").and_then(Value::as_str) == Some("text_delta") {
+                    shown.push_str(e.pointer("/delta/text").and_then(Value::as_str).unwrap_or(""));
+                    return Some(shown.clone());
+                }
+                let tool = e.pointer("/content_block/name").and_then(Value::as_str).unwrap_or("");
+                // Solo gli strumenti di EasyFlow: i passaggi interni di Claude Code (ToolSearch…) non interessano.
+                if e["type"] == "content_block_start" && tool.starts_with("mcp__") {
+                    if !shown.is_empty() && !shown.ends_with("\n\n") {
+                        shown.push_str("\n\n");
+                    }
+                    shown.push_str(&step_line(tool));
+                    return Some(shown.clone());
+                }
+                None
+            }
+            "result" => {
+                result = Some(v);
+                None
+            }
+            _ => None,
+        }
+    })
+    .await?;
+    let r = result.unwrap_or(Value::Null);
+    if !ok || r["is_error"].as_bool().unwrap_or(false) {
+        let why = r["result"].as_str().map(String::from).unwrap_or_else(|| stderr.trim().chars().take(300).collect());
+        let low = why.to_lowercase();
+        if low.contains("login") || low.contains("/login") || low.contains("auth") {
+            return Err("Claude Code non ha il login: apri un terminale, scrivi «claude» e accedi, poi riprova.".into());
+        }
+        return Err(if why.is_empty() { "Claude Code ha restituito un errore.".into() } else { format!("Claude Code: {why}") });
+    }
+    let fin = r["result"].as_str().unwrap_or("").to_string();
+    let text = if shown.trim().is_empty() { fin } else { shown };
+    Ok(TurnReply { text, session: session_id })
+}
+
+async fn agy_turn(
+    app: &AppHandle,
+    turn: &str,
+    prompt: &str,
+    system: &str,
+    model: &str,
+    effort: &str,
+    session: Option<&str>,
+) -> Result<TurnReply, String> {
+    let exe = find_agy().ok_or("Antigravity (agy) non è installato su questo PC. Installalo e fai il login, poi riprova.")?;
+    let mut cmd = command(&exe);
+    cmd.args(["--output-format", "stream-json"]);
+    if !model.trim().is_empty() {
+        cmd.arg("--model").arg(model.trim());
+    }
+    if let Some(id) = session {
+        cmd.arg("--conversation").arg(id);
+    }
+    // Con un modello che ha già l'impegno nel nome (`…-high`) agy rifiuta `--effort`.
+    let in_name = ["low", "medium", "high", "xhigh", "max"].iter().any(|e| model.trim().ends_with(&format!("-{e}")));
+    if !effort.is_empty() && !in_name {
+        cmd.arg("--effort").arg(effort);
+    }
+    // Permessi solo per questo turno: gli strumenti di EasyFlow (le conferme le chiede EasyFlow stesso).
+    cmd.arg("--settings").arg(json!({ "permissions": { "allow": ["mcp(easyflow/*)"] } }).to_string());
+    // Le istruzioni all'inizio di ogni conversazione (agy non ha un prompt di sistema da riga di comando).
+    let full = if session.is_none() { format!("{system}\n\n---\n\n{prompt}") } else { prompt.to_string() };
+    // Attaccato all'opzione e per ultimo: un testo che inizia con «-» non diventa un'opzione.
+    cmd.arg(format!("--print={full}"));
+    let child = cmd.spawn().map_err(|e| format!("Antigravity non si avvia: {e}"))?;
+    let mut shown = String::new();
+    let mut conversation: Option<String> = None;
+    let mut result: Option<Value> = None;
+    let (ok, stderr) = pump(app, turn, child, |line| {
+        let top: Value = serde_json::from_str(line).ok()?;
+        let event = top["event"].as_str().unwrap_or("").to_string();
+        let v = top.get(&event).filter(|x| x.is_object()).cloned().unwrap_or(top.clone());
+        if let Some(id) = v.get("conversation_id").or_else(|| top.get("conversation_id")).and_then(Value::as_str) {
+            conversation = Some(id.to_string());
+        }
+        match event.as_str() {
+            "step_update" => {
+                let kind = v["step_type"].as_str().unwrap_or("");
+                if kind == "agent_response" {
+                    shown.push_str(v["text_delta"].as_str()?);
+                    return Some(shown.clone());
+                }
+                if kind == "tool" && matches!(v["state"].as_str(), Some("DONE") | Some("ERROR")) {
+                    let info = &v["tool_info"];
+                    let name = info
+                        .pointer("/parameters/ToolName")
+                        .or_else(|| info.pointer("/parameters/toolName"))
+                        .or_else(|| info.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("strumento");
+                    if !shown.is_empty() && !shown.ends_with("\n\n") {
+                        shown.push_str("\n\n");
+                    }
+                    shown.push_str(&step_line(name));
+                    return Some(shown.clone());
+                }
+                None
+            }
+            "result" => {
+                result = Some(v);
+                None
+            }
+            _ => None,
+        }
+    })
+    .await?;
+    let r = result.unwrap_or(Value::Null);
+    let status = r["status"].as_str().unwrap_or("");
+    if !ok || status == "ERROR" || status == "INVALID" {
+        let why = r["error"].as_str().map(String::from).unwrap_or_else(|| stderr.trim().chars().take(300).collect());
+        let low = why.to_lowercase();
+        if low.contains("sign in") || low.contains("login") || low.contains("auth") {
+            return Err(
+                "Antigravity non ha il login: apri un terminale, scrivi «agy» e accedi con il tuo account Google, poi riprova.".into()
+            );
+        }
+        if low.contains("invalid model selection") || low.contains("conflicts with --effort") {
+            return Err(format!(
+                "Antigravity non accetta il modello «{}» con questa efficienza: cambiali in Impostazioni → Assistente.",
+                model.trim()
+            ));
+        }
+        return Err(if why.is_empty() { "Antigravity ha restituito un errore.".into() } else { format!("Antigravity: {why}") });
+    }
+    let fin = r["response"].as_str().unwrap_or("").to_string();
+    let text = if shown.trim().is_empty() { fin } else { shown };
+    Ok(TurnReply { text, session: r["conversation_id"].as_str().map(String::from).or(conversation) })
+}

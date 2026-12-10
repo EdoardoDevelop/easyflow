@@ -73,6 +73,18 @@ Aggiornato al 10 dicembre 2026, versione **0.5.12** (l'app si chiamava TeamFlow 
   collegato deve ricollegarsi). Ticket e Microsoft 365 hanno una copia sul dispositivo per quando il server è spento.
   Test del server con un finto Claude (`assistente_chiave_preferenze_e_inoltro`); anteprima con un finto Claude in
   streaming. Da provare con una chiave vera, anche la strada diretta a server spento.
+- **Motori del PC per l'assistente** (stesso rilascio, solo app desktop): Impostazioni → Assistente → Motore: «Claude
+  (chiave API)», «Claude Code» (`claude -p`, abbonamento della persona) o «Antigravity (agy)» (`agy --print`, account
+  Google), come in EasyIsland: un processo per turno, `stream-json`, sessione ripresa (`--resume` / `--conversation`),
+  modello ed efficienza (`--model`, agy `--effort`, Claude Code `effortLevel` in `--settings`).
+  `desktop/src-tauri/src/ai.rs`. I dati arrivano da un ponte MCP dell'app: 127.0.0.1, porta e chiave casuali in
+  `%APPDATA%\EasyFlow\mcp-bridge.json`; il motore lancia `EasyFlow.exe --mcp-bridge` (stdio ↔ ponte), l'app gira
+  ogni `tools/call` all'interfaccia (evento `ai-tool-call`, `web/src/lib/ai/bridge.ts`), che usa gli stessi strumenti
+  e conferme della chat sulla copia locale: funziona anche a VPS spenta. Claude Code parte con `--strict-mcp-config`,
+  `dontAsk`, solo `mcp__easyflow` permessi e cartella vuota `%APPDATA%\EasyFlowssistente`. Antigravity non ha
+  un'opzione per un turno: «Collega EasyFlow ad Antigravity» fa `agy mcp add easyflow <exe> --mcp-bridge` dopo una
+  copia datata di `~/.gemini/config/mcp_config.json`. Provati: il ponte con un finto EasyFlow e un turno vero di
+  Claude Code (Haiku) che ha chiamato lo strumento; non ancora l'app desktop intera né agy.
 - **Ticket a server spento** (stesso rilascio): `web/src/lib/zammadDirect.ts` risponde alle rotte `/zammad/…` come il
   server quando la VPS non risponde e sul dispositivo c'è l'accesso diretto (Impostazioni → I tuoi collegamenti →
   Zammad → «Ticket anche a server spento», token solo in localStorage). Funziona nell'app desktop (`tauri-plugin-http`

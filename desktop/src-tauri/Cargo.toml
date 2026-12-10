@@ -30,6 +30,8 @@ tauri-plugin-http = "~2.7"
 serde_json = "1"
 # Risposte dei comandi della modalità VPN.
 serde = { version = "1", features = ["derive"] }
+# Motori dell'assistente sul PC (Claude Code, Antigravity): processi e ponte MCP su 127.0.0.1.
+tokio = { version = "1", features = ["process", "io-util", "net", "sync", "time", "macros", "rt"] }
 
 [features]
 # Attivata da `tauri build`: l'interfaccia viene inclusa nell'eseguibile.

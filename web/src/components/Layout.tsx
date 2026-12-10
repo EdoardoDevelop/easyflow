@@ -35,6 +35,7 @@ import {
 import { useItems, useLookups, useMe, useSettings } from "../lib/hooks";
 import { useMyDayToday } from "../lib/myDay";
 import { useAi } from "../lib/ai/prefs";
+import { isDesktop } from "../lib/config";
 import { ROLE_LABEL } from "../lib/labels";
 import { useDialogs } from "./dialogs";
 import { Avatar, Button, cx } from "./ui";
@@ -280,6 +281,13 @@ export function Layout() {
   const meId = useMe().data?.id ?? 0;
   const aiPrefs = useAi(meId).data?.prefs;
   const aiHome = !!aiPrefs?.enabled && !!aiPrefs.home;
+  const aiState = useAi(meId).data;
+  const meUser = useMe().data;
+  // App desktop: il ponte per Claude Code e Antigravity segue persona, modalità e fonti.
+  useEffect(() => {
+    if (!isDesktop) return;
+    void import("../lib/ai/bridge").then((b) => b.updateBridge(meUser ?? null, aiState ?? null));
+  }, [meUser, aiState]);
   const navItems = NAV.filter((n) => zammad || n.to !== "/ticket").map((n) =>
     !aiHome ? n : n.to === "/" ? { ...n, to: "/dashboard", end: false } : n.to === "/assistente" ? { ...n, to: "/", end: true } : n,
   );

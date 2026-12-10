@@ -7,14 +7,20 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { net } from "../local/sync";
+import { isDesktop } from "../config";
 
 export type AiMode = "advise" | "confirm" | "auto";
 export type AiEffort = "low" | "medium" | "high" | "xhigh" | "max";
+export type AiEngine = "api" | "claude_code" | "agy";
 export type AiSource = "lavori" | "giornata" | "ticket" | "calendario" | "email" | "todo";
 
 export interface AiPrefs {
   /** Assistente acceso per questa persona. */
   enabled: boolean;
+  /** Chi risponde: Claude con la chiave personale, oppure Claude Code o Antigravity installati sul PC (app desktop). */
+  engine: AiEngine;
+  /** Modello per Claude Code (opus, sonnet, haiku o un nome completo) e per Antigravity (da `agy models`); vuoto = il suo. */
+  cli_model: string;
   mode: AiMode;
   model: string;
   effort: AiEffort;
@@ -39,6 +45,30 @@ export const MODELS: { id: string; label: string; hint: string; fallbacks: boole
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", hint: "Più veloce e costa la metà", fallbacks: true },
   { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", hint: "Il più rapido ed economico, per domande semplici", fallbacks: false },
   { id: "claude-fable-5-2", label: "Claude Fable 5.2", hint: "Il più capace, più lento e costoso", fallbacks: true },
+];
+
+export const ENGINES: { id: AiEngine; label: string; hint: string; desktop?: boolean }[] = [
+  { id: "api", label: "Claude (chiave API)", hint: "Funziona ovunque, anche nel browser e sul telefono; consumi sulla tua chiave" },
+  {
+    id: "claude_code",
+    label: "Claude Code",
+    hint: "Usa Claude Code installato su questo PC, con il tuo abbonamento Claude",
+    desktop: true,
+  },
+  {
+    id: "agy",
+    label: "Antigravity (agy)",
+    hint: "Usa la CLI di Antigravity installata su questo PC, con il tuo account Google",
+    desktop: true,
+  },
+];
+
+/** Modelli proposti per Claude Code (accetta anche i nomi completi). */
+export const CLAUDE_CODE_MODELS = [
+  { id: "", label: "Il suo predefinito" },
+  { id: "opus", label: "Opus" },
+  { id: "sonnet", label: "Sonnet" },
+  { id: "haiku", label: "Haiku" },
 ];
 
 export const EFFORTS: { id: AiEffort; label: string; hint: string }[] = [
@@ -66,6 +96,8 @@ export const SOURCES: { id: AiSource; label: string }[] = [
 
 export const DEFAULT_PREFS: AiPrefs = {
   enabled: true,
+  engine: "api",
+  cli_model: "",
   mode: "confirm",
   model: "claude-opus-5-5",
   effort: "medium",
@@ -84,6 +116,8 @@ export function parsePrefs(v: unknown): AiPrefs {
   for (const s of SOURCES) if (typeof src[s.id] === "boolean") sources[s.id] = src[s.id] as boolean;
   return {
     enabled: typeof o.enabled === "boolean" ? o.enabled : DEFAULT_PREFS.enabled,
+    engine: pick(o.engine, ENGINES, DEFAULT_PREFS.engine),
+    cli_model: typeof o.cli_model === "string" ? o.cli_model.trim().slice(0, 100) : "",
     mode: pick(o.mode, MODES, DEFAULT_PREFS.mode),
     model: pick(o.model, MODELS, DEFAULT_PREFS.model),
     effort: pick(o.effort, EFFORTS, DEFAULT_PREFS.effort),
@@ -163,8 +197,14 @@ export function useAi(uid: number) {
   });
 }
 
-/** Configurato: acceso e con una chiave raggiungibile (sul server o su questo dispositivo). */
-export const aiReady = (s: AiState | undefined, uid: number) => !!s && s.prefs.enabled && (s.has_key || !!deviceKey(uid));
+/** Motore usato davvero qui: Claude Code e Antigravity solo nell'app desktop (altrove si ripiega sulla chiave). */
+export function engineHere(s: AiState): AiEngine {
+  return s.prefs.engine !== "api" && !isDesktop ? "api" : s.prefs.engine;
+}
+
+/** Configurato: acceso e con un motore utilizzabile qui (motore del PC, o una chiave sul server o sul dispositivo). */
+export const aiReady = (s: AiState | undefined, uid: number) =>
+  !!s && s.prefs.enabled && (engineHere(s) !== "api" || s.has_key || !!deviceKey(uid));
 
 export function useAiActions(uid: number) {
   const qc = useQueryClient();

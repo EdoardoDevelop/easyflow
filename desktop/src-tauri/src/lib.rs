@@ -10,6 +10,7 @@
 //! «ad app chiusa», chiudere la finestra la nasconde soltanto: EasyFlow resta nell'area di notifica (accanto
 //! all'orologio) e si chiude davvero da lì, con «Esci da EasyFlow».
 
+pub mod ai;
 mod vpn;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,8 +44,20 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         // Ticket di Zammad a server EasyFlow spento (web/src/lib/zammadDirect.ts).
         .plugin(tauri_plugin_http::init())
-        .invoke_handler(tauri::generate_handler![vpn::vpn_clients, vpn::vpn_connect])
+        .invoke_handler(tauri::generate_handler![
+            vpn::vpn_clients,
+            vpn::vpn_connect,
+            ai::ai_tools_register,
+            ai::ai_tool_result,
+            ai::ai_engines,
+            ai::ai_agy_models,
+            ai::ai_agy_link,
+            ai::ai_cli_turn,
+            ai::ai_cli_stop
+        ])
         .setup(|app| {
+            // Ponte MCP per i motori dell'assistente che girano sul PC (Claude Code, Antigravity).
+            ai::start(app.handle().clone());
             let open = MenuItem::with_id(app, "open", "Apri EasyFlow", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Esci da EasyFlow", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
