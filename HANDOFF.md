@@ -1,6 +1,6 @@
 # EasyFlow: passaggio di consegne
 
-Aggiornato al 10 dicembre 2026, versione **0.5.10** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.10 (modalità VPN facoltativa dell'app desktop con «Collega VPN» per OpenVPN GUI/Connect; link esterni dell'app desktop nel browser; dalla 0.5.9 Microsoft 365 con Outlook e To Do e Impostazioni in sezioni). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
+Aggiornato al 10 dicembre 2026, versione **0.5.11** (l'app si chiamava TeamFlow fino alla 0.4.10): VPS e release desktop 0.5.11 (aggiornamento del server dall'app: Impostazioni → Server, servizio systemd `deploy/updater`, immagine su ghcr.io; dalla 0.5.10 modalità VPN dell'app desktop e link esterni nel browser). Regole di lavoro e comandi in `CLAUDE.md`, panoramica in `README.md`.
 
 ## Dove siamo
 
@@ -79,7 +79,7 @@ Aggiornato al 10 dicembre 2026, versione **0.5.10** (l'app si chiamava TeamFlow 
   ticket», «Scollega». Ogni minuto il server controlla i ticket collegati: messaggi nuovi → commenti, ticket chiuso →
   lavoro completato; commenti nuovi → note interne (col token di chi scrive, altrimenti del responsabile e altri),
   lavoro completato → ticket chiuso. Niente webhook. Test con un finto Zammad in `server/tests/api.rs`.
-- **Aggiornamento del server dall'app** (dopo la 0.5.10, non ancora rilasciato): Impostazioni → Server (admin),
+- **Aggiornamento del server dall'app** (0.5.11): Impostazioni → Server (admin),
   `server/src/update.rs` (ultima release da GitHub con cache di un'ora, richiesta in `<dati>/update/request`,
   preferenze in `update/config`, `GET /api/version` pubblico). Il lavoro lo fa `deploy/updater/easyflow-update.sh`
   (systemd, ogni minuto, come root): backup + integrità, pull di `ghcr.io/edoardodevelop/easyflow:<v>` (job
