@@ -30,6 +30,9 @@ REPO=${REPO:-EdoardoDevelop/easyflow}
 KEEP_BACKUPS=${KEEP_BACKUPS:-14}
 STATE_DIR=${STATE_DIR:-/var/lib/easyflow-update}
 HEALTH_SECS=${HEALTH_SECS:-120}
+# Ora dell'aggiornamento automatico e orari del registro come in EasyFlow (ora italiana), anche se l'host è in UTC.
+TZ=${TZ:-Europe/Rome}
+export TZ
 
 compose() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" "$@"; }
 

@@ -11,3 +11,5 @@ KEEP_BACKUPS=14
 # Immagine ufficiale e repository delle release (non cambiarli se non sai perché).
 IMAGE=ghcr.io/edoardodevelop/easyflow
 REPO=EdoardoDevelop/easyflow
+# Fuso orario per l'ora dell'aggiornamento automatico e per il registro (predefinito Europe/Rome).
+# TZ=Europe/Rome
