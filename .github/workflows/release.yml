@@ -2,6 +2,8 @@
 # Il testo della release è il messaggio del tag annotato (`git tag -a v0.4.8 -m "..."`).
 # Pubblica anche `latest.json`, letto dall'updater dell'app desktop (`plugins.updater` in tauri.conf.json):
 # gli installer sono firmati con la chiave del secret TAURI_SIGNING_PRIVATE_KEY.
+# Pubblica anche l'immagine Docker del server (ghcr.io/edoardodevelop/easyflow:X.Y.Z e :latest, linux/amd64), che il
+# servizio di aggiornamento delle VPS scarica (deploy/updater). Il pacchetto su ghcr.io deve essere pubblico.
 name: Release
 
 on:
@@ -17,6 +19,44 @@ permissions:
   contents: write
 
 jobs:
+  server-image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - name: Versione
+        id: v
+        run: |
+          v="${TAG#v}"
+          grep -q "^version = \"$v\"" Cargo.toml || { echo "Tag $TAG diverso dalla versione in Cargo.toml"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/edoardodevelop/easyflow:${{ steps.v.outputs.version }}
+            ghcr.io/edoardodevelop/easyflow:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.v.outputs.version }}
+            org.opencontainers.image.description=EasyFlow server
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   windows:
     runs-on: windows-latest
     env:

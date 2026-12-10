@@ -23,6 +23,7 @@ pub mod sync;
 pub mod zammad;
 pub mod zammad_desk;
 pub mod m365;
+pub mod update;
 
 use std::{net::SocketAddr, path::PathBuf};
 

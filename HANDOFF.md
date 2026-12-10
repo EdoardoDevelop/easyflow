@@ -79,6 +79,13 @@ Aggiornato al 10 dicembre 2026, versione **0.5.10** (l'app si chiamava TeamFlow 
   ticket», «Scollega». Ogni minuto il server controlla i ticket collegati: messaggi nuovi → commenti, ticket chiuso →
   lavoro completato; commenti nuovi → note interne (col token di chi scrive, altrimenti del responsabile e altri),
   lavoro completato → ticket chiuso. Niente webhook. Test con un finto Zammad in `server/tests/api.rs`.
+- **Aggiornamento del server dall'app** (dopo la 0.5.10, non ancora rilasciato): Impostazioni → Server (admin),
+  `server/src/update.rs` (ultima release da GitHub con cache di un'ora, richiesta in `<dati>/update/request`,
+  preferenze in `update/config`, `GET /api/version` pubblico). Il lavoro lo fa `deploy/updater/easyflow-update.sh`
+  (systemd, ogni minuto, come root): backup + integrità, pull di `ghcr.io/edoardodevelop/easyflow:<v>` (job
+  `server-image` del workflow Release), retag come immagine del compose, `up -d --no-build`, controllo di
+  `/api/version`, altrimenti ritorno a immagine e database di prima. Provato con container finti e un registry locale.
+  Il pacchetto su ghcr.io deve essere **pubblico**. Installazione in `deploy/NUOVA-VPS.md` §8.2.
 - **Modalità VPN dell'app desktop** (0.5.10): Impostazioni → Questo dispositivo,
   spenta di serie, salvata per dispositivo (`ef_vpn`). Accesa, quando il server non risponde compare «Collega VPN»
   (barra in alto e schermata «Server non raggiungibile»): `desktop/src-tauri/src/vpn.rs` avvia OpenVPN GUI

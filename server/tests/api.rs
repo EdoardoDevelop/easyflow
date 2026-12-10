@@ -1437,3 +1437,47 @@ async fn microsoft_365_calendario_e_to_do_nei_due_sensi() {
     let st = a.ok("DELETE", "/api/m365/connection", None).await;
     assert_eq!(st["connected"], false);
 }
+
+#[tokio::test]
+async fn aggiornamento_del_server_dall_app() {
+    use axum::{routing::get, Json, Router};
+    let gh = Router::new().route(
+        "/repos/{o}/{r}/releases/latest",
+        get(|| async { Json(json!({ "tag_name": "v9.9.9", "body": "Novità finte", "html_url": "https://example.test/r", "published_at": "2026-12-10T00:00:00Z" })) }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(l, gh).await.unwrap() });
+    std::env::set_var("EASYFLOW_UPDATE_API", format!("http://127.0.0.1:{port}"));
+
+    let a = app().await;
+    let (_, member) = a.member("upd@prova.test").await;
+    let dir = a.files_dir.parent().unwrap().join("update");
+
+    let v = a.ok("GET", "/api/version", None).await;
+    assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(call(&a.router, "GET", "/api/server-update", Some(&member), None).await.0, StatusCode::FORBIDDEN);
+    let v = a.ok("GET", "/api/server-update", None).await;
+    assert_eq!((v["latest"]["version"].as_str(), v["latest"]["newer"].as_bool()), (Some("9.9.9"), Some(true)));
+    assert_eq!(v["agent"]["installed"], false);
+
+    // Solo l'ultima versione pubblicata; la richiesta finisce nel file che legge il servizio sull'host.
+    assert_eq!(a.req("POST", "/api/server-update/request", Some(json!({ "version": "9.9.8" }))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(a.req("POST", "/api/server-update/request", Some(json!({ "version": "9.9.9\nx=1" }))).await.0, StatusCode::BAD_REQUEST);
+    let v = a.ok("POST", "/api/server-update/request", Some(json!({ "version": "9.9.9" }))).await;
+    assert_eq!(v["request"]["version"], "9.9.9");
+    assert!(std::fs::read_to_string(dir.join("request")).unwrap().starts_with("version=9.9.9\n"));
+    a.ok("DELETE", "/api/server-update/request", None).await;
+    assert!(!dir.join("request").exists());
+
+    assert_eq!(a.req("PUT", "/api/server-update/config", Some(json!({ "auto": true, "hour": 24 }))).await.0, StatusCode::BAD_REQUEST);
+    a.ok("PUT", "/api/server-update/config", Some(json!({ "auto": true, "hour": 4 }))).await;
+    assert_eq!(std::fs::read_to_string(dir.join("config")).unwrap(), "auto=1\nhour=4\n");
+
+    // Quello che scrive il servizio sull'host.
+    std::fs::write(dir.join("heartbeat"), chrono::Utc::now().timestamp().to_string()).unwrap();
+    std::fs::write(dir.join("status"), "state=ok\ntarget=9.9.9\nmessage=Aggiornato alla 9.9.9\n").unwrap();
+    let v = a.ok("GET", "/api/server-update", None).await;
+    assert_eq!((v["agent"]["alive"].as_bool(), v["config"]["hour"].as_u64()), (Some(true), Some(4)));
+    assert_eq!(v["status"]["message"], "Aggiornato alla 9.9.9");
+}

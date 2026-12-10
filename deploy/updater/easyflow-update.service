@@ -1,0 +1,9 @@
+[Unit]
+Description=EasyFlow: aggiornamento del server (richieste dall'app e aggiornamento automatico)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/easyflow-update.sh
+TimeoutStartSec=30min

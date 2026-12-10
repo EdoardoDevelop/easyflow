@@ -1,0 +1,13 @@
+# /etc/easyflow-update.conf: dove si trova EasyFlow su questo server (letto da easyflow-update.sh, come root).
+# File compose e progetto con cui EasyFlow è stato avviato (docker compose -p <PROJECT> -f <COMPOSE_FILE> …).
+COMPOSE_FILE=/opt/easyflow/docker-compose.yml
+PROJECT=easyflow
+SERVICE=easyflow
+# Volume dei dati (database, allegati, chiave): di solito <PROJECT>_easyflow-data.
+VOLUME=easyflow_easyflow-data
+# Backup fatti prima di ogni aggiornamento; se ne tengono gli ultimi KEEP_BACKUPS.
+BACKUP_DIR=/var/backups/easyflow
+KEEP_BACKUPS=14
+# Immagine ufficiale e repository delle release (non cambiarli se non sai perché).
+IMAGE=ghcr.io/edoardodevelop/easyflow
+REPO=EdoardoDevelop/easyflow

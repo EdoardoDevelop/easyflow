@@ -495,6 +495,35 @@ e chiave, con un container come nella sezione 5.4 (`chown -R 10001:10001 /data`)
 
 ---
 
+## 8.2 Aggiornamenti dall'app (Impostazioni → Server)
+
+Dalla 0.5.11 gli amministratori vedono in **Impostazioni → Server** la versione in uso e l'ultima pubblicata, e
+possono premere **«Aggiorna ora»** o accendere l'**aggiornamento automatico** notturno. EasyFlow non ha accesso a
+Docker: lascia una richiesta nel volume dei dati (`update/request`) e il lavoro lo fa un servizio systemd sull'host
+(`deploy/updater/`), ogni minuto:
+
+1. backup del database in `BACKUP_DIR` con controllo d'integrità (se fallisce non si aggiorna);
+2. `docker pull ghcr.io/edoardodevelop/easyflow:<versione>` (pubblicata da GitHub a ogni release), etichettata come
+   l'immagine del compose, e `docker compose up -d --no-build <servizio>`;
+3. controllo di `/api/version` per 2 minuti; se la nuova versione non risponde rimette immagine **e** database di prima.
+
+Funziona con qualsiasi compose (anche uno scritto a mano fuori dal repository, con un solo container e senza Caddy):
+basta indicare file, progetto, servizio e volume. Non pubblica porte, non tocca il web server dell'host.
+
+Installazione, una volta sola, con un utente che ha `sudo`, dalla cartella dei sorgenti:
+
+```bash
+cd <CARTELLA_SORGENTI>
+sudo sh deploy/updater/install.sh          # la prima volta crea /etc/easyflow-update.conf e si ferma
+sudo nano /etc/easyflow-update.conf        # COMPOSE_FILE, PROJECT, SERVICE, VOLUME, BACKUP_DIR
+sudo sh deploy/updater/install.sh          # installa e avvia il timer, fa un giro e mostra lo stato
+```
+
+Verifica: in EasyFlow, Impostazioni → Server deve dire «Servizio di aggiornamento: Attivo» entro un minuto.
+Comandi utili: `sudo easyflow-update.sh status`, `systemctl list-timers easyflow-update.timer`,
+`journalctl -u easyflow-update --since today`. Per sospendere: `sudo systemctl disable --now easyflow-update.timer`.
+Gli aggiornamenti a mano con la build locale (sezioni 2–4) continuano a funzionare.
+
 ## 9. Informazioni da chiedere all'utente
 
 1. `<IP>` della nuova VPS e `<UTENTE>` SSH; chiave SSH già configurata sul PC nuovo? `sudo` senza password?

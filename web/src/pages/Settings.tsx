@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ZammadCard, ZammadTeamCard } from "../components/Zammad";
 import { M365Card, M365TeamCard } from "../components/Microsoft365";
 import { VpnCard } from "../components/Vpn";
+import { ServerUpdateSection } from "../components/ServerUpdate";
 import { ask } from "../components/confirm";
 import { useLocation, useSearchParams } from "react-router";
 import {
@@ -45,7 +46,7 @@ import { DisplayConfigCard, DisplayConfigEditor } from "../components/DisplayCon
 import { parseDisplayConfig } from "../lib/displayConfig";
 import { toast } from "../components/toast";
 
-type SectionKey = "profilo" | "collegamenti" | "dispositivo" | "generali" | "persone" | "categorie" | "integrazioni" | "schermi";
+type SectionKey = "profilo" | "collegamenti" | "dispositivo" | "generali" | "persone" | "categorie" | "integrazioni" | "schermi" | "server";
 
 interface Section {
   key: SectionKey;
@@ -73,6 +74,7 @@ const GROUPS: { label: string; sections: Section[] }[] = [
       { key: "categorie", label: "Categorie di lavoro", icon: Tags, hint: "Tipi di lavoro, colori e ordine" },
       { key: "integrazioni", label: "Integrazioni", icon: LifeBuoy, hint: "Microsoft 365 e Zammad per tutto il team", admin: true },
       { key: "schermi", label: "Schermi in ufficio", icon: Monitor, hint: "TV e monitor con la situazione del team", admin: true },
+      { key: "server", label: "Server", icon: Server, hint: "Versione e aggiornamenti del server", admin: true },
     ],
   },
 ];
@@ -156,6 +158,7 @@ export function SettingsPage() {
             </>
           )}
           {current.key === "generali" && <GeneralSection />}
+          {current.key === "server" && <ServerUpdateSection />}
           {current.key === "persone" && <PeopleSection />}
           {current.key === "categorie" && (
             <Card bodyClass="p-4">
