@@ -54,7 +54,6 @@ export function AiSettingsSection() {
 
   return (
     <>
-      <KeyCard />
       <Card title="Come lavora" icon={Bot} tone="blue" bodyClass="p-4 space-y-5">
         <label className="flex items-center gap-2 text-body-md font-medium">
           <input type="checkbox" checked={prefs.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
@@ -123,6 +122,21 @@ export function AiSettingsSection() {
           </p>
         </div>
       </Card>
+
+      {prefs.engine === "api" ? (
+        <KeyCard />
+      ) : (
+        <details className="card p-4 text-body-md">
+          <summary className="cursor-pointer font-medium">Chiave di Claude per browser e telefono (facoltativa)</summary>
+          <p className="mt-2 text-body-sm text-muted">
+            Con {prefs.engine === "agy" ? "Antigravity" : "Claude Code"} la chiave non serve: usa il tuo abbonamento, dall'app desktop.
+            Mettila solo se vuoi l'assistente anche nel browser o sul telefono, dove i programmi del PC non ci sono.
+          </p>
+          <div className="mt-3">
+            <KeyCard />
+          </div>
+        </details>
+      )}
 
       <Card title="Cosa può leggere" icon={ListChecks} tone="teal" bodyClass="p-4 space-y-3">
         <div className="grid gap-2 sm:grid-cols-2">

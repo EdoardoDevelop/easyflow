@@ -64,7 +64,7 @@ const GROUPS: { label: string; sections: Section[] }[] = [
     label: "Personali",
     sections: [
       { key: "profilo", label: "Profilo", icon: UserRound, hint: "Nome, email, password e tema" },
-      { key: "assistente", label: "Assistente", icon: Bot, hint: "Il tuo assistente: chiave di Claude, modalità, modello ed efficienza" },
+      { key: "assistente", label: "Assistente", icon: Bot, hint: "Il tuo assistente: motore, modalità, modello ed efficienza" },
       { key: "collegamenti", label: "I tuoi collegamenti", icon: Plug, hint: "Il tuo account Microsoft 365, Zammad e Claude" },
       { key: "dispositivo", label: "Questo dispositivo", icon: MonitorSmartphone, hint: isDesktop ? "Sincronizzazione, VPN, versione e aggiornamenti" : "Sincronizzazione e versione" },
     ],

@@ -96,7 +96,8 @@ export const SOURCES: { id: AiSource; label: string }[] = [
 
 export const DEFAULT_PREFS: AiPrefs = {
   enabled: true,
-  engine: "api",
+  // Nell'app desktop si parte da Claude Code (abbonamento, nessuna chiave); altrove resta la chiave API.
+  engine: isDesktop ? "claude_code" : "api",
   cli_model: "",
   mode: "confirm",
   model: "claude-opus-5-5",

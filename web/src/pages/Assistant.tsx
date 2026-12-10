@@ -230,8 +230,9 @@ export function AssistantPage() {
                 </Link>
               }
             >
-              L'assistente usa Claude con la tua chiave personale: legge lavori, ticket, calendario ed email, ti consiglia la giornata e, se
-              vuoi, aggiorna i lavori per te.
+              Nell'app desktop scegli Claude Code o Antigravity (usano il tuo abbonamento, nessuna chiave); nel browser e sul telefono serve
+              una chiave di Claude. L'assistente legge lavori, ticket, calendario ed email, ti consiglia la giornata e, se vuoi, aggiorna i
+              lavori per te.
             </Empty>
           ) : (
             <div className="mx-auto max-w-3xl space-y-4">
