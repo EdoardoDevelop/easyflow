@@ -128,3 +128,29 @@ export function shortName(name: string | undefined | null) {
   const p = name.trim().split(/\s+/);
   return p.length > 1 ? `${p[0]} ${p[p.length - 1][0]}.` : p[0];
 }
+
+/**
+ * Colori delle persone (Impostazioni → Persone e ruoli). `soft`/`text` per il cerchio con le iniziali nell'app,
+ * `solid` per lo schermo in ufficio (pieno, testo bianco, leggibile da lontano su tema scuro e chiaro).
+ * Le chiavi sono le stesse che il server accetta (`PERSON_COLORS` in server/src/api.rs).
+ */
+export const PERSON_COLORS: Record<string, { label: string; soft: string; text: string; solid: string }> = {
+  blue: { label: "Blu", soft: "#dbeafe", text: "#1e40af", solid: "#2563eb" },
+  violet: { label: "Viola", soft: "#ede9fe", text: "#5b21b6", solid: "#7c3aed" },
+  teal: { label: "Verde acqua", soft: "#ccfbf1", text: "#115e59", solid: "#0f766e" },
+  amber: { label: "Ambra", soft: "#fef3c7", text: "#92400e", solid: "#b45309" },
+  pink: { label: "Rosa", soft: "#fce7f3", text: "#9d174d", solid: "#db2777" },
+  cyan: { label: "Azzurro", soft: "#e0f2fe", text: "#075985", solid: "#0e7490" },
+  green: { label: "Verde", soft: "#dcfce7", text: "#166534", solid: "#15803d" },
+  red: { label: "Rosso", soft: "#fee2e2", text: "#991b1b", solid: "#dc2626" },
+  orange: { label: "Arancione", soft: "#ffedd5", text: "#9a3412", solid: "#c2410c" },
+  slate: { label: "Grigio", soft: "#e2e8f0", text: "#334155", solid: "#475569" },
+};
+/** I primi sei: quelli assegnati in automatico, come prima che si potesse scegliere. */
+const AUTO_COLORS = ["blue", "violet", "teal", "amber", "pink", "cyan"];
+
+/** Chiave del colore di una persona: quello scelto, altrimenti uno automatico secondo l'id. */
+export function personColorKey(u: { id: number; color?: string | null }): string {
+  return u.color && u.color in PERSON_COLORS ? u.color : AUTO_COLORS[u.id % AUTO_COLORS.length];
+}
+export const personColor = (u: { id: number; color?: string | null }) => PERSON_COLORS[personColorKey(u)];

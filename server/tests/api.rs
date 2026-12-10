@@ -51,7 +51,14 @@ async fn app() -> App {
     App { router, admin: v["token"].as_str().unwrap().to_string(), path, files_dir }
 }
 
-async fn send(router: &Router, method: &str, path: &str, token: Option<&str>, body: Option<Value>, mutation: Option<&str>) -> (StatusCode, Value) {
+async fn send(
+    router: &Router,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+    mutation: Option<&str>,
+) -> (StatusCode, Value) {
     let mut req = Request::builder().method(method).uri(path);
     if let Some(t) = token {
         req = req.header("Authorization", format!("Bearer {t}"));
@@ -162,7 +169,8 @@ async fn eliminazione_di_un_lavoro_e_delle_sue_dipendenze() {
         .unwrap();
     let c = a.ok("POST", &format!("/api/work-items/{x}/comments"), Some(json!({ "body": "commento" }))).await["id"].as_i64().unwrap();
     let me = a.ok("GET", "/api/auth/me", None).await["id"].as_i64().unwrap();
-    let t = a.ok("POST", "/api/time-entries", Some(json!({ "work_item_id": x, "user_id": me, "date": "2026-12-03", "hours": 1.5 }))).await["id"]
+    let t = a.ok("POST", "/api/time-entries", Some(json!({ "work_item_id": x, "user_id": me, "date": "2026-12-03", "hours": 1.5 }))).await
+        ["id"]
         .as_i64()
         .unwrap();
     let cur = a.sync(0).await["cursor"].as_i64().unwrap();
@@ -322,8 +330,12 @@ async fn dipendenze_del_gantt() {
     // Lavoro autonomo (senza progetto) con le sue attività: A → B → C, con due giorni di margine tra B e C.
     let w = a.item(json!({ "title": "Migrazione server", "status": "planned" })).await;
     let ta = a.task(w, json!({ "title": "A", "start_date": "2026-12-07", "duration_days": 3 })).await["id"].as_i64().unwrap();
-    let tb = a.task(w, json!({ "title": "B", "start_date": "2026-12-10", "duration_days": 2, "predecessor_id": ta })).await["id"].as_i64().unwrap();
-    let tc = a.task(w, json!({ "title": "C", "start_date": "2026-12-14", "duration_days": 1, "predecessor_id": tb })).await["id"].as_i64().unwrap();
+    let tb = a.task(w, json!({ "title": "B", "start_date": "2026-12-10", "duration_days": 2, "predecessor_id": ta })).await["id"]
+        .as_i64()
+        .unwrap();
+    let tc = a.task(w, json!({ "title": "C", "start_date": "2026-12-14", "duration_days": 1, "predecessor_id": tb })).await["id"]
+        .as_i64()
+        .unwrap();
 
     // Niente cicli, niente auto-dipendenze.
     let (st, v) = a.req("PATCH", &format!("/api/tasks/{ta}"), Some(json!({ "predecessor_id": tc }))).await;
@@ -384,6 +396,23 @@ async fn lo_schermo_in_ufficio_legge_soltanto() {
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 }
 
+#[tokio::test]
+async fn colore_delle_persone() {
+    let a = app().await;
+    let u = a.ok("POST", "/api/users", Some(json!({ "name": "Luca", "email": "luca@prova.test", "color": "teal" }))).await;
+    assert_eq!(u["color"], "teal");
+    let id = u["id"].as_i64().unwrap();
+    let u = a.ok("PATCH", &format!("/api/users/{id}"), Some(json!({ "color": "orange" }))).await;
+    assert_eq!(u["color"], "orange");
+    let (st, _) = call(&a.router, "PATCH", &format!("/api/users/{id}"), Some(&a.admin), Some(json!({ "color": "#ff0000" }))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    // Vuoto = automatico; arriva a tutti i dispositivi con la sincronizzazione.
+    a.ok("PATCH", &format!("/api/users/{id}"), Some(json!({ "color": "" }))).await;
+    let (_, v) = call(&a.router, "GET", "/api/sync?since=0", Some(&a.admin), None).await;
+    let users = v["users"].as_array().expect("utenti nella sincronizzazione");
+    assert!(users.iter().any(|x| x["id"] == id && x["color"] == ""));
+}
+
 // ------------------------------------------------------------------ host, riferimento esterno e allegati
 
 #[tokio::test]
@@ -402,7 +431,14 @@ async fn host_e_riferimento_esterno() {
     assert_eq!(s["changes"]["work_items"]["upsert"][0]["host"], "srv-fs01, 10.0.1.12");
 }
 
-async fn raw(a: &App, method: &str, path: &str, token: &str, headers: &[(&str, &str)], body: Vec<u8>) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+async fn raw(
+    a: &App,
+    method: &str,
+    path: &str,
+    token: &str,
+    headers: &[(&str, &str)],
+    body: Vec<u8>,
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
     let mut req = Request::builder().method(method).uri(path).header("Authorization", format!("Bearer {token}"));
     for (k, v) in headers {
         req = req.header(*k, *v);
@@ -419,14 +455,24 @@ async fn allegati_caricamento_scaricamento_ed_eliminazione() {
     let up = format!("/api/work-items/{item}/attachments");
 
     // Nome con percorso e caratteri speciali: resta solo il nome, leggibile.
-    let (st, _, body) = raw(&a, "POST", &up, &a.admin, &[("Content-Type", "text/plain"), ("X-File-Name", "..%2F..%2Fsmb%20log%20%C3%A8.txt")], b"riga di log".to_vec()).await;
+    let (st, _, body) = raw(
+        &a,
+        "POST",
+        &up,
+        &a.admin,
+        &[("Content-Type", "text/plain"), ("X-File-Name", "..%2F..%2Fsmb%20log%20%C3%A8.txt")],
+        b"riga di log".to_vec(),
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     let log: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(log["name"], "smb log è.txt");
     assert_eq!(log["size"], 11);
 
     // Un HTML caricato non viene mai mostrato come pagina: si scarica come file generico.
-    let (_, _, body) = raw(&a, "POST", &up, &a.admin, &[("Content-Type", "text/html"), ("X-File-Name", "pagina.html")], b"<script>x</script>".to_vec()).await;
+    let (_, _, body) =
+        raw(&a, "POST", &up, &a.admin, &[("Content-Type", "text/html"), ("X-File-Name", "pagina.html")], b"<script>x</script>".to_vec())
+            .await;
     let html: Value = serde_json::from_slice(&body).unwrap();
     let (st, h, data) = raw(&a, "GET", &format!("/api/attachments/{}", html["id"]), &a.admin, &[], vec![]).await;
     assert_eq!(st, StatusCode::OK);
@@ -507,9 +553,19 @@ async fn ricorrenza_crea_la_prossima_occorrenza() {
     let id = w["id"].as_i64().unwrap();
     assert_eq!(w["recurrence"]["weekdays"], json!([1]));
     assert_eq!(w["recurrence_prev_id"], Value::Null);
-    let t1 = a.ok("POST", &format!("/api/work-items/{id}/tasks"), Some(json!({ "title": "Verifica job", "start_date": "2026-12-07", "duration_days": 1 }))).await;
-    a.ok("POST", &format!("/api/work-items/{id}/tasks"), Some(json!({ "title": "Prova di ripristino", "start_date": "2026-12-08", "predecessor_id": t1["id"] })))
+    let t1 = a
+        .ok(
+            "POST",
+            &format!("/api/work-items/{id}/tasks"),
+            Some(json!({ "title": "Verifica job", "start_date": "2026-12-07", "duration_days": 1 })),
+        )
         .await;
+    a.ok(
+        "POST",
+        &format!("/api/work-items/{id}/tasks"),
+        Some(json!({ "title": "Prova di ripristino", "start_date": "2026-12-08", "predecessor_id": t1["id"] })),
+    )
+    .await;
     a.ok("PATCH", &format!("/api/tasks/{}", t1["id"]), Some(json!({ "done": true }))).await;
 
     // Senza chiusura nessuna copia.
@@ -544,7 +600,11 @@ async fn ricorrenza_crea_la_prossima_occorrenza() {
 
     // Serie finita: nessuna copia dopo la data di fine.
     let last = a
-        .ok("POST", "/api/work-items", Some(json!({ "title": "Ultima", "due_date": today, "recurrence": { "freq": "daily", "until": today } })))
+        .ok(
+            "POST",
+            "/api/work-items",
+            Some(json!({ "title": "Ultima", "due_date": today, "recurrence": { "freq": "daily", "until": today } })),
+        )
         .await;
     a.ok("PATCH", &format!("/api/work-items/{}", last["id"]), Some(json!({ "status": "done" }))).await;
     assert!(next_of(&a.ok("GET", "/api/work-items?scope=all", None).await, last["id"].as_i64().unwrap()).is_empty());
@@ -552,7 +612,8 @@ async fn ricorrenza_crea_la_prossima_occorrenza() {
     // Regole non valide.
     let (st, v) = a.req("POST", "/api/work-items", Some(json!({ "title": "Senza data", "recurrence": { "freq": "daily" } }))).await;
     assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
-    let (st, _) = a.req("PATCH", &format!("/api/work-items/{nid}"), Some(json!({ "recurrence": { "freq": "weekly", "weekdays": [9] } }))).await;
+    let (st, _) =
+        a.req("PATCH", &format!("/api/work-items/{nid}"), Some(json!({ "recurrence": { "freq": "weekly", "weekdays": [9] } }))).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     // Togliere la ripetizione.
     let off = a.ok("PATCH", &format!("/api/work-items/{nid}"), Some(json!({ "recurrence": null }))).await;
@@ -647,12 +708,16 @@ async fn strumenti_di_claude_per_clienti_ore_e_progetti() {
     a.ok("POST", "/api/customers", Some(json!({ "name": "Studio Rossi" }))).await;
 
     // Elenco tools e prompt.
-    let (_, list) = call(&a.router, "POST", "/mcp", Some(&a.admin), Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))).await;
+    let (_, list) =
+        call(&a.router, "POST", "/mcp", Some(&a.admin), Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))).await;
     let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-    for n in ["panoramica", "agenda", "riepilogo_cliente", "ore_per_cliente", "carico_team", "crea_lavori", "aggiorna_lavori", "modifica_ore"] {
+    for n in
+        ["panoramica", "agenda", "riepilogo_cliente", "ore_per_cliente", "carico_team", "crea_lavori", "aggiorna_lavori", "modifica_ore"]
+    {
         assert!(names.contains(&n), "manca {n}");
     }
-    let (_, pl) = call(&a.router, "POST", "/mcp", Some(&a.admin), Some(json!({ "jsonrpc": "2.0", "id": 2, "method": "prompts/list" }))).await;
+    let (_, pl) =
+        call(&a.router, "POST", "/mcp", Some(&a.admin), Some(json!({ "jsonrpc": "2.0", "id": 2, "method": "prompts/list" }))).await;
     assert!(pl["result"]["prompts"].as_array().unwrap().len() >= 5);
     let get = json!({ "jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": { "name": "rapporto_cliente", "arguments": { "cliente": "Talenti" } } });
     let (_, pg) = call(&a.router, "POST", "/mcp", Some(&a.admin), Some(get)).await;
@@ -723,7 +788,8 @@ async fn strumenti_di_claude_per_clienti_ore_e_progetti() {
     a.tool("aggiungi_traguardo", json!({ "progetto_id": pid, "titolo": "Consegna", "data": today })).await.unwrap();
     let w = a.tool("crea_lavoro", json!({ "titolo": "Installazione", "progetto_id": pid })).await.unwrap();
     let wid = w["creato"]["id"].as_i64().unwrap();
-    let t1 = a.tool("aggiungi_attivita", json!({ "lavoro_id": wid, "titolo": "Montaggio", "inizio": today, "durata_giorni": 2 })).await.unwrap();
+    let t1 =
+        a.tool("aggiungi_attivita", json!({ "lavoro_id": wid, "titolo": "Montaggio", "inizio": today, "durata_giorni": 2 })).await.unwrap();
     let t1 = t1["attivita_creata"]["id"].as_i64().unwrap();
     let t2 = a.tool("aggiungi_attivita", json!({ "lavoro_id": wid, "titolo": "Configurazione", "dopo_attivita_id": t1 })).await.unwrap();
     let t2 = t2["attivita_creata"]["id"].as_i64().unwrap();
@@ -845,8 +911,12 @@ async fn menzioni_nei_commenti_e_iscrizioni_push() {
     let a = app().await;
     let (mid, member) = a.member("menzioni@prova.test").await;
     let id = a.item(json!({ "title": "Firewall" })).await;
-    a.ok("POST", &format!("/api/work-items/{id}/comments"), Some(json!({ "body": "@Membro Prova puoi guardare? (scritto a membro@ditta.it)" })))
-        .await;
+    a.ok(
+        "POST",
+        &format!("/api/work-items/{id}/comments"),
+        Some(json!({ "body": "@Membro Prova puoi guardare? (scritto a membro@ditta.it)" })),
+    )
+    .await;
     let act = a.ok("GET", &format!("/api/activity?work_item_id={id}"), None).await;
     let mentions: Vec<&Value> = act.as_array().unwrap().iter().filter(|x| x["action"] == "mentioned").collect();
     assert_eq!(mentions.len(), 1);
@@ -859,7 +929,8 @@ async fn menzioni_nei_commenti_e_iscrizioni_push() {
     let bad = json!({ "endpoint": "https://127.0.0.1/x", "keys": { "p256dh": "AA", "auth": "AA" } });
     assert_eq!(call(&a.router, "POST", "/api/push/subscriptions", Some(&member), Some(bad)).await.0, StatusCode::BAD_REQUEST);
     let key = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
-    let sub = json!({ "endpoint": "https://fcm.googleapis.com/fcm/send/prova", "keys": { "p256dh": key, "auth": "BTBZMqHH6r4Tts7J_aSIgg" } });
+    let sub =
+        json!({ "endpoint": "https://fcm.googleapis.com/fcm/send/prova", "keys": { "p256dh": key, "auth": "BTBZMqHH6r4Tts7J_aSIgg" } });
     let (st, _) = call(&a.router, "POST", "/api/push/subscriptions", Some(&member), Some(sub.clone())).await;
     assert_eq!(st, StatusCode::OK);
     let (st, _) = call(&a.router, "POST", "/api/push/unsubscribe", Some(&member), Some(sub)).await;
@@ -967,7 +1038,9 @@ mod finto_zammad {
 
     async fn user(h: HeaderMap, Path(id): Path<i64>) -> R {
         who(&h).ok_or(StatusCode::UNAUTHORIZED)?;
-        Ok(Json(json!({ "id": id, "firstname": "Mario", "lastname": "Rossi", "email": "mario@talenti.test", "organization_id": 9, "active": true })))
+        Ok(Json(
+            json!({ "id": id, "firstname": "Mario", "lastname": "Rossi", "email": "mario@talenti.test", "organization_id": 9, "active": true }),
+        ))
     }
 
     async fn org(h: HeaderMap, Path(id): Path<i64>) -> R {
@@ -1083,7 +1156,13 @@ async fn zammad_token_personale_importazione_e_sincronizzazione() {
     let v = a.ok("POST", "/api/zammad/import", Some(json!({ "ticket_id": 502, "status": "planned", "assign_me": true }))).await;
     assert_eq!(v["needs_customer"]["org_name"], "Ternana Soccorso ODV");
     assert_eq!(v["needs_customer"]["suggestions"][0]["name"], "Ternana Calcio");
-    let v = a.ok("POST", "/api/zammad/import", Some(json!({ "ticket_id": 502, "status": "planned", "assign_me": true, "create_customer": true }))).await;
+    let v = a
+        .ok(
+            "POST",
+            "/api/zammad/import",
+            Some(json!({ "ticket_id": 502, "status": "planned", "assign_me": true, "create_customer": true })),
+        )
+        .await;
     let item2 = v["item_id"].as_i64().unwrap();
     let it2 = a.ok("GET", &format!("/api/work-items/{item2}"), None).await;
     assert_eq!(it2["status"], "planned");
@@ -1307,7 +1386,11 @@ mod finto_m365 {
     }
 
     fn url_form(b: &[u8]) -> Vec<(String, String)> {
-        reqwest::Url::parse(&format!("http://x/?{}", String::from_utf8_lossy(b))).unwrap().query_pairs().map(|(a, b)| (a.into_owned(), b.into_owned())).collect()
+        reqwest::Url::parse(&format!("http://x/?{}", String::from_utf8_lossy(b)))
+            .unwrap()
+            .query_pairs()
+            .map(|(a, b)| (a.into_owned(), b.into_owned()))
+            .collect()
     }
 }
 
@@ -1367,7 +1450,10 @@ async fn microsoft_365_calendario_e_to_do_nei_due_sensi() {
         assert_eq!(subjects.len(), 2, "{subjects:?}");
         assert!(subjects.contains(&"Installare server · Bianchi") && subjects.contains(&"Chiamare Bianchi"));
         let ev = d.events.iter().find(|e| e["subject"] == "Installare server · Bianchi").unwrap();
-        assert_eq!((ev["start"]["dateTime"].as_str(), ev["isAllDay"].as_bool()), (Some(format!("{}T09:00:00", day(1)).as_str()), Some(false)));
+        assert_eq!(
+            (ev["start"]["dateTime"].as_str(), ev["isAllDay"].as_bool()),
+            (Some(format!("{}T09:00:00", day(1)).as_str()), Some(false))
+        );
         assert_eq!(d.lists.len(), 1);
         let titles: Vec<&str> = d.tasks.iter().map(|t| t["title"].as_str().unwrap()).collect();
         assert_eq!(titles.len(), 2, "{titles:?}");
@@ -1406,14 +1492,24 @@ async fn microsoft_365_calendario_e_to_do_nei_due_sensi() {
     }
     sync().await.unwrap();
     assert_eq!(a.ok("GET", &format!("/api/work-items/{oggi}"), None).await["status"], "done");
-    let nuovo: i64 = sqlx::query_scalar("SELECT id FROM work_items WHERE title = 'Rinnovare dominio' AND status = 'inbox' AND owner_id = ?")
-        .bind(me)
-        .fetch_one(&db)
-        .await
-        .unwrap();
-    assert!(ms.lock().unwrap().tasks.iter().any(|t| t["id"] == "scritta-a-mano" && t["linkedResources"][0]["externalId"] == nuovo.to_string()));
+    let nuovo: i64 =
+        sqlx::query_scalar("SELECT id FROM work_items WHERE title = 'Rinnovare dominio' AND status = 'inbox' AND owner_id = ?")
+            .bind(me)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert!(ms
+        .lock()
+        .unwrap()
+        .tasks
+        .iter()
+        .any(|t| t["id"] == "scritta-a-mano" && t["linkedResources"][0]["externalId"] == nuovo.to_string()));
     sync().await.unwrap();
-    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM work_items WHERE title = 'Rinnovare dominio'").fetch_one(&db).await.unwrap(), 1, "importata una volta sola");
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM work_items WHERE title = 'Rinnovare dominio'").fetch_one(&db).await.unwrap(),
+        1,
+        "importata una volta sola"
+    );
 
     // EasyFlow → Outlook e To Do: titolo cambiato.
     a.ok("PATCH", &format!("/api/work-items/{todo}"), Some(json!({ "title": "Chiamare Bianchi per il server" }))).await;

@@ -25,6 +25,7 @@ import {
   STATUS_CLASS,
   STATUS_LABEL,
   initials,
+  personColor,
 } from "../lib/labels";
 import { useCategories } from "../lib/hooks";
 
@@ -274,25 +275,16 @@ export function ProjectStatusBadge({ s }: { s: ProjectStatus }) {
 
 // ---------------------------------------------------------------- avatar
 
-const AVATAR_COLORS = [
-  "bg-[#dbeafe] text-[#1e40af]",
-  "bg-[#ede9fe] text-[#5b21b6]",
-  "bg-[#ccfbf1] text-[#115e59]",
-  "bg-[#fef3c7] text-[#92400e]",
-  "bg-[#fce7f3] text-[#9d174d]",
-  "bg-[#e0f2fe] text-[#075985]",
-];
-
 export function Avatar({ user, name, size = 28 }: { user?: User | null; name?: string | null; size?: number }) {
   const n = user?.name ?? name ?? null;
-  const color = AVATAR_COLORS[(user?.id ?? n?.length ?? 0) % AVATAR_COLORS.length];
+  const c = n ? personColor(user ?? { id: n.length }) : null;
   return (
     <span
       title={n ?? "Non assegnato"}
-      style={{ width: size, height: size, fontSize: Math.max(10, size * 0.38) }}
+      style={{ width: size, height: size, fontSize: Math.max(10, size * 0.38), ...(c ? { background: c.soft, color: c.text } : {}) }}
       className={cx(
         "inline-flex shrink-0 items-center justify-center rounded-full font-semibold",
-        n ? color : "border border-dashed border-line-strong bg-surface text-muted",
+        !n && "border border-dashed border-line-strong bg-surface text-muted",
       )}
     >
       {n ? initials(n) : "?"}

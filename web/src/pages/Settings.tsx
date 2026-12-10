@@ -33,7 +33,7 @@ import {
 import { setTheme, useTheme } from "../lib/theme";
 import { describeSync, syncAgo } from "../components/SyncIndicator";
 import { useQuery } from "@tanstack/react-query";
-import { DESKTOP_DOWNLOAD_PATH, isDesktop, serverLabel, serverUrl } from "../lib/config";
+import { DESKTOP_DOWNLOAD_PATH, isDesktop, isInstalledPwa, serverLabel, serverUrl } from "../lib/config";
 import { fmtAgo, fmtDateTime } from "../lib/dates";
 import { clearRejected, syncNow, useSyncStatus } from "../lib/local/sync";
 import { APP_VERSION, checkForUpdate, useAppUpdate } from "../lib/appUpdate";
@@ -41,7 +41,7 @@ import { changeServer } from "./Auth";
 import { Avatar, Button, Card, CategoryBadge, ErrorBox, Field, Modal, PageHeader, Pill } from "../components/ui";
 import { api, type CategoryDef, type Role, type User } from "../lib/api";
 import { useAction, useCategories, useItems, useLookups, useMe, useSettings } from "../lib/hooks";
-import { CATEGORY_COLORS, ROLE_LABEL, categoryColor } from "../lib/labels";
+import { CATEGORY_COLORS, PERSON_COLORS, ROLE_LABEL, categoryColor, personColor, personColorKey } from "../lib/labels";
 import { DisplayConfigCard, DisplayConfigEditor } from "../components/DisplayConfigCard";
 import { parseDisplayConfig } from "../lib/displayConfig";
 import { toast } from "../components/toast";
@@ -63,7 +63,7 @@ const GROUPS: { label: string; sections: Section[] }[] = [
     sections: [
       { key: "profilo", label: "Profilo", icon: UserRound, hint: "Nome, email, password e tema" },
       { key: "collegamenti", label: "I tuoi collegamenti", icon: Plug, hint: "Il tuo account Microsoft 365, Zammad e Claude" },
-      { key: "dispositivo", label: "Questo dispositivo", icon: MonitorSmartphone, hint: "Sincronizzazione, VPN, versione e aggiornamenti" },
+      { key: "dispositivo", label: "Questo dispositivo", icon: MonitorSmartphone, hint: isDesktop ? "Sincronizzazione, VPN, versione e aggiornamenti" : "Sincronizzazione e versione" },
     ],
   },
   {
@@ -153,8 +153,9 @@ export function SettingsPage() {
           {current.key === "dispositivo" && (
             <>
               <ConnectionCard />
-              <VpnCard />
-              <AppCard />
+              {/* La VPN la può avviare solo l'app desktop: nel browser la scheda non serve. */}
+              {isDesktop && <VpnCard />}
+              <AppCard admin={me.role === "admin"} goServer={() => go("server")} />
             </>
           )}
           {current.key === "generali" && <GeneralSection />}
@@ -342,6 +343,7 @@ function PeopleSection() {
             <thead className="border-b border-line bg-bg">
               <tr>
                 <th className="th">Persona</th>
+                <th className="th">Colore</th>
                 <th className="th">Mansione</th>
                 <th className="th">Ruolo</th>
                 <th className="th">Ore/sett.</th>
@@ -362,6 +364,9 @@ function PeopleSection() {
                         <div className="text-body-sm text-muted">{u.email}</div>
                       </div>
                     </div>
+                  </td>
+                  <td className="td">
+                    <PersonColorPick user={u} editable={admin || u.id === me.id} onChange={(color) => updUser.mutate({ id: u.id, color })} />
                   </td>
                   <td className="td">
                     {admin ? (
@@ -616,47 +621,160 @@ function ConnectionCard() {
   );
 }
 
-/** Versione installata e controllo manuale degli aggiornamenti (app desktop dalle release, PWA dalla VPS). */
-function AppCard() {
+/**
+ * Versione di questo dispositivo e, per gli amministratori, quella del server.
+ * App desktop e PWA hanno una loro copia dell'interfaccia: per loro c'è «Controlla aggiornamenti». In una scheda del
+ * browser l'interfaccia arriva sempre dalla VPS, quindi la versione è quella del server e il pulsante non serve.
+ */
+function AppCard({ admin, goServer }: { admin: boolean; goServer: () => void }) {
   const s = useAppUpdate();
   const u = s.update;
+  const ownCopy = isDesktop || isInstalledPwa;
+  const srv = useQuery({
+    queryKey: ["server-update"],
+    queryFn: () => api.get<{ current: string; latest: { version: string; newer: boolean } | null }>("/server-update"),
+    enabled: admin,
+    retry: false,
+    meta: { network: true },
+  }).data;
   let status = "";
   if (s.checking) status = "Controllo in corso…";
   else if (u.kind === "desktop") status = `Disponibile la versione ${u.version}`;
   else if (u.kind === "web") status = "Nuova versione pubblicata sulla VPS: ricarica la pagina";
-  else if (s.checkedAt) status = `Aggiornata (controllo ${syncAgo(s.checkedAt)})`;
+  else if (ownCopy && s.checkedAt) status = `Aggiornata (controllo ${syncAgo(s.checkedAt)})`;
   return (
-    <Card title="App e aggiornamenti" bodyClass="flex flex-wrap items-center gap-x-3 gap-y-2 p-4 text-body-md">
-      <span>
-        <span className="label mr-2">Versione</span>
-        <span className="font-medium tabular-nums">EasyFlow {APP_VERSION}</span>
-        {isDesktop && <span className="text-muted"> · app per Windows</span>}
-      </span>
-      {status && <span className="text-body-sm text-muted">{status}</span>}
-      {!isDesktop && (
-        <a
-          href={DESKTOP_DOWNLOAD_PATH}
-          className="inline-flex items-center gap-1.5 text-body-sm text-primary hover:underline sm:ml-auto"
-          title="Installer dell'ultima versione: poi l'app si aggiorna da sola"
-        >
-          <Download size={14} /> Scarica l'app per Windows
-        </a>
+    <Card title="Versione e aggiornamenti" bodyClass="divide-y divide-line text-body-md">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 p-4">
+        <span>
+          <span className="label mr-2">{ownCopy ? "Questo dispositivo" : "Versione"}</span>
+          <span className="font-medium tabular-nums">EasyFlow {APP_VERSION}</span>
+          {isDesktop ? (
+            <span className="text-muted"> · app per Windows</span>
+          ) : isInstalledPwa ? (
+            <span className="text-muted"> · app installata</span>
+          ) : (
+            <span className="text-muted"> · caricata dal server</span>
+          )}
+        </span>
+        {status && <span className="text-body-sm text-muted">{status}</span>}
+        {!isDesktop && (
+          <a
+            href={DESKTOP_DOWNLOAD_PATH}
+            className="inline-flex items-center gap-1.5 text-body-sm text-primary hover:underline sm:ml-auto"
+            title="Installer dell'ultima versione: poi l'app si aggiorna da sola"
+          >
+            <Download size={14} /> Scarica l'app per Windows
+          </a>
+        )}
+        {ownCopy && (
+          <Button
+            size="sm"
+            className={isDesktop ? "sm:ml-auto" : undefined}
+            disabled={s.checking}
+            onClick={() =>
+              void checkForUpdate({ manual: true })
+                .then((r) => {
+                  if (r.kind === "none") toast("EasyFlow è aggiornato.", { tone: "info" });
+                })
+                .catch((e) =>
+                  toast(`Controllo degli aggiornamenti non riuscito: ${e instanceof Error ? e.message : String(e)}`, { tone: "error" }),
+                )
+            }
+          >
+            <Download size={14} /> Controlla aggiornamenti
+          </Button>
+        )}
+      </div>
+      {admin && srv && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 p-4">
+          <span>
+            <span className="label mr-2">Server</span>
+            <span className="font-medium tabular-nums">EasyFlow {srv.current}</span>
+          </span>
+          {srv.latest?.newer ? (
+            <>
+              <span className="text-body-sm font-medium text-warning-text">Disponibile la {srv.latest.version}</span>
+              <Button size="sm" variant="primary" className="sm:ml-auto" onClick={goServer}>
+                <Server size={14} /> Aggiorna il server
+              </Button>
+            </>
+          ) : (
+            <>
+              <span className="text-body-sm text-muted">{srv.latest ? "È l'ultima versione pubblicata" : ""}</span>
+              <Button size="sm" variant="ghost" className="sm:ml-auto" onClick={goServer}>
+                <Server size={14} /> Impostazioni del server
+              </Button>
+            </>
+          )}
+        </div>
       )}
-      <Button
-        size="sm"
-        className={isDesktop ? "sm:ml-auto" : undefined}
-        disabled={s.checking}
-        onClick={() =>
-          void checkForUpdate({ manual: true })
-            .then((r) => {
-              if (r.kind === "none") toast("EasyFlow è aggiornato.", { tone: "info" });
-            })
-            .catch((e) => toast(`Controllo degli aggiornamenti non riuscito: ${e instanceof Error ? e.message : String(e)}`, { tone: "error" }))
-        }
-      >
-        <Download size={14} /> Controlla aggiornamenti
-      </Button>
     </Card>
+  );
+}
+
+/** Colore di una persona: un pallino che apre la tavolozza (amministratori, o la persona stessa). */
+function PersonColorPick({ user, editable, onChange }: { user: User; editable: boolean; onChange: (color: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const cur = personColorKey(user);
+  const dot = (key: string, size = 22) => (
+    <span className="inline-block shrink-0 rounded-full" style={{ width: size, height: size, background: PERSON_COLORS[key].solid }} />
+  );
+  if (!editable)
+    return (
+      <span className="inline-flex items-center gap-2 text-body-sm" title={PERSON_COLORS[cur].label}>
+        {dot(cur, 18)}
+      </span>
+    );
+  return (
+    <div
+      className="relative inline-block"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
+      <button
+        type="button"
+        className="flex items-center gap-2 rounded-md border border-line px-2 py-1 text-body-sm hover:bg-subtle"
+        aria-haspopup="true"
+        aria-expanded={open}
+        title={`Colore di ${user.name}`}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {dot(cur, 16)}
+        <span className="w-20 truncate text-left">{user.color ? PERSON_COLORS[cur].label : "Automatico"}</span>
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full z-20 mt-1 w-56 rounded-lg border border-line bg-surface p-2 shadow-lg">
+          <div className="grid grid-cols-5 gap-1.5">
+            {Object.keys(PERSON_COLORS).map((k) => (
+              <button
+                key={k}
+                type="button"
+                title={PERSON_COLORS[k].label}
+                aria-label={PERSON_COLORS[k].label}
+                className={`flex h-8 w-8 items-center justify-center rounded-full ${user.color === k ? "ring-2 ring-primary ring-offset-2 ring-offset-surface" : ""}`}
+                onClick={() => {
+                  setOpen(false);
+                  if (k !== user.color) onChange(k);
+                }}
+              >
+                {dot(k, 26)}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="mt-2 w-full rounded-md px-2 py-1 text-left text-body-sm text-muted hover:bg-subtle"
+            onClick={() => {
+              setOpen(false);
+              if (user.color) onChange("");
+            }}
+          >
+            Automatico ({personColor({ id: user.id }).label.toLowerCase()})
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

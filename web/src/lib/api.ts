@@ -27,6 +27,8 @@ export interface User {
   title: string;
   capacity_hours: number;
   active: boolean;
+  /** Colore scelto (chiave di PERSON_COLORS in labels.ts); vuoto o assente = automatico. */
+  color?: string;
 }
 
 export interface Customer {
@@ -170,7 +172,8 @@ export class ApiError extends Error {
 
 /** Rotte che parlano sempre col server (accesso e account): non vanno mai in coda offline. */
 function networkOnly(method: string, path: string) {
-  if (["/auth/", "/setup", "/tokens", "/displays", "/push/", "/zammad/", "/m365/", "/server-update"].some((p) => path.startsWith(p))) return true;
+  if (["/auth/", "/setup", "/tokens", "/displays", "/push/", "/zammad/", "/m365/", "/server-update"].some((p) => path.startsWith(p)))
+    return true;
   return method !== "GET" && /^\/(users|categories)(\/|$|\?)/.test(path);
 }
 

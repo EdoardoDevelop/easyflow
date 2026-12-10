@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import type { Task, User, WorkItem } from "../lib/api";
 import { addDays, diffDays, fmtHM, fmtShort, fmtWeekdayShort, isoWeek, isWeekend, parseDate, startOfWeek, toISO } from "../lib/dates";
 import { useDisplayScreen, useItems, useLookups, useSettings, useTasks } from "../lib/hooks";
-import { ACTIVE_STATUSES, PRIORITY_RANK, STATUS_LABEL, involves, initials } from "../lib/labels";
+import { ACTIVE_STATUSES, PRIORITY_RANK, STATUS_LABEL, involves, initials, personColor } from "../lib/labels";
 import { leaveDisplay, useSyncStatus } from "../lib/local/sync";
 import { useNavigate } from "react-router";
 import { ALL_GROUP_LABEL, parseDisplayConfig, type DisplayConfig, type DisplayPageKey, type TodayColumn } from "../lib/displayConfig";
@@ -481,7 +481,13 @@ function Initials({ user, size = 1.9 }: { user?: User | null; size?: number }) {
   return (
     <span
       className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold"
-      style={{ width: `${size}em`, height: `${size}em`, background: user ? "#52525b" : C.line, color: "#f4f4f5", fontSize: "0.9em" }}
+      style={{
+        width: `${size}em`,
+        height: `${size}em`,
+        background: user ? personColor(user).solid : C.line,
+        color: "#fff",
+        fontSize: "0.9em",
+      }}
     >
       {user ? initials(user.name) : "?"}
     </span>
@@ -598,7 +604,9 @@ function weekScreens(ctx: Ctx): Screen[] {
       key: `u${u.id}`,
       user: u,
       label: u.name,
-      sub: [mine.length ? `${mine.length} lavori` : "libero", late ? `${late} scaduti` : ""].filter(Boolean).join(" · "),
+      sub: [mine.length ? `${mine.length} lavori` : "libero", late ? (late === 1 ? "1 scaduto" : `${late} scaduti`) : ""]
+        .filter(Boolean)
+        .join(" · "),
       lanes: pack(bars),
     };
   });
@@ -715,7 +723,10 @@ function WeekGrid({
               className="relative grid"
               style={{ gridTemplateColumns: cols, height: `${h}em`, borderBottom: `1px solid ${C.line}` }}
             >
-              <div className="flex min-w-0 items-center gap-[0.6em] px-[0.7em]">
+              <div
+                className="flex min-w-0 items-center gap-[0.6em] px-[0.7em]"
+                style={{ borderLeft: `0.3em solid ${r.user ? personColor(r.user).solid : "transparent"}` }}
+              >
                 <Initials user={r.user} />
                 <div className="min-w-0">
                   <div className="truncate font-semibold" style={{ fontSize: "1.1em" }}>
@@ -1011,10 +1022,20 @@ function UpcomingLine({ item: i, L }: { item: WorkItem; L: Ctx["L"] }) {
       <span className="min-w-0 flex-1 truncate" style={{ fontSize: "1.05em" }}>
         <span className="font-semibold">{i.title}</span>
       </span>
-      <span className="shrink-0 truncate" style={{ color: C.muted, maxWidth: "9em", fontSize: "0.9em" }}>
+      <span className="flex shrink-0 items-center gap-[0.35em] truncate" style={{ color: C.muted, maxWidth: "9em", fontSize: "0.9em" }}>
+        <OwnerDot L={L} id={i.owner_id} />
         {ownerName(L, i.owner_id).split(" ")[0]}
       </span>
     </div>
+  );
+}
+
+/** Pallino col colore della persona responsabile (niente se non assegnato). */
+function OwnerDot({ L, id }: { L: Ctx["L"]; id: number | null }) {
+  const u = L.user(id);
+  if (!u) return null;
+  return (
+    <span className="inline-block shrink-0 rounded-full" style={{ width: "0.6em", height: "0.6em", background: personColor(u).solid }} />
   );
 }
 
@@ -1145,7 +1166,11 @@ function GroupHeader({ group: g, cont, today, person }: { group: Group; cont: bo
   return (
     <div
       className="flex items-end gap-[0.5em]"
-      style={{ height: `${GROUP_H}em`, paddingBottom: "0.3em", borderBottom: `0.12em solid ${C.accent}` }}
+      style={{
+        height: `${GROUP_H}em`,
+        paddingBottom: "0.3em",
+        borderBottom: `${person ? 0.2 : 0.12}em solid ${person && g.user ? personColor(g.user).solid : C.accent}`,
+      }}
     >
       {person && <Initials user={g.user} size={1.6} />}
       <span className="min-w-0 truncate font-semibold" style={{ fontSize: "1.2em" }}>
@@ -1189,7 +1214,8 @@ function AllLine({ item: i, L, today, showOwner }: { item: WorkItem; L: Ctx["L"]
         <span className="font-semibold">{i.title}</span>
       </span>
       {showOwner && (
-        <span className="shrink-0 truncate" style={{ color: C.muted, maxWidth: "6em", fontSize: "0.9em" }}>
+        <span className="flex shrink-0 items-center gap-[0.35em] truncate" style={{ color: C.muted, maxWidth: "7em", fontSize: "0.9em" }}>
+          <OwnerDot L={L} id={i.owner_id} />
           {ownerName(L, i.owner_id).split(" ")[0]}
         </span>
       )}

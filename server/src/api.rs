@@ -70,7 +70,8 @@ pub fn routes() -> Router<AppState> {
         .route("/zammad/desk/tickets/{id}", get(crate::zammad_desk::get_ticket).put(crate::zammad_desk::update_ticket))
         .route(
             "/zammad/desk/tickets/{id}/articles",
-            post(crate::zammad_desk::add_article).layer(axum::extract::DefaultBodyLimit::max(crate::zammad_desk::MAX_UPLOAD * 4 / 3 + 65536)),
+            post(crate::zammad_desk::add_article)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::zammad_desk::MAX_UPLOAD * 4 / 3 + 65536)),
         )
         .route("/zammad/desk/tickets/{id}/tags", post(crate::zammad_desk::tag))
         .route("/zammad/desk/tickets/{id}/merge", post(crate::zammad_desk::merge))
@@ -242,16 +243,17 @@ pub struct User {
     pub title: String,
     pub capacity_hours: f64,
     pub active: bool,
+    /// Chiave della tavolozza delle persone (vuoto = automatico).
+    pub color: String,
 }
 
-pub(crate) const USER_COLS: &str = "id, name, email, role, title, capacity_hours, active";
+pub(crate) const USER_COLS: &str = "id, name, email, role, title, capacity_hours, active, color";
+
+/// Colori ammessi per le persone: gli stessi di `PERSON_COLORS` in web/src/lib/labels.ts.
+const PERSON_COLORS: &[&str] = &["", "blue", "violet", "teal", "amber", "pink", "cyan", "green", "red", "orange", "slate"];
 
 pub(crate) async fn load_user(db: &SqlitePool, id: i64) -> AppResult<User> {
-    sqlx::query_as(&format!("SELECT {USER_COLS} FROM users WHERE id = ?"))
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .ok_or(AppError::NotFound)
+    sqlx::query_as(&format!("SELECT {USER_COLS} FROM users WHERE id = ?")).bind(id).fetch_optional(db).await?.ok_or(AppError::NotFound)
 }
 
 async fn user_count(db: &SqlitePool) -> AppResult<i64> {
@@ -285,20 +287,16 @@ async fn setup(State(s): State<AppState>, Json(b): Json<SetupBody>) -> AppResult
     }
     auth::validate_password(&b.password)?;
     let hash = auth::hash_password(&b.password)?;
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO users (name, email, role, title, password_hash) VALUES (?, ?, 'admin', ?, ?) RETURNING id",
-    )
-    .bind(b.name.trim())
-    .bind(b.email.trim())
-    .bind(b.title.trim())
-    .bind(hash)
-    .fetch_one(&s.db)
-    .await?;
-    if let Some(team) = b.team_name.filter(|t| !t.trim().is_empty()) {
-        sqlx::query("UPDATE settings SET value = ? WHERE key = 'team_name'")
-            .bind(team.trim())
-            .execute(&s.db)
+    let id: i64 =
+        sqlx::query_scalar("INSERT INTO users (name, email, role, title, password_hash) VALUES (?, ?, 'admin', ?, ?) RETURNING id")
+            .bind(b.name.trim())
+            .bind(b.email.trim())
+            .bind(b.title.trim())
+            .bind(hash)
+            .fetch_one(&s.db)
             .await?;
+    if let Some(team) = b.team_name.filter(|t| !t.trim().is_empty()) {
+        sqlx::query("UPDATE settings SET value = ? WHERE key = 'team_name'").bind(team.trim()).execute(&s.db).await?;
     }
     if b.demo {
         demo::seed(&s.db, id).await?;
@@ -317,21 +315,13 @@ struct LoginBody {
 
 async fn login(State(s): State<AppState>, Json(b): Json<LoginBody>) -> AppResult<impl IntoResponse> {
     let row: Option<(i64, String, bool)> =
-        sqlx::query_as("SELECT id, password_hash, active FROM users WHERE email = ?")
-            .bind(b.email.trim())
-            .fetch_optional(&s.db)
-            .await?;
+        sqlx::query_as("SELECT id, password_hash, active FROM users WHERE email = ?").bind(b.email.trim()).fetch_optional(&s.db).await?;
     let (id, hash, active) = row.ok_or(AppError::Unauthorized)?;
     if !active || !auth::verify_password(&b.password, &hash) {
         return Err(AppError::Unauthorized);
     }
-    sqlx::query("DELETE FROM mutations WHERE created_at < datetime('now', '-30 days')")
-        .execute(&s.db)
-        .await?;
-    sqlx::query("DELETE FROM sessions WHERE expires_at < ?")
-        .bind(Utc::now().to_rfc3339())
-        .execute(&s.db)
-        .await?;
+    sqlx::query("DELETE FROM mutations WHERE created_at < datetime('now', '-30 days')").execute(&s.db).await?;
+    sqlx::query("DELETE FROM sessions WHERE expires_at < ?").bind(Utc::now().to_rfc3339()).execute(&s.db).await?;
     let token = auth::create_session(&s, id).await?;
     let cookie = auth::session_cookie(&s, &token, auth::SESSION_DAYS * 86400);
     let user = load_user(&s.db, id).await?;
@@ -357,11 +347,7 @@ async fn me(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<User>> 
 // ---------------------------------------------------------------- users
 
 async fn list_users(State(s): State<AppState>, _u: CurrentUser) -> AppResult<Json<Vec<User>>> {
-    Ok(Json(
-        sqlx::query_as(&format!("SELECT {USER_COLS} FROM users ORDER BY active DESC, id"))
-            .fetch_all(&s.db)
-            .await?,
-    ))
+    Ok(Json(sqlx::query_as(&format!("SELECT {USER_COLS} FROM users ORDER BY active DESC, id")).fetch_all(&s.db).await?))
 }
 
 #[derive(Deserialize, Serialize)]
@@ -376,6 +362,8 @@ struct UserFields {
     capacity_hours: f64,
     #[serde(default = "default_true")]
     active: bool,
+    #[serde(default)]
+    color: String,
     #[serde(default, skip_serializing)]
     password: Option<String>,
 }
@@ -398,17 +386,16 @@ fn validate_user(f: &UserFields) -> AppResult<()> {
     if !(0.0..=80.0).contains(&f.capacity_hours) {
         return Err(bad("Capacità settimanale non valida"));
     }
+    if !PERSON_COLORS.contains(&f.color.as_str()) {
+        return Err(bad("Colore non valido"));
+    }
     if let Some(p) = &f.password {
         auth::validate_password(p)?;
     }
     Ok(())
 }
 
-async fn create_user(
-    State(s): State<AppState>,
-    u: CurrentUser,
-    Json(f): Json<UserFields>,
-) -> AppResult<Json<User>> {
+async fn create_user(State(s): State<AppState>, u: CurrentUser, Json(f): Json<UserFields>) -> AppResult<Json<User>> {
     u.require_admin()?;
     validate_user(&f)?;
     let hash = match &f.password {
@@ -416,8 +403,8 @@ async fn create_user(
         None => auth::unusable_hash(),
     };
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO users (name, email, role, title, capacity_hours, active, password_hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO users (name, email, role, title, capacity_hours, active, color, password_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(f.name.trim())
     .bind(f.email.trim())
@@ -425,18 +412,14 @@ async fn create_user(
     .bind(f.title.trim())
     .bind(f.capacity_hours)
     .bind(f.active)
+    .bind(&f.color)
     .bind(hash)
     .fetch_one(&s.db)
     .await?;
     Ok(Json(load_user(&s.db, id).await?))
 }
 
-async fn update_user(
-    State(s): State<AppState>,
-    u: CurrentUser,
-    Path(id): Path<i64>,
-    Json(patch): Json<Value>,
-) -> AppResult<Json<User>> {
+async fn update_user(State(s): State<AppState>, u: CurrentUser, Path(id): Path<i64>, Json(patch): Json<Value>) -> AppResult<Json<User>> {
     let is_admin = u.role == "admin";
     if !is_admin && u.id != id {
         return Err(AppError::Forbidden);
@@ -452,22 +435,19 @@ async fn update_user(
     if u.id == id && (f.role != "admin" && current.role == "admin" || !f.active) {
         return Err(bad("Non puoi togliere a te stesso il ruolo di amministratore o disattivarti"));
     }
-    sqlx::query("UPDATE users SET name = ?, email = ?, role = ?, title = ?, capacity_hours = ?, active = ? WHERE id = ?")
+    sqlx::query("UPDATE users SET name = ?, email = ?, role = ?, title = ?, capacity_hours = ?, active = ?, color = ? WHERE id = ?")
         .bind(f.name.trim())
         .bind(f.email.trim())
         .bind(&f.role)
         .bind(f.title.trim())
         .bind(f.capacity_hours)
         .bind(f.active)
+        .bind(&f.color)
         .bind(id)
         .execute(&s.db)
         .await?;
     if let Some(p) = &f.password {
-        sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
-            .bind(auth::hash_password(p)?)
-            .bind(id)
-            .execute(&s.db)
-            .await?;
+        sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(auth::hash_password(p)?).bind(id).execute(&s.db).await?;
     }
     if !f.active {
         sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(id).execute(&s.db).await?;
@@ -504,11 +484,7 @@ pub(crate) const PROJECT_SELECT: &str = "SELECT p.*,
     FROM projects p";
 
 async fn load_project(db: &SqlitePool, id: i64) -> AppResult<Project> {
-    sqlx::query_as(&format!("{PROJECT_SELECT} WHERE p.id = ?"))
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .ok_or(AppError::NotFound)
+    sqlx::query_as(&format!("{PROJECT_SELECT} WHERE p.id = ?")).bind(id).fetch_optional(db).await?.ok_or(AppError::NotFound)
 }
 
 async fn list_projects(State(s): State<AppState>, _u: CurrentUser) -> AppResult<Json<Vec<Project>>> {
@@ -545,11 +521,7 @@ fn validate_project(f: &ProjectFields) -> AppResult<()> {
     check_range(&f.start_date, &f.end_date)
 }
 
-async fn create_project(
-    State(s): State<AppState>,
-    u: CurrentUser,
-    Json(f): Json<ProjectFields>,
-) -> AppResult<Json<Project>> {
+async fn create_project(State(s): State<AppState>, u: CurrentUser, Json(f): Json<ProjectFields>) -> AppResult<Json<Project>> {
     validate_project(&f)?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO projects (name, description, customer_id, owner_id, status, start_date, end_date, created_at)
@@ -580,10 +552,8 @@ pub(crate) struct Milestone {
 
 async fn get_project(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
     let p = load_project(&s.db, id).await?;
-    let ms: Vec<Milestone> = sqlx::query_as("SELECT * FROM milestones WHERE project_id = ? ORDER BY date")
-        .bind(id)
-        .fetch_all(&s.db)
-        .await?;
+    let ms: Vec<Milestone> =
+        sqlx::query_as("SELECT * FROM milestones WHERE project_id = ? ORDER BY date").bind(id).fetch_all(&s.db).await?;
     let mut v = serde_json::to_value(p)?;
     v["milestones"] = serde_json::to_value(ms)?;
     Ok(Json(v))
@@ -663,11 +633,8 @@ async fn update_milestone(
     Path(id): Path<i64>,
     Json(patch): Json<Value>,
 ) -> AppResult<Json<Milestone>> {
-    let cur: Milestone = sqlx::query_as("SELECT * FROM milestones WHERE id = ?")
-        .bind(id)
-        .fetch_optional(&s.db)
-        .await?
-        .ok_or(AppError::NotFound)?;
+    let cur: Milestone =
+        sqlx::query_as("SELECT * FROM milestones WHERE id = ?").bind(id).fetch_optional(&s.db).await?.ok_or(AppError::NotFound)?;
     let mut v = serde_json::to_value(cur)?;
     merge(&mut v, patch)?;
     let f: MilestoneFields = serde_json::from_value(v)?;
@@ -729,11 +696,7 @@ pub(crate) const WI_SELECT: &str = "SELECT w.*,
     FROM work_items w";
 
 async fn load_item(db: &SqlitePool, id: i64) -> AppResult<WorkItem> {
-    sqlx::query_as(&format!("{WI_SELECT} WHERE w.id = ?"))
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .ok_or(AppError::NotFound)
+    sqlx::query_as(&format!("{WI_SELECT} WHERE w.id = ?")).bind(id).fetch_optional(db).await?.ok_or(AppError::NotFound)
 }
 
 #[derive(Deserialize)]
@@ -743,11 +706,7 @@ struct ItemQuery {
     project_id: Option<i64>,
 }
 
-async fn list_work_items(
-    State(s): State<AppState>,
-    _u: CurrentUser,
-    Query(q): Query<ItemQuery>,
-) -> AppResult<Json<Vec<WorkItem>>> {
+async fn list_work_items(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<ItemQuery>) -> AppResult<Json<Vec<WorkItem>>> {
     let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(WI_SELECT);
     qb.push(" WHERE 1 = 1");
     match q.scope.as_deref().unwrap_or("active") {
@@ -844,11 +803,7 @@ fn validate_item(f: &mut WorkItemFields) -> AppResult<()> {
 
 async fn project_customer(db: &SqlitePool, project_id: Option<i64>) -> AppResult<Option<i64>> {
     Ok(match project_id {
-        Some(p) => sqlx::query_scalar("SELECT customer_id FROM projects WHERE id = ?")
-            .bind(p)
-            .fetch_optional(db)
-            .await?
-            .flatten(),
+        Some(p) => sqlx::query_scalar("SELECT customer_id FROM projects WHERE id = ?").bind(p).fetch_optional(db).await?.flatten(),
         None => None,
     })
 }
@@ -965,10 +920,8 @@ pub(crate) async fn update_work_item(
 }
 
 async fn delete_work_item(State(s): State<AppState>, u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
-    let creator: Option<Option<i64>> = sqlx::query_scalar("SELECT created_by FROM work_items WHERE id = ?")
-        .bind(id)
-        .fetch_optional(&s.db)
-        .await?;
+    let creator: Option<Option<i64>> =
+        sqlx::query_scalar("SELECT created_by FROM work_items WHERE id = ?").bind(id).fetch_optional(&s.db).await?;
     let creator = creator.ok_or(AppError::NotFound)?;
     if u.role == "member" && creator != Some(u.id) {
         return Err(AppError::Forbidden);
@@ -991,10 +944,8 @@ pub(crate) struct Comment {
 
 async fn get_work_item(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
     let item = load_item(&s.db, id).await?;
-    let tasks: Vec<Task> = sqlx::query_as("SELECT * FROM tasks WHERE work_item_id = ? ORDER BY position, id")
-        .bind(id)
-        .fetch_all(&s.db)
-        .await?;
+    let tasks: Vec<Task> =
+        sqlx::query_as("SELECT * FROM tasks WHERE work_item_id = ? ORDER BY position, id").bind(id).fetch_all(&s.db).await?;
     let comments: Vec<Comment> = sqlx::query_as(
         "SELECT c.id, c.work_item_id, c.author_id, u.name AS author_name, c.body, c.created_at
          FROM comments c LEFT JOIN users u ON u.id = c.author_id WHERE c.work_item_id = ? ORDER BY c.created_at",
@@ -1002,14 +953,10 @@ async fn get_work_item(State(s): State<AppState>, _u: CurrentUser, Path(id): Pat
     .bind(id)
     .fetch_all(&s.db)
     .await?;
-    let time: Vec<TimeEntry> = sqlx::query_as("SELECT * FROM time_entries WHERE work_item_id = ? ORDER BY date DESC, id DESC")
-        .bind(id)
-        .fetch_all(&s.db)
-        .await?;
-    let collaborators: Vec<i64> = sqlx::query_scalar("SELECT user_id FROM collaborators WHERE work_item_id = ?")
-        .bind(id)
-        .fetch_all(&s.db)
-        .await?;
+    let time: Vec<TimeEntry> =
+        sqlx::query_as("SELECT * FROM time_entries WHERE work_item_id = ? ORDER BY date DESC, id DESC").bind(id).fetch_all(&s.db).await?;
+    let collaborators: Vec<i64> =
+        sqlx::query_scalar("SELECT user_id FROM collaborators WHERE work_item_id = ?").bind(id).fetch_all(&s.db).await?;
     let mut v = serde_json::to_value(item)?;
     v["tasks"] = serde_json::to_value(tasks)?;
     v["comments"] = serde_json::to_value(comments)?;
@@ -1094,10 +1041,7 @@ pub struct MyDayEntry {
 
 /// Lavori scelti dalla persona per la sua giornata (anche di giorni passati: il client propone di riprenderli).
 pub async fn my_day(db: &SqlitePool, user: i64) -> AppResult<Vec<MyDayEntry>> {
-    Ok(sqlx::query_as("SELECT work_item_id, day FROM my_day WHERE user_id = ? ORDER BY day, work_item_id")
-        .bind(user)
-        .fetch_all(db)
-        .await?)
+    Ok(sqlx::query_as("SELECT work_item_id, day FROM my_day WHERE user_id = ? ORDER BY day, work_item_id").bind(user).fetch_all(db).await?)
 }
 
 async fn list_my_day(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<Vec<MyDayEntry>>> {
@@ -1151,10 +1095,7 @@ pub struct SavedView {
 
 /// Viste salvate della persona, nell'ordine in cui le ha messe.
 pub async fn saved_views(db: &SqlitePool, user: i64) -> AppResult<Vec<SavedView>> {
-    Ok(sqlx::query_as("SELECT name, qs FROM saved_views WHERE user_id = ? ORDER BY position, name")
-        .bind(user)
-        .fetch_all(db)
-        .await?)
+    Ok(sqlx::query_as("SELECT name, qs FROM saved_views WHERE user_id = ? ORDER BY position, name").bind(user).fetch_all(db).await?)
 }
 
 async fn list_views(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<Vec<SavedView>>> {
@@ -1317,12 +1258,11 @@ async fn reschedule(tx: &mut sqlx::SqliteConnection, id: i64, delta: i64) -> App
         let (start, duration): (Option<String>, Option<i64>) =
             sqlx::query_as("SELECT start_date, duration_days FROM tasks WHERE id = ?").bind(pred).fetch_one(&mut *tx).await?;
         let Some(pred_end) = start.as_deref().and_then(parse_day).map(|s| task_end(s, duration)) else { continue };
-        let next: Vec<(i64, String)> = sqlx::query_as(
-            "SELECT id, start_date FROM tasks WHERE predecessor_id = ? AND done = 0 AND start_date IS NOT NULL ORDER BY id",
-        )
-        .bind(pred)
-        .fetch_all(&mut *tx)
-        .await?;
+        let next: Vec<(i64, String)> =
+            sqlx::query_as("SELECT id, start_date FROM tasks WHERE predecessor_id = ? AND done = 0 AND start_date IS NOT NULL ORDER BY id")
+                .bind(pred)
+                .fetch_all(&mut *tx)
+                .await?;
         for (sid, sstart) in next {
             let Some(st) = parse_day(&sstart) else { continue };
             if !seen.insert(sid) {
@@ -1369,10 +1309,12 @@ async fn create_task(
     check_predecessor(&s.db, None, item_id, f.predecessor_id).await?;
     let pos = match f.position {
         Some(p) => p,
-        None => sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE work_item_id = ?")
-            .bind(item_id)
-            .fetch_one(&s.db)
-            .await?,
+        None => {
+            sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE work_item_id = ?")
+                .bind(item_id)
+                .fetch_one(&s.db)
+                .await?
+        }
     };
     let t = sqlx::query_as(
         "INSERT INTO tasks (work_item_id, title, assignee_id, done, start_date, duration_days, progress, predecessor_id, is_milestone, position)
@@ -1393,17 +1335,8 @@ async fn create_task(
     Ok(Json(t))
 }
 
-async fn update_task(
-    State(s): State<AppState>,
-    _u: CurrentUser,
-    Path(id): Path<i64>,
-    Json(patch): Json<Value>,
-) -> AppResult<Json<Task>> {
-    let cur: Task = sqlx::query_as("SELECT * FROM tasks WHERE id = ?")
-        .bind(id)
-        .fetch_optional(&s.db)
-        .await?
-        .ok_or(AppError::NotFound)?;
+async fn update_task(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<i64>, Json(patch): Json<Value>) -> AppResult<Json<Task>> {
+    let cur: Task = sqlx::query_as("SELECT * FROM tasks WHERE id = ?").bind(id).fetch_optional(&s.db).await?.ok_or(AppError::NotFound)?;
     // Spuntare/togliere la spunta comanda anche l'avanzamento.
     let mut patch = patch;
     if let Some(done) = patch.get("done").and_then(Value::as_bool) {
@@ -1537,11 +1470,7 @@ async fn create_time(State(s): State<AppState>, u: CurrentUser, Json(f): Json<Ti
 }
 
 async fn load_time(db: &SqlitePool, id: i64) -> AppResult<TimeEntry> {
-    sqlx::query_as("SELECT * FROM time_entries WHERE id = ?")
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .ok_or(AppError::NotFound)
+    sqlx::query_as("SELECT * FROM time_entries WHERE id = ?").bind(id).fetch_optional(db).await?.ok_or(AppError::NotFound)
 }
 
 async fn update_time(
@@ -1604,11 +1533,7 @@ struct ActivityQuery {
     work_item_id: Option<i64>,
 }
 
-async fn list_activity(
-    State(s): State<AppState>,
-    _u: CurrentUser,
-    Query(q): Query<ActivityQuery>,
-) -> AppResult<Json<Vec<Activity>>> {
+async fn list_activity(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<ActivityQuery>) -> AppResult<Json<Vec<Activity>>> {
     let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
         "SELECT a.id, a.actor_id, u.name AS actor_name, a.work_item_id, w.title AS work_item_title,
                 COALESCE(a.project_id, w.project_id) AS project_id, a.action, a.detail, a.created_at
@@ -1629,7 +1554,8 @@ async fn list_activity(
 
 // ---------------------------------------------------------------- settings
 
-const SETTING_KEYS: &[&str] = &["team_name", "weekly_capacity", "billable_flag", "timesheet_approval", "display_config", "zammad_url", "zammad_group"];
+const SETTING_KEYS: &[&str] =
+    &["team_name", "weekly_capacity", "billable_flag", "timesheet_approval", "display_config", "zammad_url", "zammad_group"];
 
 /// Configurazione degli schermi in ufficio: oggetto JSON di al massimo 8000 caratteri. I singoli valori li
 /// normalizza lo schermo (`parseDisplayConfig` in web/src/lib/displayConfig.ts); stesso controllo di

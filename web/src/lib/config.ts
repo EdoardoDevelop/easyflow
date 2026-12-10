@@ -6,8 +6,13 @@
 const SERVER_KEY = "ef_server";
 const TOKEN_KEY = "ef_token";
 
-export const isDesktop =
-  typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || location.hostname === "tauri.localhost");
+export const isDesktop = typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || location.hostname === "tauri.localhost");
+
+/** App installata dal browser (PWA): ha una sua copia dell'interfaccia, che si aggiorna a parte. */
+export const isInstalledPwa =
+  typeof window !== "undefined" &&
+  !isDesktop &&
+  (window.matchMedia?.("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true);
 
 function read(key: string): string | null {
   try {
