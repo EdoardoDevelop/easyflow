@@ -36,7 +36,8 @@ fn password() -> String {
 async fn app() -> App {
     let path = std::env::temp_dir().join(format!("easyflow-test-{}.db", uuid::Uuid::new_v4().simple()));
     let db = easyflow_server::open_db(&path).await.expect("database di prova");
-    let files_dir = std::env::temp_dir().join(format!("easyflow-test-files-{}", uuid::Uuid::new_v4().simple()));
+    // Cartella propria per ogni prova: accanto agli allegati EasyFlow tiene anche `update/`.
+    let files_dir = std::env::temp_dir().join(format!("easyflow-test-{}", uuid::Uuid::new_v4().simple())).join("attachments");
     let router = easyflow_server::router(easyflow_server::AppState { db, secure_cookies: false, files_dir: files_dir.clone() }, &[]);
     let (st, v) = call(
         &router,
