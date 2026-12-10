@@ -5,6 +5,7 @@ import { getStatus, logout, onRejected } from "../lib/local/sync";
 import { pushUnsubscribe } from "../lib/notify";
 import { Logo } from "./Logo";
 import { SyncIndicator } from "./SyncIndicator";
+import { VpnButton } from "./Vpn";
 import { TimerPill } from "./TimerPill";
 import { NoticeBell } from "./Notices";
 import { UpdateBanner } from "./UpdateBanner";
@@ -376,6 +377,7 @@ export function Layout() {
           <div className="flex shrink-0 items-center gap-1.5 md:gap-3">
             <TimerPill />
             <SyncIndicator />
+            <VpnButton />
             <SearchButton onClick={openSearch} />
             <NoticeBell />
             <button

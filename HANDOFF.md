@@ -79,6 +79,13 @@ Aggiornato al 9 dicembre 2026, versione **0.5.9** (l'app si chiamava TeamFlow fi
   ticket», «Scollega». Ogni minuto il server controlla i ticket collegati: messaggi nuovi → commenti, ticket chiuso →
   lavoro completato; commenti nuovi → note interne (col token di chi scrive, altrimenti del responsabile e altri),
   lavoro completato → ticket chiuso. Niente webhook. Test con un finto Zammad in `server/tests/api.rs`.
+- **Modalità VPN dell'app desktop** (dopo la 0.5.9, non ancora rilasciata): Impostazioni → Questo dispositivo,
+  spenta di serie, salvata per dispositivo (`ef_vpn`). Accesa, quando il server non risponde compare «Collega VPN»
+  (barra in alto e schermata «Server non raggiungibile»): `desktop/src-tauri/src/vpn.rs` avvia OpenVPN GUI
+  (`--command connect` se già aperto, altrimenti `--connect <profilo>.ovpn`) o OpenVPN Connect
+  (`--connect-shortcut=<id>`, oppure apre solo il programma) e l'interfaccia riprova ogni 3 secondi per un minuto.
+  EasyFlow non contiene una VPN. Da provare su un PC vero con i due client. I link esterni dell'app desktop si aprono
+  nel browser di sistema (plugin opener, `web/src/lib/external.ts`).
 - **Impostazioni in sezioni** (0.5.9): menu a sinistra (`?sezione=`), personali
   (Profilo con nome/email/mansione/password/tema, I tuoi collegamenti, Questo dispositivo) e del team (Generali,
   Persone e ruoli, Categorie, Integrazioni e Schermi solo per gli amministratori). I vecchi link `#connessione` e

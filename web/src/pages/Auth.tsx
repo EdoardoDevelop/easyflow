@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Download, Server, WifiOff } from "lucide-react";
 import { Logo } from "../components/Logo";
+import { VpnRetry } from "../components/Vpn";
 import { ApiError } from "../lib/api";
 import { DESKTOP_DOWNLOAD_PATH, isDesktop, normalizeServer, serverLabel, serverUrl, setServerUrl } from "../lib/config";
 import { initSession, login, resetForServerChange, setup } from "../lib/local/sync";
@@ -221,6 +222,7 @@ export function Unreachable({ onRetry }: { onRetry: () => void }) {
         <Button variant="primary" className="w-full" onClick={onRetry}>
           Riprova
         </Button>
+        <VpnRetry />
       </div>
       <ServerLine />
     </Shell>

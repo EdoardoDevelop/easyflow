@@ -10,6 +10,8 @@
 //! «ad app chiusa», chiudere la finestra la nasconde soltanto: EasyFlow resta nell'area di notifica (accanto
 //! all'orologio) e si chiude davvero da lì, con «Esci da EasyFlow».
 
+mod vpn;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{
@@ -39,6 +41,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![vpn::vpn_clients, vpn::vpn_connect])
         .setup(|app| {
             let open = MenuItem::with_id(app, "open", "Apri EasyFlow", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Esci da EasyFlow", true, None::<&str>)?;
