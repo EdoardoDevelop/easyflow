@@ -97,7 +97,7 @@ pub fn routes() -> Router<AppState> {
             get(crate::ai::get_chat)
                 .put(crate::ai::put_chat)
                 .delete(crate::ai::delete_chat)
-                .layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)),
+                .layer(axum::extract::DefaultBodyLimit::max(crate::ai::MAX_CHAT + 1024 * 1024)),
         )
         .route("/ai/plan", get(crate::ai::get_plan).put(crate::ai::put_plan).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)))
         .route("/ai/server-engines", get(crate::agente::status))
@@ -106,10 +106,12 @@ pub fn routes() -> Router<AppState> {
         .route("/ai/server-engines/agy/code", post(crate::agente::agy_code))
         .route("/ai/server-engines/agy/models", get(crate::agente::agy_models))
         .route("/ai/server-engines/{engine}", axum::routing::delete(crate::agente::delete_engine))
-        .route("/ai/turn", post(crate::agente::turn).layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024)))
+        // Con le foto allegate (fino a 8, ridotte dall'app).
+        .route("/ai/turn", post(crate::agente::turn).layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)))
         .route("/ai/turn/tool", post(crate::agente::tool_result).layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024)))
         .route("/ai/mcp", post(crate::agente::mcp))
-        .route("/ai/v1/messages", post(crate::ai::messages).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)))
+        // Ogni passo rimanda la conversazione intera, foto comprese.
+        .route("/ai/v1/messages", post(crate::ai::messages).layer(axum::extract::DefaultBodyLimit::max(30 * 1024 * 1024)))
         .route("/m365/sync", post(crate::m365::sync_now))
         .route("/m365/connection", axum::routing::delete(crate::m365::disconnect))
         .route("/tasks", get(list_tasks))

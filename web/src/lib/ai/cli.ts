@@ -10,7 +10,8 @@ import { apiUrl, getToken, isDesktop } from "../config";
 import type { AiState } from "./prefs";
 import { engineHere } from "./prefs";
 import { setBridgeTurn } from "./bridge";
-import { execTool, type Conversation, type Msg, type TurnEvents } from "./agent";
+import { execTool, titleFrom, userMessage, type Conversation, type Msg, type TurnEvents } from "./agent";
+import type { ChatImage } from "./images";
 import { toolsFor } from "./tools";
 
 interface Reply {
@@ -26,8 +27,8 @@ function plainHistory(messages: Msg[]): string {
       typeof m.content === "string"
         ? m.content
         : (m.content ?? [])
-            .filter((b) => b.type === "text")
-            .map((b) => (b as { text: string }).text)
+            .filter((b) => b.type === "text" || b.type === "image")
+            .map((b) => (b.type === "image" ? "[foto] " : (b as { text: string }).text))
             .join("");
     if (text.trim()) out.push(`${m.role === "user" ? "Persona" : "Assistente"}: ${text.trim().slice(0, 2000)}`);
   }
@@ -44,10 +45,17 @@ interface Ctx {
   readOnly?: boolean;
 }
 
-export async function runCliTurn(conv: Conversation, userContent: string, ctx: Ctx, ev: TurnEvents): Promise<Conversation> {
+export async function runCliTurn(
+  conv: Conversation,
+  userContent: string,
+  ctx: Ctx,
+  ev: TurnEvents,
+  images: ChatImage[] = [],
+): Promise<Conversation> {
   const engine = engineHere(ctx.state) as "claude_code" | "agy";
-  let c: Conversation = { ...conv, messages: [...conv.messages, { role: "user", content: userContent }], actions: { ...conv.actions } };
-  if (!c.title) c.title = userContent.slice(0, 60);
+  let c: Conversation = { ...conv, messages: [...conv.messages, userMessage(userContent, images)], actions: { ...conv.actions } };
+  if (!c.title) c.title = titleFrom(userContent, images);
+  if (!userContent.trim() && images.length) userContent = "Guarda la foto.";
   ev.onStep(c);
 
   // Sul PC se c'è il programma (app desktop), altrimenti sul server.
@@ -56,7 +64,7 @@ export async function runCliTurn(conv: Conversation, userContent: string, ctx: C
     const session = conv.engine === engine && conv.where === w ? conv.session : undefined;
     const prompt =
       !session && conv.messages.length ? `Conversazione finora:\n\n${plainHistory(conv.messages)}\n\n---\n\n${userContent}` : userContent;
-    return { session, prompt };
+    return { session, prompt, images };
   };
   let r: Reply;
   try {
@@ -91,7 +99,9 @@ const stepLine = (name: string) =>
 
 // ---------------------------------------------------------------- sul PC (app desktop)
 
-async function onPc(c: Conversation, engine: string, p: { session?: string; prompt: string }, ctx: Ctx, ev: TurnEvents): Promise<Reply> {
+type Prompt = { session?: string; prompt: string; images: ChatImage[] };
+
+async function onPc(c: Conversation, engine: string, p: Prompt, ctx: Ctx, ev: TurnEvents): Promise<Reply> {
   const { invoke } = await import("@tauri-apps/api/core");
   const { listen } = await import("@tauri-apps/api/event");
   const turn = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -114,6 +124,7 @@ async function onPc(c: Conversation, engine: string, p: { session?: string; prom
       model: ctx.state.prefs.cli_model,
       effort: ctx.state.prefs.effort,
       session: p.session ?? null,
+      images: p.images,
     });
   } finally {
     setBridgeTurn(null);
@@ -129,13 +140,7 @@ const authHeaders = (): Record<string, string> => {
   return { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}) };
 };
 
-async function onServer(
-  c: Conversation,
-  engine: string,
-  p: { session?: string; prompt: string },
-  ctx: Ctx,
-  ev: TurnEvents,
-): Promise<Reply> {
+async function onServer(c: Conversation, engine: string, p: Prompt, ctx: Ctx, ev: TurnEvents): Promise<Reply> {
   const prefs = ctx.state.prefs;
   const tools = toolsFor(prefs.mode, prefs.sources, ctx.readOnly);
   const res = await fetch(apiUrl("/ai/turn"), {
@@ -151,6 +156,7 @@ async function onServer(
       model: prefs.cli_model,
       effort: prefs.effort,
       session: p.session ?? null,
+      images: p.images,
       tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema })),
     }),
   }).catch((e) => {

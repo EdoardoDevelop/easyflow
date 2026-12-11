@@ -11,8 +11,27 @@ import { idbGet, idbSet } from "../local/idb";
 import { MODELS, deviceKey, engineHere, type AiEngine, type AiPrefs, type AiState } from "./prefs";
 import { ToolError, apiTools, checkInput, toolsFor, type ToolDef } from "./tools";
 import { runCliTurn } from "./cli";
+import type { ChatImage } from "./images";
 
 export type Msg = Anthropic.Beta.BetaMessageParam;
+
+/** Il messaggio della persona: solo testo, o le foto e poi il testo. */
+export function userMessage(text: string, images: ChatImage[] = []): Msg {
+  if (!images.length) return { role: "user", content: text };
+  return {
+    role: "user",
+    content: [
+      ...images.map((i) => ({
+        type: "image" as const,
+        source: { type: "base64" as const, media_type: i.media_type as "image/jpeg", data: i.data },
+      })),
+      { type: "text" as const, text: text || "Guarda la foto." },
+    ],
+  };
+}
+
+/** Titolo di una conversazione nuova dal primo messaggio. */
+export const titleFrom = (text: string, images: ChatImage[] = []) => (text.trim() ? text.slice(0, 60) : images.length ? "Foto" : "");
 
 export interface Conversation {
   id: string;
@@ -155,17 +174,18 @@ export async function runTurn(
   userContent: string,
   ctx: { me: User; state: AiState; team: string; readOnly?: boolean },
   ev: TurnEvents,
+  images: ChatImage[] = [],
 ): Promise<Conversation> {
   const { me, state } = ctx;
   const prefs = state.prefs;
   if (engineHere(state) !== "api") {
     const system = systemPrompt(me, ctx.readOnly ? { ...prefs, mode: "advise" } : prefs, ctx.team);
-    return runCliTurn(conv, userContent, { me, state, system, readOnly: ctx.readOnly }, ev);
+    return runCliTurn(conv, userContent, { me, state, system, readOnly: ctx.readOnly }, ev, images);
   }
   const tools = toolsFor(prefs.mode, prefs.sources, ctx.readOnly);
   const system = systemPrompt(me, ctx.readOnly ? { ...prefs, mode: "advise" } : prefs, ctx.team);
-  let c: Conversation = { ...conv, messages: [...conv.messages, { role: "user", content: userContent }], actions: { ...conv.actions } };
-  if (!c.title) c.title = userContent.slice(0, 60);
+  let c: Conversation = { ...conv, messages: [...conv.messages, userMessage(userContent, images)], actions: { ...conv.actions } };
+  if (!c.title) c.title = titleFrom(userContent, images);
   ev.onStep(c);
 
   const order = routes(state, me.id);

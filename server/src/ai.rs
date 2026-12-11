@@ -180,7 +180,8 @@ pub async fn messages(State(s): State<AppState>, u: CurrentUser, h: HeaderMap, b
 
 // ---------------------------------------------------------------- conversazioni e giornata, uguali su ogni dispositivo
 
-const MAX_CHAT: usize = 4 * 1024 * 1024;
+/// Una conversazione intera, con le foto allegate (ridotte dall'app).
+pub const MAX_CHAT: usize = 24 * 1024 * 1024;
 
 fn chat_id(id: &str) -> AppResult<()> {
     if id.is_empty() || id.len() > 80 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {

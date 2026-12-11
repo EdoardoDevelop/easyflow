@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 use tokio::{
@@ -389,12 +389,71 @@ pub async fn ai_cli_turn(
     model: String,
     effort: String,
     session: Option<String>,
+    images: Option<Vec<Image>>,
 ) -> Result<TurnReply, String> {
+    let images = images.unwrap_or_default();
     match engine.as_str() {
-        "claude_code" => claude_turn(&app, &turn, &prompt, &system, &model, &effort, session.as_deref()).await,
-        "agy" => agy_turn(&app, &turn, &prompt, &system, &model, &effort, session.as_deref()).await,
+        "claude_code" => claude_turn(&app, &turn, &prompt, &system, &model, &effort, session.as_deref(), &images).await,
+        "agy" => {
+            let prompt = with_image_files(&turn, &prompt, &images)?;
+            agy_turn(&app, &turn, &prompt, &system, &model, &effort, session.as_deref()).await
+        }
         _ => Err("Motore sconosciuto".into()),
     }
+}
+
+/// Una foto allegata nella chat (già ridotta dall'app): tipo e contenuto in base64.
+#[derive(Deserialize, Clone)]
+pub struct Image {
+    pub media_type: String,
+    pub data: String,
+}
+
+fn image_ext(media_type: &str) -> Option<&'static str> {
+    match media_type {
+        "image/jpeg" => Some("jpg"),
+        "image/png" => Some("png"),
+        "image/gif" => Some("gif"),
+        "image/webp" => Some("webp"),
+        _ => None,
+    }
+}
+
+/// Antigravity non accetta immagini nel messaggio: le foto diventano file nella sua cartella di lavoro e la domanda
+/// gli dice dove sono (le legge da solo). I file più vecchi di un giorno si tolgono.
+fn with_image_files(turn: &str, prompt: &str, images: &[Image]) -> Result<String, String> {
+    use base64::Engine;
+    if images.is_empty() {
+        return Ok(prompt.to_string());
+    }
+    let dir = work_dir().join("allegati");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for f in rd.flatten() {
+            let old = f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 86_400);
+            if old {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
+    }
+    let safe: String = turn.chars().filter(|c| c.is_ascii_alphanumeric()).take(40).collect();
+    let mut head = String::new();
+    for (n, img) in images.iter().take(8).enumerate() {
+        let ext = image_ext(&img.media_type).ok_or("Formato dell'immagine non supportato")?;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(img.data.as_bytes()).map_err(|_| "Immagine non valida")?;
+        let path = dir.join(format!("{safe}-{}.{ext}", n + 1));
+        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        head.push_str(&format!(
+            "Immagine allegata: {}
+",
+            path.display()
+        ));
+    }
+    Ok(format!(
+        "{head}Guarda le immagini allegate prima di rispondere.
+
+{prompt}"
+    ))
 }
 
 #[tauri::command]
@@ -475,6 +534,7 @@ async fn claude_turn(
     model: &str,
     effort: &str,
     session: Option<&str>,
+    images: &[Image],
 ) -> Result<TurnReply, String> {
     let exe = find_claude().ok_or("Claude Code non è installato su questo PC (claude). Installalo e fai il login, poi riprova.")?;
     let dir = work_dir();
@@ -500,9 +560,27 @@ async fn claude_turn(
     if let Some(id) = session {
         cmd.arg("--resume").arg(id);
     }
+    // Con le foto il messaggio va come JSON, con le immagini dentro (provato con Claude Code 11/12/2026).
+    let input = if images.is_empty() {
+        prompt.to_string()
+    } else {
+        cmd.args(["--input-format", "stream-json"]);
+        let mut content: Vec<Value> = images
+            .iter()
+            .take(8)
+            .filter(|i| image_ext(&i.media_type).is_some())
+            .map(|i| json!({ "type": "image", "source": { "type": "base64", "media_type": i.media_type, "data": i.data } }))
+            .collect();
+        content.push(json!({ "type": "text", "text": prompt }));
+        format!(
+            "{}
+",
+            json!({ "type": "user", "message": { "role": "user", "content": content } })
+        )
+    };
     let mut child = cmd.spawn().map_err(|e| format!("Claude Code non si avvia: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(prompt.as_bytes()).await.map_err(|e| e.to_string())?;
+        stdin.write_all(input.as_bytes()).await.map_err(|e| e.to_string())?;
         drop(stdin);
     }
     let mut shown = String::new();

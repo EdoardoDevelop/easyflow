@@ -168,6 +168,41 @@ function modelliAgy(r, finisci) {
   });
 }
 
+// Foto allegate nella chat (già ridotte dall'app): al massimo 8, solo questi formati.
+const TIPI_IMMAGINE = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp" };
+function immagini(r) {
+  if (!Array.isArray(r.immagini)) return [];
+  return r.immagini
+    .filter((i) => i && TIPI_IMMAGINE[i.tipo] && typeof i.dati === "string" && /^[A-Za-z0-9+/=]+$/.test(i.dati))
+    .slice(0, 8);
+}
+
+/// agy non accetta immagini nel messaggio (solo testo): le foto diventano file nella cartella della conversazione e la
+/// domanda dice dove sono; le legge da solo. I file più vecchi di un giorno si tolgono.
+function conFileImmagini(r, cartella, uid) {
+  const foto = immagini(r);
+  if (!foto.length) return r.testo;
+  const dir = join(cartella, "allegati");
+  if (!existsSync(dir)) {
+    mkdirSync(dir, { mode: 0o700 });
+    possiedi(dir, uid);
+  }
+  for (const n of readdirSync(dir)) {
+    try {
+      if (Date.now() - statSync(join(dir, n)).mtimeMs > 86_400_000) rmSync(join(dir, n), { force: true });
+    } catch {}
+  }
+  const t = Date.now().toString(36);
+  let testa = "";
+  foto.forEach((f, n) => {
+    const file = join(dir, `${t}-${n + 1}.${TIPI_IMMAGINE[f.tipo]}`);
+    writeFileSync(file, Buffer.from(f.dati, "base64"), { mode: 0o600 });
+    possiedi(file, uid);
+    testa += `Immagine allegata: ${file}\n`;
+  });
+  return `${testa}Guarda le immagini allegate prima di rispondere.\n\n${r.testo}`;
+}
+
 function turnoClaude(r, manda, fine) {
   const { uid, casa, tmp, cartella } = posto(r.persona, r.conversazione);
   const mcp = {
@@ -201,8 +236,24 @@ function turnoClaude(r, manda, fine) {
     CLAUDE_CODE_OAUTH_TOKEN: r.token,
     MCP_TOOL_TIMEOUT: "480000",
   };
+  // Con le foto il messaggio va come JSON con le immagini dentro (provato con Claude Code l'11/12/2026).
+  const foto = immagini(r);
+  if (foto.length) args.push("--input-format", "stream-json");
   const p = spawn("claude", args, { cwd: cartella, env, stdio: ["pipe", "pipe", "pipe"], ...come(uid) });
-  p.stdin.end(r.testo);
+  p.stdin.end(
+    foto.length
+      ? JSON.stringify({
+          type: "user",
+          message: {
+            role: "user",
+            content: [
+              ...foto.map((f) => ({ type: "image", source: { type: "base64", media_type: f.tipo, data: f.dati } })),
+              { type: "text", text: r.testo },
+            ],
+          },
+        }) + "\n"
+      : r.testo,
+  );
   let resto = "";
   let errori = "";
   let testo = "";
@@ -399,6 +450,12 @@ function turnoAgy(r, manda, fine) {
   // As EasyIsland (antigravity.rs `effort_flag`): no `--effort` when the
   // model's name already has one (`gemini-…-high`): agy refuses both.
   const inNome = IMPEGNI.has(String(r.modello || "").trim().split("-").pop());
+  let testoAgy = r.testo;
+  try {
+    testoAgy = conFileImmagini(r, cartella, uid);
+  } catch (e) {
+    log(`foto per agy non salvate: ${e.message}`);
+  }
   const lancia = (conImpegno) => {
     if (finito) return;
     const args = ["--output-format", "stream-json", "--settings", JSON.stringify({ permissions: { allow: ["mcp(easyflow/*)"] } })];
@@ -406,7 +463,7 @@ function turnoAgy(r, manda, fine) {
     if (r.modello && /^[A-Za-z0-9._-]{1,60}$/.test(r.modello)) args.push("--model", r.modello);
     if (conImpegno) args.push("--effort", impegno(r));
     // The instructions at the start of a conversation (agy has no system prompt option).
-    args.push(`--print=${r.sessione ? "" : sistema(r) + "\n\n---\n\n"}${r.testo}`);
+    args.push(`--print=${r.sessione ? "" : sistema(r) + "\n\n---\n\n"}${testoAgy}`);
     p = spawn("agy", args, { cwd: cartella, env, stdio: ["ignore", "pipe", "pipe"], ...come(uid) });
     let resto = "", errori = "", testo = "", sessione = r.sessione || null, risposta = "", stato = "";
     p.stdout.on("data", (b) => {
@@ -494,7 +551,8 @@ const server = net.createServer((sock) => {
       return;
     }
     buf += b.toString("utf8");
-    if (buf.length > 2_000_000) return sock.destroy();
+    // Con le foto allegate la richiesta è più grande (8 foto ridotte stanno sotto i 16 MB).
+    if (buf.length > 16_000_000) return sock.destroy();
     const i = buf.indexOf("\n");
     if (i < 0) return;
     iniziato = true;

@@ -11,6 +11,7 @@ import {
   Brain,
   Check,
   CloudOff,
+  ImagePlus,
   MessageSquarePlus,
   PanelLeft,
   Pencil,
@@ -23,6 +24,8 @@ import {
 } from "lucide-react";
 import { useMe, useSettings } from "../lib/hooks";
 import { DictateButton } from "../components/Dictate";
+import { MAX_IMAGES, imageSrc, shrinkImage, type ChatImage } from "../lib/ai/images";
+import { toast } from "../components/toast";
 import { fmtAgo } from "../lib/dates";
 import { EFFORTS, ENGINES, MODELS, MODES, aiReady, engineHere, useAi } from "../lib/ai/prefs";
 import { TOOLS } from "../lib/ai/tools";
@@ -42,7 +45,7 @@ import {
 import { DayPlanButton } from "../components/DayPlan";
 import { askText } from "../components/confirm";
 import { Markdown } from "../components/Markdown";
-import { Button, Empty, Loading, cx } from "../components/ui";
+import { Button, Empty, Loading, Modal, cx } from "../components/ui";
 
 const SUGGESTIONS = [
   "Cosa devo fare per primo oggi?",
@@ -64,6 +67,23 @@ export function AssistantPage() {
   const [chats, setChats] = useState<Conversation[] | null>(null);
   const [conv, setConv] = useState<Conversation>(() => newConversation());
   const [text, setText] = useState("");
+  const [images, setImages] = useState<ChatImage[]>([]);
+  const filePick = useRef<HTMLInputElement>(null);
+  const addImages = async (files: Iterable<Blob>) => {
+    const list = [...files].filter((f) => f.type.startsWith("image/"));
+    if (!list.length) return;
+    const room = MAX_IMAGES - images.length;
+    if (room <= 0 || list.length > room) toast(`Al massimo ${MAX_IMAGES} foto per messaggio.`, { tone: "error" });
+    const added: ChatImage[] = [];
+    for (const f of list.slice(0, Math.max(0, room))) {
+      try {
+        added.push(await shrinkImage(f));
+      } catch (e) {
+        toast(e instanceof Error ? e.message : String(e), { tone: "error" });
+      }
+    }
+    if (added.length) setImages((cur) => [...cur, ...added].slice(0, MAX_IMAGES));
+  };
   const [live, setLive] = useState("");
   const [thinking, setThinking] = useState("");
   const [busy, setBusy] = useState(false);
@@ -126,10 +146,11 @@ export function AssistantPage() {
     setParams(c.messages.length ? { chat: c.id } : {}, { replace: true });
   };
 
-  const send = async (content: string) => {
+  const send = async (content: string, photos: ChatImage[] = []) => {
     const msg = content.trim();
-    if (!msg || busy || !state) return;
+    if ((!msg && !photos.length) || busy || !state) return;
     setText("");
+    setImages([]);
     setError(null);
     setLive("");
     setThinking("");
@@ -155,6 +176,7 @@ export function AssistantPage() {
           },
           confirm: (label) => new Promise<boolean>((resolve) => setPending({ label, resolve })),
         },
+        photos,
       );
     } catch (e) {
       setError(errorText(e));
@@ -360,10 +382,48 @@ export function AssistantPage() {
             className="border-t border-line p-3"
             onSubmit={(e) => {
               e.preventDefault();
-              void send(text);
+              void send(text, images);
             }}
           >
+            {images.length > 0 && (
+              <div className="mx-auto mb-2 flex max-w-3xl flex-wrap gap-2">
+                {images.map((im, n) => (
+                  <div key={n} className="relative">
+                    <img src={imageSrc(im)} alt={`Foto ${n + 1}`} className="h-16 w-16 rounded-md border border-line object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setImages((cur) => cur.filter((_, k) => k !== n))}
+                      aria-label={`Togli la foto ${n + 1}`}
+                      className="absolute -top-2 -right-2 rounded-full border border-line bg-surface p-0.5 text-muted shadow-sm hover:text-fg"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="mx-auto flex max-w-3xl items-end gap-2">
+              <input
+                ref={filePick}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => {
+                  const files = [...(e.target.files ?? [])];
+                  e.target.value = "";
+                  void addImages(files);
+                }}
+              />
+              <Button
+                type="button"
+                onClick={() => filePick.current?.click()}
+                disabled={busy || images.length >= MAX_IMAGES}
+                aria-label="Allega una foto"
+                title="Allega una foto (anche con Ctrl+V)"
+              >
+                <ImagePlus size={16} />
+              </Button>
               <textarea
                 ref={input}
                 value={text}
@@ -371,7 +431,14 @@ export function AssistantPage() {
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
-                    void send(text);
+                    void send(text, images);
+                  }
+                }}
+                onPaste={(e) => {
+                  const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+                  if (files.length) {
+                    e.preventDefault();
+                    void addImages(files);
                   }
                 }}
                 rows={Math.min(6, Math.max(1, text.split("\n").length))}
@@ -386,7 +453,7 @@ export function AssistantPage() {
                   <Square size={16} />
                 </Button>
               ) : (
-                <Button type="submit" variant="primary" disabled={!text.trim()} aria-label="Invia">
+                <Button type="submit" variant="primary" disabled={!text.trim() && !images.length} aria-label="Invia">
                   <Send size={16} />
                 </Button>
               )}
@@ -404,12 +471,43 @@ type Block = Anthropic.Beta.BetaContentBlockParam;
 
 const TOOL_LABEL = Object.fromEntries(TOOLS.map((t) => [t.name, t])) as Record<string, (typeof TOOLS)[number]>;
 
+/** Messaggio della persona con le foto: le miniature (clic = a tutta grandezza in una nuova scheda) e il testo. */
+function UserBlocks({ blocks }: { blocks: Block[] }) {
+  const [open, setOpen] = useState<ChatImage | null>(null);
+  const photos = blocks.flatMap((b) =>
+    b.type === "image" && b.source.type === "base64" ? [{ media_type: b.source.media_type, data: b.source.data }] : [],
+  );
+  const text = blocks
+    .flatMap((b) => (b.type === "text" ? [b.text] : []))
+    .join("")
+    .trim();
+  return (
+    <>
+      <span className="mb-1 flex flex-wrap justify-end gap-1.5">
+        {photos.map((p, n) => (
+          <button key={n} type="button" onClick={() => setOpen(p)} aria-label={`Apri la foto ${n + 1}`}>
+            <img src={imageSrc(p)} alt={`Foto ${n + 1}`} className="max-h-40 max-w-48 rounded-lg object-cover" />
+          </button>
+        ))}
+      </span>
+      {text && text !== "Guarda la foto." && <span className="block">{text}</span>}
+      {open && (
+        <Modal title="Foto" onClose={() => setOpen(null)} width="max-w-4xl">
+          <img src={imageSrc(open)} alt="Foto allegata" className="mx-auto max-h-[75vh] rounded-md" />
+        </Modal>
+      )}
+    </>
+  );
+}
+
 export function Transcript({ conv }: { conv: Conversation }) {
   const rows = useMemo(() => {
     const out: { key: string; role: "user" | "assistant"; blocks: Block[] | string }[] = [];
     conv.messages.forEach((m, i) => {
       if (m.role === "user") {
         if (typeof m.content === "string") out.push({ key: `u${i}`, role: "user", blocks: m.content });
+        // Con le foto: immagini e testo (i risultati degli strumenti, anche loro della persona, non si mostrano).
+        else if (m.content.some((b) => b.type === "image")) out.push({ key: `u${i}`, role: "user", blocks: m.content as Block[] });
         return;
       }
       out.push({ key: `a${i}`, role: "assistant", blocks: m.content as Block[] });
@@ -423,7 +521,15 @@ export function Transcript({ conv }: { conv: Conversation }) {
         r.role === "user" ? (
           <div key={r.key} className="flex justify-end">
             <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary-container px-3.5 py-2 text-body-md whitespace-pre-wrap text-on-primary-container">
-              {r.blocks === PLAN_PROMPT ? "Prepara la mia giornata" : (r.blocks as string)}
+              {typeof r.blocks === "string" ? (
+                r.blocks === PLAN_PROMPT ? (
+                  "Prepara la mia giornata"
+                ) : (
+                  r.blocks
+                )
+              ) : (
+                <UserBlocks blocks={r.blocks} />
+              )}
             </div>
           </div>
         ) : (

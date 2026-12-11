@@ -1693,6 +1693,8 @@ async fn assistente_motori_sul_server_e_strumenti_dal_client() {
             (req["segreto"].as_str(), req["motore"].as_str(), req["token"].as_str()),
             (Some("segreto-di-prova"), Some("claude"), Some(TOKEN))
         );
+        // La foto allegata arriva all'agente come { tipo, dati }.
+        assert_eq!(req["immagini"], json!([{ "tipo": "image/png", "dati": "iVBORw0KGgo=" }]));
         let gettone = req["mcp"]["gettone"].as_str().unwrap().to_string();
         let rpc = |body: Value| {
             let (router, gettone) = (router.clone(), gettone.clone());
@@ -1720,10 +1722,14 @@ async fn assistente_motori_sul_server_e_strumenti_dal_client() {
         a.req("PUT", "/api/ai/server-engines/claude_code", Some(json!({ "token": "sk-ant-api03-xxxxxxxxxxxxxxxxxxxxxxxx" }))).await.0,
         StatusCode::BAD_REQUEST
     );
-    let turn = json!({ "engine": "claude_code", "conversation": "c1", "prompt": "Come vanno i lavori?", "tools": [{ "name": "riepilogo_lavori", "description": "Situazione", "inputSchema": { "type": "object" } }] });
+    let turn = json!({ "engine": "claude_code", "conversation": "c1", "prompt": "Come vanno i lavori?", "images": [{ "media_type": "image/png", "data": "iVBORw0KGgo=" }], "tools": [{ "name": "riepilogo_lavori", "description": "Situazione", "inputSchema": { "type": "object" } }] });
     assert_eq!(a.req("POST", "/api/ai/turn", Some(turn.clone())).await.0, StatusCode::BAD_REQUEST);
     let v = a.ok("PUT", "/api/ai/server-engines/claude_code", Some(json!({ "token": TOKEN }))).await;
     assert_eq!(v["claude_code"], true);
+    // Foto di un formato non ammesso: rifiutata prima di arrivare all'agente.
+    let mut bad = turn.clone();
+    bad["images"] = json!([{ "media_type": "image/svg+xml", "data": "PHN2Zz4=" }]);
+    assert_eq!(a.req("POST", "/api/ai/turn", Some(bad)).await.0, StatusCode::BAD_REQUEST);
     assert!(!v.to_string().contains("sk-ant-"), "il codice non torna mai indietro");
 
     // Il turno: righe JSON; lo strumento lo esegue il client e risponde con /api/ai/turn/tool.

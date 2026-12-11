@@ -319,6 +319,31 @@ pub struct TurnBody {
     /// Strumenti offerti dal client (nome, descrizione, `inputSchema`): dipendono da modalità e fonti della persona.
     #[serde(default)]
     tools: Vec<Value>,
+    /// Foto allegate al messaggio (ridotte dall'app): `{ media_type, data }` in base64.
+    #[serde(default)]
+    images: Vec<Value>,
+}
+
+/// Le foto valide per l'agente (`{ tipo, dati }`): al massimo 8, solo JPEG, PNG, GIF e WebP in base64.
+fn images_for_agent(images: &[Value]) -> AppResult<Vec<Value>> {
+    if images.len() > 8 {
+        return Err(AppError::BadRequest("Al massimo 8 foto per messaggio".into()));
+    }
+    images
+        .iter()
+        .map(|i| {
+            let tipo = i["media_type"].as_str().unwrap_or_default();
+            let dati = i["data"].as_str().unwrap_or_default();
+            let ok = matches!(tipo, "image/jpeg" | "image/png" | "image/gif" | "image/webp")
+                && !dati.is_empty()
+                && dati.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='));
+            if ok {
+                Ok(json!({ "tipo": tipo, "dati": dati }))
+            } else {
+                Err(AppError::BadRequest("Foto non valida".into()))
+            }
+        })
+        .collect()
 }
 
 fn safe_id(s: &str) -> String {
@@ -346,6 +371,7 @@ pub async fn turn(State(s): State<AppState>, u: CurrentUser, Json(b): Json<TurnB
             "Collega prima il tuo Claude Code (Impostazioni → Assistente)"
         })
     })?;
+    let images = images_for_agent(&b.images)?;
     let sock = connect().await?;
     let token = random(32);
     let (out, rx) = mpsc::unbounded_channel::<Value>();
@@ -361,6 +387,7 @@ pub async fn turn(State(s): State<AppState>, u: CurrentUser, Json(b): Json<TurnB
         "impegno": b.effort,
         "sistema": b.system,
         "testo": b.prompt,
+        "immagini": images,
         "token": if engine == "claude_code" { acc.clone() } else { String::new() },
         "file": if engine == "agy" { serde_json::from_str::<Value>(&acc).unwrap_or(Value::Null) } else { Value::Null },
         "mcp": { "url": mcp_url(), "gettone": token },

@@ -32,6 +32,8 @@ serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 # Motori dell'assistente sul PC (Claude Code, Antigravity): processi e ponte MCP su 127.0.0.1.
 tokio = { version = "1", features = ["process", "io-util", "net", "sync", "time", "macros", "rt"] }
+# Foto allegate nella chat: ad Antigravity arrivano come file da leggere.
+base64 = "0.22"
 
 [features]
 # Attivata da `tauri build`: l'interfaccia viene inclusa nell'eseguibile.
