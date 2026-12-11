@@ -1,7 +1,7 @@
 // «Assistente»: la chat con l'assistente di EasyFlow sui dati del team. Le conversazioni sono le stesse su web, PWA e
 // app desktop (sul server, con la copia sul dispositivo per la VPS spenta) e si possono rinominare; la giornata
 // consigliata si apre in una finestra dal pulsante in alto. Le modifiche passano dalle stesse regole dell'interfaccia e, in
-// modalità «Chiede conferma», aspettano il sì.
+// modalità «Chiede conferma», aspettano il sì. Si può dettare con il microfono accanto al campo.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { useMe, useSettings } from "../lib/hooks";
+import { DictateButton } from "../components/Dictate";
 import { fmtAgo } from "../lib/dates";
 import { EFFORTS, ENGINES, MODELS, MODES, aiReady, engineHere, useAi } from "../lib/ai/prefs";
 import { TOOLS } from "../lib/ai/tools";
@@ -379,6 +380,7 @@ export function AssistantPage() {
                 disabled={busy}
                 aria-label="Messaggio per l'assistente"
               />
+              <DictateButton value={text} onText={setText} disabled={busy} />
               {busy ? (
                 <Button type="button" onClick={() => abort.current?.abort()} aria-label="Ferma">
                   <Square size={16} />
