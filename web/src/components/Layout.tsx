@@ -33,7 +33,8 @@ import {
   X,
 } from "lucide-react";
 import { useItems, useLookups, useMe, useSettings } from "../lib/hooks";
-import { useMyDayToday } from "../lib/myDay";
+import { myDayOpenCount, useMyDayToday } from "../lib/myDay";
+import { todayISO } from "../lib/dates";
 import { useAi } from "../lib/ai/prefs";
 import { isDesktop } from "../lib/config";
 import { ROLE_LABEL } from "../lib/labels";
@@ -272,7 +273,7 @@ export function Layout() {
   const active = useItems("active").data ?? [];
   const backlog = active.filter((i) => i.status === "inbox").length;
   const myDay = useMyDayToday();
-  const myDayOpen = active.filter((i) => myDay.has(i.id)).length;
+  const myDayOpen = myDayOpenCount(active, myDay, useMe().data?.id ?? 0, todayISO());
   const settings = useSettings().data;
   const team = settings?.team_name;
   // «Ticket» solo quando l'amministratore ha collegato Zammad.

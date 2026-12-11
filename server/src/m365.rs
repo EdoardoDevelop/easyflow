@@ -10,7 +10,9 @@
 //!     si aggiorna l'evento. Lavoro annullato, senza date o non più proprio → evento tolto; lavoro completato → evento
 //!     lasciato com'è.
 //!   - **To Do**: nell'elenco «EasyFlow» le proprie cose da fare (stato «Da fare», responsabile) e i lavori della
-//!     propria giornata di oggi (importanti). Spuntata in To Do → completata in EasyFlow; titolo e scadenza nei due
+//!     propria giornata (importanti): scelti per oggi, nel proprio calendario di oggi, rimasti dai giorni scorsi.
+//!     Microsoft non lascia ad altre app la «La mia giornata» di To Do: la giornata di EasyFlow è l'elenco «EasyFlow».
+//!   - Nel titolo di eventi e attività c'è davanti il cliente, se c'è («Talenti: cambio pc»). Spuntata in To Do → completata in EasyFlow; titolo e scadenza nei due
 //!     sensi; un'attività nuova scritta nell'elenco diventa una cosa da fare.
 //!   - Se cambiano tutte e due le parti tra un controllo e l'altro vale EasyFlow.
 //!   - Quello che l'utente toglie da Outlook o To Do non torna finché il lavoro non cambia.
@@ -580,12 +582,41 @@ fn o(s: &Option<String>) -> &str {
     s.as_deref().unwrap_or("")
 }
 
+/// Cambia quando cambia il modo di scrivere eventi e attività: tutti vengono riscritti una volta.
+const FORMAT: &str = "2";
+
+/// Il titolo in Outlook e To Do: «Cliente: titolo», se c'è un cliente e il titolo non comincia già con il suo nome.
+pub(crate) fn remote_title(i: &Item) -> String {
+    match prefix(i) {
+        Some(c) => format!("{c}: {}", i.title),
+        None => i.title.clone(),
+    }
+}
+
+fn prefix(i: &Item) -> Option<&str> {
+    let c = i.customer.as_deref().map(str::trim).filter(|c| !c.is_empty())?;
+    (!i.title.to_lowercase().starts_with(&c.to_lowercase())).then_some(c)
+}
+
+/// Il titolo del lavoro da quello scritto in Outlook o To Do (senza il cliente davanti, o dietro come prima).
+pub(crate) fn local_title(i: &Item, remote: &str) -> String {
+    let remote = remote.trim();
+    if remote == remote_title(i) {
+        return i.title.clone();
+    }
+    let bare = match prefix(i) {
+        Some(c) => remote.strip_prefix(&format!("{c}:")).or_else(|| remote.strip_suffix(&format!(" · {c}"))).unwrap_or(remote),
+        None => remote,
+    };
+    bare.trim().to_string()
+}
+
 pub(crate) fn event_fp(i: &Item) -> String {
-    fp(&[&i.title, o(&i.customer), o(&i.start_date), o(&i.due_date), o(&i.start_time), o(&i.due_time), &i.description])
+    fp(&[FORMAT, &i.title, o(&i.customer), o(&i.start_date), o(&i.due_date), o(&i.start_time), o(&i.due_time), &i.description])
 }
 
 pub(crate) fn task_fp(i: &Item) -> String {
-    fp(&[&i.title, o(&i.customer), o(&i.due_date), &i.status, &i.priority, if i.my_day { "1" } else { "0" }, &i.description])
+    fp(&[FORMAT, &i.title, o(&i.customer), o(&i.due_date), &i.status, &i.priority, if i.my_day { "1" } else { "0" }, &i.description])
 }
 
 fn date(s: &str) -> Option<NaiveDate> {
@@ -627,10 +658,7 @@ pub(crate) fn event_span(i: &Item) -> Option<(NaiveDateTime, NaiveDateTime, bool
 
 fn event_body(i: &Item, app_url: &str) -> Value {
     let (start, end, all_day) = event_span(i).expect("lavoro con una data");
-    let subject = match i.customer.as_deref().filter(|c| !c.is_empty()) {
-        Some(c) => format!("{} · {c}", i.title),
-        None => i.title.clone(),
-    };
+    let subject = remote_title(i);
     let mut text = String::new();
     if !i.description.trim().is_empty() {
         text.push_str(i.description.trim());
@@ -708,12 +736,7 @@ pub(crate) fn event_patch(i: &Item, ev: &Value) -> serde_json::Map<String, Value
             p.insert(k.into(), new.map(Value::String).unwrap_or(Value::Null));
         }
     }
-    let subject = ev["subject"].as_str().unwrap_or_default().trim();
-    let bare = match i.customer.as_deref().filter(|c| !c.is_empty()) {
-        Some(c) => subject.strip_suffix(&format!(" · {c}")).unwrap_or(subject),
-        None => subject,
-    }
-    .trim();
+    let bare = local_title(i, ev["subject"].as_str().unwrap_or_default());
     if !bare.is_empty() && bare != i.title && bare.chars().count() <= 300 {
         p.insert("title".into(), bare.into());
     }
@@ -730,7 +753,7 @@ fn task_body(i: &Item, app_url: &str) -> Value {
         text.push('\n');
     }
     let mut t = json!({
-        "title": i.title,
+        "title": remote_title(i),
         "importance": if i.my_day || matches!(i.priority.as_str(), "urgent" | "high") { "high" } else { "normal" },
         "status": if i.status == "done" { "completed" } else { "notStarted" },
         "body": { "contentType": "text", "content": text.trim() },
@@ -755,7 +778,7 @@ pub(crate) fn task_due(t: &Value) -> Option<String> {
 
 pub(crate) fn task_patch(i: &Item, t: &Value) -> serde_json::Map<String, Value> {
     let mut p = serde_json::Map::new();
-    let title = t["title"].as_str().unwrap_or_default().trim();
+    let title = local_title(i, t["title"].as_str().unwrap_or_default());
     if !title.is_empty() && title != i.title && title.chars().count() <= 300 {
         p.insert("title".into(), title.into());
     }
@@ -1045,16 +1068,19 @@ async fn sync_todo(st: &AppState, who: &CurrentUser, g: &Graph, app_url: &str) -
     let user = who.id;
     let list = todo_list(g, db, user).await?;
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    // La giornata: scelti con il sole (oggi o nei giorni scorsi, ancora aperti) e i propri lavori nel calendario di oggi.
     let wanted: Vec<Item> = sqlx::query_as(&format!(
-        "SELECT {ITEM_COLS}, EXISTS (SELECT 1 FROM my_day m WHERE m.user_id = ? AND m.work_item_id = w.id AND m.day = ?) AS my_day
+        "WITH g AS (
+           SELECT work_item_id AS id FROM my_day WHERE user_id = ?1 AND day <= ?2
+           UNION
+           SELECT w.id FROM work_items w
+            WHERE (w.owner_id = ?1 OR w.id IN (SELECT work_item_id FROM collaborators WHERE user_id = ?1))
+              AND COALESCE(w.start_date, w.due_date) <= ?2 AND COALESCE(w.due_date, w.start_date) >= ?2)
+         SELECT {ITEM_COLS}, w.id IN (SELECT id FROM g) AS my_day
          FROM work_items w LEFT JOIN customers c ON c.id = w.customer_id
          WHERE w.status NOT IN ('done', 'cancelled')
-           AND ((w.status = 'inbox' AND w.owner_id = ?)
-                OR w.id IN (SELECT work_item_id FROM my_day WHERE user_id = ? AND day = ?))"
+           AND ((w.status = 'inbox' AND w.owner_id = ?1) OR w.id IN (SELECT id FROM g))"
     ))
-    .bind(user)
-    .bind(&today)
-    .bind(user)
     .bind(user)
     .bind(&today)
     .fetch_all(db)
@@ -1249,7 +1275,15 @@ mod tests {
         );
         assert_eq!(event_span(&item(None, None, None, None)), None);
         let b = event_body(&item(None, Some("2026-12-10"), None, None), "https://ef.test");
-        assert_eq!(b["subject"], "Server · Bianchi");
+        assert_eq!(b["subject"], "Bianchi: Server");
+        // Il cliente davanti si toglie dal titolo che torna; anche quello scritto dietro, come prima.
+        let i = item(None, Some("2026-12-10"), None, None);
+        assert_eq!(local_title(&i, "Bianchi: Server"), "Server");
+        assert_eq!(local_title(&i, "Bianchi: Server nuovo"), "Server nuovo");
+        assert_eq!(local_title(&i, "Server nuovo · Bianchi"), "Server nuovo");
+        let mut same = i.clone();
+        same.title = "Bianchi server".into();
+        assert_eq!((remote_title(&same), local_title(&same, "Bianchi server")), ("Bianchi server".into(), "Bianchi server".into()));
         assert!(b["body"]["content"].as_str().unwrap().contains("EasyFlow · EF-7 · https://ef.test/lavori/7"));
     }
 

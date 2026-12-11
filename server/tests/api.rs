@@ -1443,20 +1443,36 @@ async fn microsoft_365_calendario_e_to_do_nei_due_sensi() {
     let todo = a.item(json!({ "title": "Chiamare Bianchi", "status": "inbox", "owner_id": me, "due_date": day(2) })).await;
     let oggi = a.item(json!({ "title": "Preventivo firewall", "status": "planned", "owner_id": me })).await;
     a.ok("PUT", &format!("/api/my-day/{oggi}"), Some(json!({ "day": day(0) }))).await;
+    // Nel calendario di oggi (iniziato ieri, finisce domani): entra da solo nella giornata e in To Do.
+    let talenti = a.ok("POST", "/api/customers", Some(json!({ "name": "Talenti" }))).await["id"].as_i64().unwrap();
+    let in_corso = a.item(json!({ "title": "cambio pc", "status": "planned", "owner_id": me, "customer_id": talenti, "start_date": day(-1), "due_date": day(1) })).await;
+    // Scelto ieri e non chiuso: resta in To Do.
+    let rimasto = a.item(json!({ "title": "Backup NAS", "status": "planned", "owner_id": me })).await;
+    sqlx::query("INSERT INTO my_day (user_id, work_item_id, day) VALUES (?, ?, ?)")
+        .bind(me)
+        .bind(rimasto)
+        .bind(day(-1))
+        .execute(&db)
+        .await
+        .unwrap();
     sync().await.unwrap();
     {
         let d = ms.lock().unwrap();
         let subjects: Vec<&str> = d.events.iter().map(|e| e["subject"].as_str().unwrap()).collect();
-        assert_eq!(subjects.len(), 2, "{subjects:?}");
-        assert!(subjects.contains(&"Installare server · Bianchi") && subjects.contains(&"Chiamare Bianchi"));
-        let ev = d.events.iter().find(|e| e["subject"] == "Installare server · Bianchi").unwrap();
+        assert_eq!(subjects.len(), 3, "{subjects:?}");
+        assert!(subjects.contains(&"Talenti: cambio pc"), "{subjects:?}");
+        assert!(subjects.contains(&"Bianchi: Installare server") && subjects.contains(&"Chiamare Bianchi"));
+        let ev = d.events.iter().find(|e| e["subject"] == "Bianchi: Installare server").unwrap();
         assert_eq!(
             (ev["start"]["dateTime"].as_str(), ev["isAllDay"].as_bool()),
             (Some(format!("{}T09:00:00", day(1)).as_str()), Some(false))
         );
         assert_eq!(d.lists.len(), 1);
         let titles: Vec<&str> = d.tasks.iter().map(|t| t["title"].as_str().unwrap()).collect();
-        assert_eq!(titles.len(), 2, "{titles:?}");
+        assert_eq!(titles.len(), 4, "{titles:?}");
+        assert!(titles.contains(&"Talenti: cambio pc") && titles.contains(&"Backup NAS"), "{titles:?}");
+        let t = d.tasks.iter().find(|t| t["title"] == "Backup NAS").unwrap();
+        assert_eq!(t["importance"], "high", "rimasto dai giorni scorsi = della giornata");
         let t = d.tasks.iter().find(|t| t["title"] == "Preventivo firewall").unwrap();
         assert_eq!(t["importance"], "high", "giornata di oggi = importante");
     }
@@ -1469,7 +1485,7 @@ async fn microsoft_365_calendario_e_to_do_nei_due_sensi() {
     {
         let mut d = ms.lock().unwrap();
         let m = finto_m365::stamp(&mut d);
-        let ev = d.events.iter_mut().find(|e| e["subject"] == "Installare server · Bianchi").unwrap();
+        let ev = d.events.iter_mut().find(|e| e["subject"] == "Bianchi: Installare server").unwrap();
         ev["start"] = json!({ "dateTime": format!("{}T14:00:00.0000000", day(3)) });
         ev["end"] = json!({ "dateTime": format!("{}T16:00:00.0000000", day(3)) });
         ev["lastModifiedDateTime"] = json!(m);
@@ -1492,6 +1508,18 @@ async fn microsoft_365_calendario_e_to_do_nei_due_sensi() {
     }
     sync().await.unwrap();
     assert_eq!(a.ok("GET", &format!("/api/work-items/{oggi}"), None).await["status"], "done");
+    // Titolo cambiato in To Do: il cliente davanti non finisce nel titolo del lavoro.
+    {
+        let mut d = ms.lock().unwrap();
+        let m = finto_m365::stamp(&mut d);
+        let t = d.tasks.iter_mut().find(|t| t["title"] == "Talenti: cambio pc").unwrap();
+        t["title"] = json!("Talenti: cambio pc portatile");
+        t["lastModifiedDateTime"] = json!(m);
+    }
+    sync().await.unwrap();
+    assert_eq!(a.ok("GET", &format!("/api/work-items/{in_corso}"), None).await["title"], "cambio pc portatile");
+    sync().await.unwrap(); // l'evento si aggiorna alla passata dopo
+    assert!(ms.lock().unwrap().events.iter().any(|e| e["subject"] == "Talenti: cambio pc portatile"));
     let nuovo: i64 =
         sqlx::query_scalar("SELECT id FROM work_items WHERE title = 'Rinnovare dominio' AND status = 'inbox' AND owner_id = ?")
             .bind(me)
@@ -1527,7 +1555,7 @@ async fn microsoft_365_calendario_e_to_do_nei_due_sensi() {
     assert!(!ms.lock().unwrap().events.iter().any(|e| e["subject"] == "Chiamare Bianchi per il server"));
     a.ok("PATCH", &format!("/api/work-items/{interv}"), Some(json!({ "status": "cancelled" }))).await;
     sync().await.unwrap();
-    assert!(ms.lock().unwrap().events.is_empty());
+    assert!(!ms.lock().unwrap().events.iter().any(|e| e["subject"] == "Bianchi: Installare server"));
 
     let st = a.ok("GET", "/api/m365/status", None).await;
     assert_eq!((st["connected"].as_bool(), st["error"].as_str()), (Some(true), None), "{st}");

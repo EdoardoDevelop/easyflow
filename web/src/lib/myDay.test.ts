@@ -50,4 +50,29 @@ describe("la mia giornata", () => {
     // Solo propri, aperti, non già scelti: scaduti prima, poi in corso; non quelli lontani o di altri.
     expect(v.suggested.map((i) => i.id)).toEqual([late.id, running.id]);
   });
+
+  it("mette da soli i propri lavori nel calendario di oggi", () => {
+    const span = item({ start_date: "2026-12-04", due_date: "2026-12-06" });
+    const onlyStart = item({ start_date: TODAY });
+    const onlyDue = item({ due_date: TODAY });
+    const tomorrow = item({ start_date: "2026-12-06" });
+    const doneToday = item({ start_date: TODAY, status: "done", completed_at: "2026-12-05T10:00:00" });
+    const notMine = item({ owner_id: 2, start_date: TODAY });
+    const alsoChosen = item({ start_date: TODAY });
+    const leftOver = item({ start_date: TODAY });
+    const v = myDayView(
+      [span, onlyStart, onlyDue, tomorrow, doneToday, notMine, alsoChosen, leftOver],
+      [
+        { work_item_id: alsoChosen.id, day: TODAY },
+        { work_item_id: leftOver.id, day: "2026-12-04" },
+      ],
+      ME,
+      TODAY,
+    );
+    expect(v.open.map((i) => i.id).sort()).toEqual([span.id, onlyStart.id, onlyDue.id, alsoChosen.id, leftOver.id].sort());
+    expect([...v.fromCalendar].sort()).toEqual([span.id, onlyStart.id, onlyDue.id, doneToday.id, leftOver.id].sort());
+    expect(v.done.map((i) => i.id)).toEqual([doneToday.id]);
+    expect(v.leftover).toEqual([]);
+    expect(v.suggested.map((i) => i.id)).not.toContain(onlyDue.id);
+  });
 });

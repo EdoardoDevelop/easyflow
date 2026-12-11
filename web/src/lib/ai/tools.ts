@@ -16,6 +16,7 @@ import {
 import { localGet } from "../local/sync";
 import type { MyDayEntry } from "../local/replica";
 import { addDays, todayISO } from "../dates";
+import { scheduledToday } from "../myDay";
 import { ACTIVE_STATUSES, PRIORITY_LABEL, PRIORITY_RANK, STATUS_LABEL, involves } from "../labels";
 import { dueKey, isOverdue } from "../workload";
 import type { AiSource } from "./prefs";
@@ -376,20 +377,23 @@ export const TOOLS: ToolDef[] = [
   {
     name: "la_mia_giornata",
     source: "giornata",
-    description: "Lavori che chi ti parla ha messo nella sua giornata di oggi (il sole) e quelli rimasti dai giorni scorsi.",
+    description:
+      "Lavori nella giornata di oggi di chi ti parla: quelli scelti con il sole, quelli nel suo calendario di oggi (entrano da soli) e quelli rimasti dai giorni scorsi.",
     input_schema: obj({}),
     describe: () => "Lettura della giornata",
-    run: async () => {
+    run: async (_input, { me }) => {
       const today = todayISO();
       const entries = localGet<MyDayEntry[]>("/my-day");
       const items = allItems();
       const get = (id: number) => items.find((i) => i.id === id);
+      const chosen = entries
+        .filter((e) => e.day === today)
+        .map((e) => get(e.work_item_id))
+        .filter((i): i is NonNullable<typeof i> => !!i);
+      const calendar = items.filter((i) => !chosen.includes(i) && scheduledToday(i, me.id, today));
       return {
-        oggi: entries
-          .filter((e) => e.day === today)
-          .map((e) => get(e.work_item_id))
-          .filter(Boolean)
-          .map((i) => compact(i!)),
+        oggi: chosen.map((i) => compact(i)),
+        nel_calendario_di_oggi: calendar.map((i) => compact(i)),
         rimasti: entries
           .filter((e) => e.day < today)
           .map((e) => get(e.work_item_id))

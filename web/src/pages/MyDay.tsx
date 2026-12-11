@@ -3,7 +3,7 @@
 
 import { Suspense, lazy, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ChevronRight, History, ListChecks, Plus, Sparkles, Sun, X } from "lucide-react";
+import { CalendarDays, ChevronRight, History, ListChecks, Plus, Sparkles, Sun, X } from "lucide-react";
 import type { WorkItem } from "../lib/api";
 import { todayISO } from "../lib/dates";
 import { useCategories, useItems, useMe } from "../lib/hooks";
@@ -82,13 +82,13 @@ export function MyDay() {
                 <p className="max-w-sm text-body-md text-muted">
                   {v.done.length
                     ? "Ottimo lavoro. Se avanza tempo, guarda i suggerimenti qui accanto."
-                    : "Scegli i lavori di oggi dai suggerimenti, oppure con il sole nel lavoro o nella Dashboard. Domani si riparte da zero."}
+                    : "I lavori nel calendario di oggi entrano da soli; gli altri scegli dai suggerimenti o con il sole nel lavoro o nella Dashboard."}
                 </p>
               </div>
             ) : (
               <ul className="divide-y divide-line">
                 {v.open.map((i) => (
-                  <DayRow key={i.id} item={i} />
+                  <DayRow key={i.id} item={i} fromCalendar={v.fromCalendar.has(i.id)} />
                 ))}
               </ul>
             )}
@@ -106,7 +106,7 @@ export function MyDay() {
                 {showDone && (
                   <ul className="divide-y divide-line border-t border-line">
                     {v.done.map((i) => (
-                      <DayRow key={i.id} item={i} />
+                      <DayRow key={i.id} item={i} fromCalendar={v.fromCalendar.has(i.id)} />
                     ))}
                   </ul>
                 )}
@@ -167,7 +167,7 @@ export function MyDay() {
   );
 }
 
-function DayRow({ item: i }: { item: WorkItem }) {
+function DayRow({ item: i, fromCalendar }: { item: WorkItem; fromCalendar?: boolean }) {
   const closed = i.status === "done" || i.status === "cancelled";
   return (
     <li className="group flex items-center gap-3 px-4 py-3 hover:bg-subtle/50">
@@ -193,7 +193,17 @@ function DayRow({ item: i }: { item: WorkItem }) {
         </span>
       </Link>
       {!closed && i.priority !== "normal" && <PriorityBadge p={i.priority} />}
-      <MyDayButton item={i} />
+      {fromCalendar ? (
+        <span
+          title="Nel calendario di oggi: per toglierlo dalla giornata cambia le date"
+          aria-label="Nel calendario di oggi"
+          className="shrink-0 rounded-md p-1.5 text-warning-text"
+        >
+          <CalendarDays size={16} />
+        </span>
+      ) : (
+        <MyDayButton item={i} />
+      )}
     </li>
   );
 }
