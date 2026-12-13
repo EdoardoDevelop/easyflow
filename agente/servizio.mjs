@@ -203,6 +203,39 @@ function conFileImmagini(r, cartella, uid) {
   return `${testa}Guarda le immagini allegate prima di rispondere.\n\n${r.testo}`;
 }
 
+/// What a turn of Claude Code used, from its events: the steps (one request each, every one reads the whole
+/// conversation again), the tokens read and written, the context after the last step and the model's window;
+/// and the plan's limits (`rate_limit_event`, sent at each turn).
+function contatore() {
+  const u = { passi: 0, letti: 0, scritti: 0, contesto: 0, finestra: 0 };
+  let modello = "", corrente = null, limiti = null;
+  return {
+    evento(e) {
+      if (e.type === "system" && e.subtype === "init" && typeof e.model === "string") modello = e.model;
+      else if (e.type === "rate_limit_event" && e.rate_limit_info) limiti = e.rate_limit_info;
+      else if (e.type === "stream_event" && !e.parent_tool_use_id) {
+        const ev = e.event || {};
+        if (ev.type === "message_start") {
+          const x = ev.message?.usage || {};
+          const dentro = (x.input_tokens || 0) + (x.cache_read_input_tokens || 0) + (x.cache_creation_input_tokens || 0);
+          u.passi += 1;
+          u.letti += dentro;
+          corrente = { dentro, fuori: x.output_tokens || 0 };
+          u.scritti += corrente.fuori;
+        } else if (ev.type === "message_delta" && corrente && typeof ev.usage?.output_tokens === "number") {
+          u.scritti += ev.usage.output_tokens - corrente.fuori;
+          corrente.fuori = ev.usage.output_tokens;
+        }
+        if (corrente) u.contesto = corrente.dentro + corrente.fuori;
+      } else if (e.type === "result" && e.modelUsage && typeof e.modelUsage === "object") {
+        const m = e.modelUsage[modello] || Object.values(e.modelUsage).sort((a, b) => (b.contextWindow || 0) - (a.contextWindow || 0))[0];
+        if (m && m.contextWindow > 0) u.finestra = m.contextWindow;
+      }
+    },
+    fine: () => ({ uso: u.passi ? u : null, limiti }),
+  };
+}
+
 function turnoClaude(r, manda, fine) {
   const { uid, casa, tmp, cartella } = posto(r.persona, r.conversazione);
   const mcp = {
@@ -260,10 +293,11 @@ function turnoClaude(r, manda, fine) {
   let finito = false;
   let sessione = r.sessione || null;
   let negato = false;
+  const conta = contatore();
   const chiudi = (esito) => {
     if (finito) return;
     finito = true;
-    fine({ tipo: "fine", testo, sessione, ...esito });
+    fine({ tipo: "fine", testo, sessione, ...conta.fine(), ...esito });
   };
   p.stdout.on("data", (b) => {
     resto += b.toString("utf8");
@@ -282,6 +316,7 @@ function turnoClaude(r, manda, fine) {
         sessione = e.session_id;
         manda({ tipo: "sessione", id: sessione });
       }
+      conta.evento(e);
       if (e.type === "system" && e.subtype === "api_retry" && (e.error_status === 401 || e.error === "authentication_failed")) {
         negato = true;
       } else if (e.type === "stream_event") {

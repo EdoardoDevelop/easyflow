@@ -404,7 +404,13 @@ pub async fn turn(State(s): State<AppState>, u: CurrentUser, Json(b): Json<TurnB
         if let Some(o) = end.as_object_mut() {
             o.remove("file");
         }
-        let _ = out.send(json!({ "t": "end", "text": end["testo"], "session": end["sessione"], "error": end["errore"] }));
+        // Consumi del turno (passi, token, contesto) e limiti del piano di Claude: questi si tengono per la persona.
+        let usage = crate::ai::usage_from(&end["uso"], ["passi", "letti", "scritti", "contesto", "finestra"]);
+        let limits = match crate::ai::limits_from(&end["limiti"]) {
+            Some(l) => crate::ai::save_limits(&s, user, &l).await.unwrap_or(Value::Null),
+            None => Value::Null,
+        };
+        let _ = out.send(json!({ "t": "end", "text": end["testo"], "session": end["sessione"], "error": end["errore"], "usage": usage, "limits": limits }));
     });
     let stream = futures_util::stream::unfold(rx, |mut rx| async move {
         let v = rx.recv().await?;

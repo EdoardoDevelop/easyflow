@@ -304,3 +304,93 @@ pub async fn put_plan(State(s): State<AppState>, u: CurrentUser, body: Bytes) ->
     .await?;
     Ok(Json(json!({ "ok": true })))
 }
+
+// ---------------------------------------------------------------- consumi del piano
+
+/// I limiti del piano di Claude dall'evento `rate_limit_event` che Claude Code manda a ogni turno (`rate_limit_info`:
+/// `unifiedWindows` con `utilization` 0–1 e `resetsAt` in secondi): `{ windows: { five_hour: { pct, resets } … } }`,
+/// percentuali 0–100. Solo le finestre con numeri sensati.
+pub fn limits_from(info: &Value) -> Option<Value> {
+    let w = info.get("unifiedWindows")?.as_object()?;
+    let mut out = serde_json::Map::new();
+    for (k, x) in w.iter().take(8) {
+        if k.is_empty() || k.len() > 30 || !k.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') {
+            continue;
+        }
+        let (Some(u), Some(r)) = (x.get("utilization").and_then(Value::as_f64), x.get("resetsAt").and_then(Value::as_i64)) else {
+            continue;
+        };
+        if !(0.0..=2.0).contains(&u) || r <= 0 {
+            continue;
+        }
+        out.insert(k.clone(), json!({ "pct": ((u * 100.0).min(100.0) * 10.0).round() / 10.0, "resets": r }));
+    }
+    (!out.is_empty()).then(|| json!({ "windows": out }))
+}
+
+/// Il consumo di un turno (`steps`, `read`, `out`, `context`, `window`): solo numeri interi sensati.
+pub fn usage_from(u: &Value, keys: [&str; 5]) -> Value {
+    let n = |k: &str| u.get(k).and_then(Value::as_u64).filter(|n| *n < 1_000_000_000_000);
+    if n(keys[0]).unwrap_or(0) == 0 {
+        return Value::Null;
+    }
+    json!({
+        "steps": n(keys[0]), "read": n(keys[1]).unwrap_or(0), "out": n(keys[2]).unwrap_or(0),
+        "context": n(keys[3]).unwrap_or(0), "window": n(keys[4]).unwrap_or(0),
+    })
+}
+
+pub async fn save_limits(s: &AppState, user: i64, limits: &Value) -> AppResult<Value> {
+    let v = json!({ "windows": limits["windows"], "at": now() });
+    sqlx::query(
+        "INSERT INTO user_ai (user_id, limits, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET limits = excluded.limits",
+    )
+    .bind(user)
+    .bind(v.to_string())
+    .bind(now())
+    .execute(&s.db)
+    .await?;
+    Ok(v)
+}
+
+/// `GET /api/ai/limits`: i limiti del piano dell'ultimo turno di Claude Code (`null` se nessuno).
+pub async fn get_limits(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<Value>> {
+    personal(&u)?;
+    let v: Option<Option<String>> =
+        sqlx::query_scalar("SELECT limits FROM user_ai WHERE user_id = ?").bind(u.id).fetch_optional(&s.db).await?;
+    Ok(Json(v.flatten().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)))
+}
+
+/// `PUT /api/ai/limits`: dall'app desktop dopo un turno di Claude Code sul PC (`rate_limit_info` così com'è).
+pub async fn put_limits(State(s): State<AppState>, u: CurrentUser, Json(info): Json<Value>) -> AppResult<Json<Value>> {
+    personal(&u)?;
+    let l = limits_from(&info).ok_or_else(|| bad("Limiti non validi"))?;
+    Ok(Json(save_limits(&s, u.id, &l).await?))
+}
+
+#[cfg(test)]
+mod limits_tests {
+    use super::*;
+
+    #[test]
+    fn from_turn() {
+        let info = json!({ "status": "allowed", "unifiedWindows": {
+            "five_hour": { "utilization": 0.26, "resetsAt": 1797214800, "status": "allowed" },
+            "seven_day": { "utilization": 0.4412, "resetsAt": 1797422400 },
+            "bad key": { "utilization": 0.1, "resetsAt": 1 },
+            "seven_day_opus": { "utilization": 7, "resetsAt": 1 },
+        }});
+        let l = limits_from(&info).unwrap();
+        assert_eq!(l["windows"]["five_hour"], json!({ "pct": 26.0, "resets": 1797214800 }));
+        assert_eq!(l["windows"]["seven_day"]["pct"], json!(44.1));
+        assert_eq!(l["windows"].as_object().unwrap().len(), 2);
+        assert!(limits_from(&json!({ "unifiedWindows": {} })).is_none());
+        let u = usage_from(
+            &json!({ "passi": 3, "letti": 90000, "scritti": 500, "contesto": 31000, "finestra": 1000000 }),
+            ["passi", "letti", "scritti", "contesto", "finestra"],
+        );
+        assert_eq!(u, json!({ "steps": 3, "read": 90000, "out": 500, "context": 31000, "window": 1000000 }));
+        assert!(usage_from(&json!({ "passi": 0 }), ["passi", "letti", "scritti", "contesto", "finestra"]).is_null());
+    }
+}

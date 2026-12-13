@@ -1709,7 +1709,10 @@ async fn assistente_motori_sul_server_e_strumenti_dal_client() {
         for line in [
             json!({ "tipo": "sessione", "id": "s1" }),
             json!({ "tipo": "testo", "testo": format!("Risposta: {got}") }),
-            json!({ "tipo": "fine", "testo": format!("Risposta: {got}"), "sessione": "s1" }),
+            json!({ "tipo": "fine", "testo": format!("Risposta: {got}"), "sessione": "s1",
+                "uso": { "passi": 2, "letti": 64000, "scritti": 300, "contesto": 33000, "finestra": 1000000 },
+                "limiti": { "status": "allowed", "unifiedWindows": {
+                    "five_hour": { "utilization": 0.26, "resetsAt": 1797214800 }, "seven_day": { "utilization": 0.44, "resetsAt": 1797422400 } } } }),
         ] {
             w.write_all(format!("{line}\n").as_bytes()).await.unwrap();
         }
@@ -1765,6 +1768,14 @@ async fn assistente_motori_sul_server_e_strumenti_dal_client() {
     }
     let end = events.last().unwrap();
     assert_eq!((end["t"].as_str(), end["text"].as_str(), end["session"].as_str()), (Some("end"), Some("Risposta: 7 aperti"), Some("s1")));
+    // Consumi del turno e limiti del piano: al client e tenuti per la persona (anche quelli mandati dal PC).
+    assert_eq!(end["usage"], json!({ "steps": 2, "read": 64000, "out": 300, "context": 33000, "window": 1000000 }));
+    assert_eq!(end["limits"]["windows"]["five_hour"], json!({ "pct": 26.0, "resets": 1797214800 }));
+    assert_eq!(a.ok("GET", "/api/ai/limits", None).await["windows"]["seven_day"]["pct"], json!(44.0));
+    let pc = json!({ "unifiedWindows": { "five_hour": { "utilization": 0.3, "resetsAt": 1797214800 } } });
+    a.ok("PUT", "/api/ai/limits", Some(pc)).await;
+    assert_eq!(a.ok("GET", "/api/ai/limits", None).await["windows"]["five_hour"]["pct"], json!(30.0));
+    assert_eq!(a.req("PUT", "/api/ai/limits", Some(json!({ "x": 1 }))).await.0, StatusCode::BAD_REQUEST);
     // Finito il turno il gettone non vale più.
     let (st, _) = call(
         &a.router,

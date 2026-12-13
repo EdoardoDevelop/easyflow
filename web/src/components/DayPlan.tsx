@@ -161,8 +161,16 @@ export function DayPlanButton({ onContinue, className }: { onContinue: (c: Conve
   if (!aiReady(state, me.id) || !state?.prefs.plan) return null;
   return (
     <>
-      <Button variant="secondary" size="sm" className={className} onClick={() => setOpen(true)}>
-        <Sparkles size={15} /> Giornata consigliata
+      <Button
+        variant="secondary"
+        size="sm"
+        className={className}
+        onClick={() => setOpen(true)}
+        aria-label="Giornata consigliata"
+        title="Giornata consigliata"
+      >
+        {/* Sul telefono solo il simbolo: il titolo della conversazione ha bisogno di spazio. */}
+        <Sparkles size={15} /> <span className="hidden sm:inline">Giornata consigliata</span>
       </Button>
       {open && (
         <Modal title="Giornata consigliata" onClose={() => setOpen(false)} width="max-w-3xl">

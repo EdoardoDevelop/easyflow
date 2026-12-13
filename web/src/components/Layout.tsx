@@ -217,9 +217,9 @@ function UserMenu() {
 
 /**
  * Telefono: barra in basso a portata di pollice con le pagine più usate e, in mezzo, il pulsante per aggiungere un
- * lavoro. Il resto del menu si apre da «Altro».
+ * lavoro. L'ultimo è l'assistente; il resto del menu si apre dal pulsante in alto a sinistra.
  */
-function BottomBar({ myDayOpen, backlog, onAdd, onMenu }: { myDayOpen: number; backlog: number; onAdd: () => void; onMenu: () => void }) {
+function BottomBar({ myDayOpen, backlog, onAdd, assistant }: { myDayOpen: number; backlog: number; onAdd: () => void; assistant: string }) {
   const tab = (to: string, label: string, Icon: typeof Sun, badge?: number, end?: boolean) => (
     <NavLink
       to={to}
@@ -257,13 +257,7 @@ function BottomBar({ myDayOpen, backlog, onAdd, onMenu }: { myDayOpen: number; b
         </button>
       </div>
       {tab("/da-fare", "Da fare", Inbox, backlog)}
-      <button
-        onClick={onMenu}
-        className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted"
-      >
-        <Menu size={22} strokeWidth={1.9} />
-        Altro
-      </button>
+      {tab(assistant, "Assistente", Bot, undefined, assistant === "/")}
     </nav>
   );
 }
@@ -428,7 +422,7 @@ export function Layout() {
           </div>
         </main>
       </div>
-      <BottomBar myDayOpen={myDayOpen} backlog={backlog} onAdd={() => openWorkItem()} onMenu={() => setMenu(true)} />
+      <BottomBar myDayOpen={myDayOpen} backlog={backlog} onAdd={() => openWorkItem()} assistant={aiHome ? "/" : "/assistente"} />
       <Shortcuts onSearch={openSearch} />
       {search && <SearchPalette onClose={() => setSearch(false)} />}
       {help && <ShortcutHelp onClose={() => setHelp(false)} />}

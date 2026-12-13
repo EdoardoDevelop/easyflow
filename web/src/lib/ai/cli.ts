@@ -13,10 +13,16 @@ import { setBridgeTurn } from "./bridge";
 import { execTool, titleFrom, userMessage, type Conversation, type Msg, type TurnEvents } from "./agent";
 import type { ChatImage } from "./images";
 import { toolsFor } from "./tools";
+import { gotLimits, isUsage, type PlanLimits, type TurnUsage } from "./usage";
 
 interface Reply {
   text: string;
   session: string | null;
+  usage?: TurnUsage | null;
+  /** Limiti del piano già normalizzati (dal server). */
+  limits?: PlanLimits | null;
+  /** `rate_limit_info` di Claude Code sul PC, così com'è. */
+  rawLimits?: unknown;
 }
 
 /** Testo semplice dei messaggi (per riprendere una conversazione nata con un altro motore). */
@@ -78,6 +84,7 @@ export async function runCliTurn(
       throw new Error(`${errText(e)} Sul server: ${errText(e2)}`);
     }
   }
+  const usage = isUsage(r.usage) ? { ...c.usage, [String(c.messages.length)]: r.usage } : c.usage;
   c = {
     ...c,
     engine,
@@ -85,7 +92,9 @@ export async function runCliTurn(
     session: r.session ?? undefined,
     messages: [...c.messages, { role: "assistant", content: [{ type: "text", text: r.text }] }],
     updated: new Date().toISOString(),
+    ...(usage ? { usage } : {}),
   };
+  if (r.limits || r.rawLimits) gotLimits(ctx.me.id, r.limits ?? null, r.rawLimits);
   ev.onStep(c);
   return c;
 }
@@ -116,7 +125,7 @@ async function onPc(c: Conversation, engine: string, p: Prompt, ctx: Ctx, ev: Tu
   ev.signal?.addEventListener("abort", stop);
   setBridgeTurn({ confirm: ev.confirm, readOnly: !!ctx.readOnly, actions: c.actions });
   try {
-    return await invoke<Reply>("ai_cli_turn", {
+    const r = await invoke<{ text: string; session: string | null; usage: TurnUsage | null; limits: unknown }>("ai_cli_turn", {
       turn,
       engine,
       prompt: p.prompt,
@@ -126,6 +135,7 @@ async function onPc(c: Conversation, engine: string, p: Prompt, ctx: Ctx, ev: Tu
       session: p.session ?? null,
       images: p.images,
     });
+    return { text: r.text, session: r.session, usage: r.usage, rawLimits: r.limits ?? undefined };
   } finally {
     setBridgeTurn(null);
     off();
@@ -199,7 +209,12 @@ async function onServer(c: Conversation, engine: string, p: Prompt, ctx: Ctx, ev
         if (typeof e.session === "string") session = e.session;
         if (typeof e.error === "string" && e.error && !text.trim()) throw new Error(e.error);
         const fin = typeof e.text === "string" ? e.text : "";
-        return { text: text.trim() ? text : fin, session };
+        return {
+          text: text.trim() ? text : fin,
+          session,
+          usage: isUsage(e.usage) ? e.usage : null,
+          limits: (e.limits as PlanLimits | null) ?? null,
+        };
       }
     }
   }

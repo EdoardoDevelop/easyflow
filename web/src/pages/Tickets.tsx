@@ -234,7 +234,7 @@ function TicketList() {
           </>
         }
       />
-      <div className="grid gap-4 md:grid-cols-[230px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[230px_minmax(0,1fr)]">
         <nav aria-label="Viste di Zammad" className="space-y-3">
           <label className="relative block">
             <Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
@@ -405,10 +405,11 @@ function TicketView() {
     );
   const d = t.data;
   return (
-    <div>
+    // Niente scorrimento laterale: quello che fosse ancora più largo dello schermo (testi delle email) si taglia qui.
+    <div className="min-w-0 overflow-x-clip">
       <BackLink />
       <TicketHeader d={d} onChange={set} fetching={t.isFetching} onRefresh={() => void t.refetch()} />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-4">
           <Thread d={d} />
           <Composer d={d} onSent={set} />
@@ -499,8 +500,8 @@ function TicketHeader({
             }}
           />
         ) : (
-          <h1 className="text-headline-lg font-semibold">
-            <button className="rounded text-left hover:bg-subtle" title="Cambia il titolo" onClick={() => setEditing(true)}>
+          <h1 className="text-headline-lg font-semibold break-words [overflow-wrap:anywhere]">
+            <button className="max-w-full rounded text-left hover:bg-subtle" title="Cambia il titolo" onClick={() => setEditing(true)}>
               {title || "(senza titolo)"}
             </button>
           </h1>
@@ -565,7 +566,7 @@ function ArticleCard({ ticket, a }: { ticket: number; a: DeskArticle }) {
   return (
     <article
       className={cx(
-        "rounded-lg border px-4 py-3",
+        "min-w-0 rounded-lg border px-4 py-3",
         a.internal
           ? "border-warning/40 bg-warning-bg/50"
           : customer
@@ -647,7 +648,7 @@ function ArticleText({ ticket, a }: { ticket: number; a: DeskArticle }) {
   }
   flush();
   return (
-    <div className="space-y-2 text-body-md break-words">
+    <div className="min-w-0 space-y-2 text-body-md break-words [overflow-wrap:anywhere]">
       {parts}
       {cut > 0 && (
         <button
@@ -682,8 +683,9 @@ function InlineImage({ ticket, article, f }: { ticket: number; article: number; 
   if (failed) return <span className="text-body-sm text-muted">[immagine {f.name} non disponibile]</span>;
   if (!url) return <span className="block h-24 w-40 animate-pulse rounded bg-subtle" aria-label={`Carico ${f.name}`} />;
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="block w-fit">
-      <img src={url} alt={f.name} className="max-h-96 max-w-full rounded border border-line" />
+    // Mai più larga del messaggio (anche sul telefono): il collegamento non si allarga oltre il contenitore.
+    <a href={url} target="_blank" rel="noreferrer" className="block w-fit max-w-full">
+      <img src={url} alt={f.name} className="block h-auto max-h-96 max-w-full rounded border border-line object-contain" />
     </a>
   );
 }

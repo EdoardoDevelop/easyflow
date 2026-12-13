@@ -45,6 +45,8 @@ import {
 import { DayPlanButton } from "../components/DayPlan";
 import { askText } from "../components/confirm";
 import { Markdown } from "../components/Markdown";
+import { ContextRing, PlanUsage, UsageLine } from "../components/ChatMeters";
+import { lastUsage, usePlanLimits } from "../lib/ai/usage";
 import { Button, Empty, Loading, Modal, cx } from "../components/ui";
 
 const SUGGESTIONS = [
@@ -94,6 +96,15 @@ export function AssistantPage() {
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  // Telefono e tablet (dito): Invio va a capo e si invia con il pulsante.
+  const coarse = useMemo(() => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches, []);
+  // Il campo cresce con il testo, anche quando va a capo da solo.
+  useEffect(() => {
+    const t = input.current;
+    if (!t) return;
+    t.style.height = "auto";
+    t.style.height = `${t.scrollHeight}px`;
+  }, [text]);
 
   const busyRef = useRef(false);
   busyRef.current = busy;
@@ -215,6 +226,8 @@ export function AssistantPage() {
   };
 
   const engine = state ? engineHere(state) : "api";
+  const limits = usePlanLimits(me.id);
+  const ctxUsage = lastUsage(conv.usage);
   const model =
     engine === "api"
       ? (MODELS.find((m) => m.id === state?.prefs.model)?.label ?? "")
@@ -379,7 +392,7 @@ export function AssistantPage() {
 
         {ready && (
           <form
-            className="border-t border-line p-3"
+            className="border-t border-line p-2 md:p-3"
             onSubmit={(e) => {
               e.preventDefault();
               void send(text, images);
@@ -402,7 +415,7 @@ export function AssistantPage() {
                 ))}
               </div>
             )}
-            <div className="mx-auto flex max-w-3xl items-end gap-2">
+            <div className="relative mx-auto max-w-3xl rounded-xl border border-line bg-surface transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
               <input
                 ref={filePick}
                 type="file"
@@ -415,21 +428,14 @@ export function AssistantPage() {
                   void addImages(files);
                 }}
               />
-              <Button
-                type="button"
-                onClick={() => filePick.current?.click()}
-                disabled={busy || images.length >= MAX_IMAGES}
-                aria-label="Allega una foto"
-                title="Allega una foto (anche con Ctrl+V)"
-              >
-                <ImagePlus size={16} />
-              </Button>
+              {/* Il campo si allarga con il testo (fino a metà schermo); 16px sul telefono, così iOS non ingrandisce la pagina. */}
               <textarea
                 ref={input}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  // Sul telefono Invio va a capo: si invia con il pulsante.
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !coarse) {
                     e.preventDefault();
                     void send(text, images);
                   }
@@ -441,22 +447,48 @@ export function AssistantPage() {
                     void addImages(files);
                   }
                 }}
-                rows={Math.min(6, Math.max(1, text.split("\n").length))}
-                placeholder="Scrivi all'assistente… (Invio per inviare, Maiusc+Invio per andare a capo)"
-                className="input min-h-10 flex-1 resize-none"
+                rows={2}
+                placeholder={
+                  coarse ? "Scrivi all'assistente…" : "Scrivi all'assistente… (Invio per inviare, Maiusc+Invio per andare a capo)"
+                }
+                className="block max-h-[45dvh] min-h-[4.5rem] w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-base text-fg outline-none placeholder:text-muted md:min-h-[3.25rem] md:text-body-md"
                 disabled={busy}
                 aria-label="Messaggio per l'assistente"
               />
-              <DictateButton value={text} onText={setText} disabled={busy} />
-              {busy ? (
-                <Button type="button" onClick={() => abort.current?.abort()} aria-label="Ferma">
-                  <Square size={16} />
+              <div className="flex items-center gap-1 px-1.5 pb-1.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-9 w-9 !px-0"
+                  onClick={() => filePick.current?.click()}
+                  disabled={busy || images.length >= MAX_IMAGES}
+                  aria-label="Allega una foto"
+                  title="Allega una foto (anche con Ctrl+V)"
+                >
+                  <ImagePlus size={18} />
                 </Button>
-              ) : (
-                <Button type="submit" variant="primary" disabled={!text.trim() && !images.length} aria-label="Invia">
-                  <Send size={16} />
-                </Button>
-              )}
+                <DictateButton value={text} onText={setText} disabled={busy} variant="ghost" />
+                {engine === "claude_code" && ctxUsage && (
+                  <ContextRing u={ctxUsage} onNew={busy ? undefined : () => open(newConversation())} />
+                )}
+                <div className="flex-1" />
+                {engine === "claude_code" && limits && <PlanUsage limits={limits} />}
+                {busy ? (
+                  <Button type="button" className="h-9 w-9 !px-0" onClick={() => abort.current?.abort()} aria-label="Ferma">
+                    <Square size={16} />
+                  </Button>
+                ) : (
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    className="h-9 w-9 !px-0"
+                    disabled={!text.trim() && !images.length}
+                    aria-label="Invia"
+                  >
+                    <Send size={16} />
+                  </Button>
+                )}
+              </div>
             </div>
           </form>
         )}
@@ -502,7 +534,7 @@ function UserBlocks({ blocks }: { blocks: Block[] }) {
 
 export function Transcript({ conv }: { conv: Conversation }) {
   const rows = useMemo(() => {
-    const out: { key: string; role: "user" | "assistant"; blocks: Block[] | string }[] = [];
+    const out: { key: string; role: "user" | "assistant"; blocks: Block[] | string; at?: number }[] = [];
     conv.messages.forEach((m, i) => {
       if (m.role === "user") {
         if (typeof m.content === "string") out.push({ key: `u${i}`, role: "user", blocks: m.content });
@@ -510,7 +542,7 @@ export function Transcript({ conv }: { conv: Conversation }) {
         else if (m.content.some((b) => b.type === "image")) out.push({ key: `u${i}`, role: "user", blocks: m.content as Block[] });
         return;
       }
-      out.push({ key: `a${i}`, role: "assistant", blocks: m.content as Block[] });
+      out.push({ key: `a${i}`, role: "assistant", blocks: m.content as Block[], at: i });
     });
     return out;
   }, [conv.messages]);
@@ -572,6 +604,7 @@ export function Transcript({ conv }: { conv: Conversation }) {
               }
               return null;
             })}
+            {r.at !== undefined && conv.usage?.[String(r.at)] && <UsageLine u={conv.usage[String(r.at)]} />}
           </div>
         ),
       )}

@@ -12,6 +12,7 @@ import { MODELS, deviceKey, engineHere, type AiEngine, type AiPrefs, type AiStat
 import { ToolError, apiTools, checkInput, toolsFor, type ToolDef } from "./tools";
 import { runCliTurn } from "./cli";
 import type { ChatImage } from "./images";
+import type { TurnUsage } from "./usage";
 
 export type Msg = Anthropic.Beta.BetaMessageParam;
 
@@ -46,6 +47,8 @@ export interface Conversation {
   /** Dove gira il motore: sul PC (app desktop) o sul server. */
   where?: "pc" | "server";
   session?: string;
+  /** Consumo delle risposte di Claude Code (indice del messaggio → passi e token). */
+  usage?: Record<string, TurnUsage>;
 }
 
 export type Route = "server" | "device";

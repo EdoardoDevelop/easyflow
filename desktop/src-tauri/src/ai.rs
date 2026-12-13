@@ -374,6 +374,62 @@ pub async fn ai_agy_link(install: bool) -> Result<String, String> {
 pub struct TurnReply {
     text: String,
     session: Option<String>,
+    /// Consumo del turno di Claude Code: `{ steps, read, out, context, window }`.
+    usage: Option<Value>,
+    /// `rate_limit_info` di Claude Code (limiti del piano), così com'è: il client lo manda al server.
+    limits: Option<Value>,
+}
+
+/// Il consumo di un turno di Claude Code dai suoi eventi, come l'agente sul server (agente/servizio.mjs `contatore`):
+/// i passi (una richiesta ciascuno, che rilegge tutta la conversazione), i token letti e scritti, il contesto dopo
+/// l'ultimo passo e la finestra del modello.
+#[derive(Default)]
+struct Usage {
+    steps: u64,
+    read: u64,
+    out: u64,
+    last_in: u64,
+    last_out: u64,
+    window: u64,
+    model: String,
+}
+
+impl Usage {
+    fn event(&mut self, v: &Value) {
+        let n = |x: &Value, k: &str| x.get(k).and_then(Value::as_u64).unwrap_or(0);
+        match v["type"].as_str().unwrap_or("") {
+            "system" if v["subtype"] == "init" => self.model = v["model"].as_str().unwrap_or("").to_string(),
+            "stream_event" if v["parent_tool_use_id"].is_null() => {
+                let e = &v["event"];
+                if e["type"] == "message_start" {
+                    let u = &e["message"]["usage"];
+                    self.last_in = n(u, "input_tokens") + n(u, "cache_read_input_tokens") + n(u, "cache_creation_input_tokens");
+                    self.last_out = n(u, "output_tokens");
+                    self.steps += 1;
+                    self.read += self.last_in;
+                    self.out += self.last_out;
+                } else if e["type"] == "message_delta" && self.steps > 0 {
+                    if let Some(o) = e["usage"]["output_tokens"].as_u64() {
+                        self.out = self.out - self.last_out + o;
+                        self.last_out = o;
+                    }
+                }
+            }
+            "result" => {
+                if let Some(m) = v["modelUsage"].as_object() {
+                    let w = |x: &Value| n(x, "contextWindow");
+                    self.window = m.get(&self.model).map(w).or_else(|| m.values().map(w).max()).unwrap_or(0);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn value(&self) -> Option<Value> {
+        (self.steps > 0).then(|| {
+            json!({ "steps": self.steps, "read": self.read, "out": self.out, "context": self.last_in + self.last_out, "window": self.window })
+        })
+    }
 }
 
 /// Turno di chat con un motore del PC. `engine`: `claude_code` o `agy`. Il testo arriva man mano con l'evento
@@ -586,12 +642,19 @@ async fn claude_turn(
     let mut shown = String::new();
     let mut session_id: Option<String> = None;
     let mut result: Option<Value> = None;
+    let mut usage = Usage::default();
+    let mut limits: Option<Value> = None;
     let (ok, stderr) = pump(app, turn, child, |line| {
         let v: Value = serde_json::from_str(line).ok()?;
         if let Some(id) = v["session_id"].as_str() {
             session_id = Some(id.to_string());
         }
+        usage.event(&v);
         match v["type"].as_str()? {
+            "rate_limit_event" => {
+                limits = Some(v["rate_limit_info"].clone()).filter(|x| x.is_object());
+                None
+            }
             "stream_event" if v["parent_tool_use_id"].is_null() => {
                 let e = &v["event"];
                 if e["type"] == "content_block_delta" && e.pointer("/delta/type").and_then(Value::as_str) == Some("text_delta") {
@@ -628,7 +691,7 @@ async fn claude_turn(
     }
     let fin = r["result"].as_str().unwrap_or("").to_string();
     let text = if shown.trim().is_empty() { fin } else { shown };
-    Ok(TurnReply { text, session: session_id })
+    Ok(TurnReply { text, session: session_id, usage: usage.value(), limits })
 }
 
 async fn agy_turn(
@@ -722,5 +785,5 @@ async fn agy_turn(
     }
     let fin = r["response"].as_str().unwrap_or("").to_string();
     let text = if shown.trim().is_empty() { fin } else { shown };
-    Ok(TurnReply { text, session: r["conversation_id"].as_str().map(String::from).or(conversation) })
+    Ok(TurnReply { usage: None, limits: None, text, session: r["conversation_id"].as_str().map(String::from).or(conversation) })
 }

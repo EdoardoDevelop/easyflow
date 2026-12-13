@@ -49,7 +49,17 @@ function errorText(code: string): string | null {
 }
 
 /** Il pulsante: tocca per parlare, tocca di nuovo per fermare. `onText` riceve il testo intero del campo. */
-export function DictateButton({ value, onText, disabled }: { value: string; onText: (text: string) => void; disabled?: boolean }) {
+export function DictateButton({
+  value,
+  onText,
+  disabled,
+  variant,
+}: {
+  value: string;
+  onText: (text: string) => void;
+  disabled?: boolean;
+  variant?: "secondary" | "ghost";
+}) {
   const [on, setOn] = useState(false);
   const rec = useRef<Recognition | null>(null);
   const base = useRef("");
@@ -98,7 +108,8 @@ export function DictateButton({ value, onText, disabled }: { value: string; onTe
       aria-pressed={on}
       aria-label={on ? "Ferma la dettatura" : "Detta"}
       title={on ? "Ferma la dettatura" : "Detta"}
-      className={cx(on && "border-danger/40 bg-danger-bg text-danger animate-pulse")}
+      variant={variant}
+      className={cx("h-9 w-9 !px-0", on && "border-danger/40 bg-danger-bg text-danger animate-pulse")}
     >
       {on ? <MicOff size={16} /> : <Mic size={16} />}
     </Button>

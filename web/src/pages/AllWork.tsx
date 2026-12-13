@@ -20,6 +20,7 @@ import {
   Rows3,
   Search,
   Shapes,
+  SlidersHorizontal,
   UserRound,
   UserX,
   X,
@@ -35,6 +36,7 @@ import {
   Empty,
   FilterSelect,
   Loading,
+  Modal,
   PageHeader,
   Pill,
   PriorityBadge,
@@ -299,6 +301,166 @@ export function AllWork() {
       .catch((e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }));
   };
 
+  // Telefono: in alto solo la ricerca e «Filtri», che apre viste rapide, filtri, raggruppamento e ordine in un pannello.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilters = [status !== "active", cat !== "all", owner !== "all", project !== "all", overdueOnly, stuckOnly, urgentOnly].filter(
+    Boolean,
+  ).length;
+  const searchBox = (wide: boolean) => (
+    <label className={cx("relative inline-flex", wide && "w-full")}>
+      <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" aria-hidden />
+      <input
+        className={cx(
+          "input-sm py-1.5",
+          wide ? "w-full text-base" : "w-60",
+          q && "border-primary/40 bg-primary-container text-on-primary-container",
+        )}
+        style={{ paddingLeft: 30 }}
+        placeholder="Cerca titolo, cliente, host, tag…"
+        aria-label="Filtra per testo"
+        value={q}
+        onChange={(e) => set("q", e.target.value)}
+      />
+    </label>
+  );
+  const quickViews = (
+    <div className="flex flex-wrap items-center gap-1.5" aria-label="Viste rapide">
+      {[...quick, ...views.map((v): QuickView => ({ label: v.name, qs: v.qs, saved: true, icon: Bookmark, tone: "blue" }))].map((v) => {
+        const active = current === onlyFilters(v.qs);
+        const Icon = v.icon;
+        return (
+          <span
+            key={v.label}
+            className={cx(
+              "inline-flex items-center rounded-full border text-body-sm font-medium transition-colors",
+              active
+                ? cx(QUICK_TONE[v.tone].on, "border-current/30 shadow-sm")
+                : "border-line bg-surface text-subtle-fg hover:border-line-strong",
+            )}
+          >
+            <button
+              className="inline-flex items-center gap-1.5 py-1 pr-3 pl-2.5"
+              onClick={() => setSp(withLayout(active ? "" : onlyFilters(v.qs)), { replace: true })}
+            >
+              <Icon size={14} strokeWidth={2.2} className={active ? undefined : QUICK_TONE[v.tone].fg} aria-hidden />
+              {v.label}
+              {v.n !== undefined && (
+                <span
+                  className={cx(
+                    "min-w-5 rounded-full px-1.5 text-center text-label-sm tabular-nums",
+                    active ? "bg-surface/60" : v.n > 0 && v.tone === "red" ? "bg-danger-bg text-danger-text" : "bg-subtle text-muted",
+                  )}
+                >
+                  {v.n}
+                </span>
+              )}
+            </button>
+            {v.saved && (
+              <button
+                onClick={() => removeView(v.label)}
+                className="-ml-1 rounded-full p-1 pr-2 text-muted hover:text-danger"
+                aria-label={`Elimina la vista ${v.label}`}
+              >
+                <X size={12} />
+              </button>
+            )}
+          </span>
+        );
+      })}
+      {filtersOn && !quick.some((v) => v.qs === current) && !views.some((v) => onlyFilters(v.qs) === current) && (
+        <Button variant="ghost" size="sm" onClick={() => void saveView()}>
+          <Bookmark size={14} /> Salva questa vista
+        </Button>
+      )}
+    </div>
+  );
+  const filterRow = (withSearch: boolean) => (
+    <div className="flex flex-wrap items-center gap-2">
+      {withSearch && searchBox(false)}
+      {view === "tabella" && (
+        <FilterSelect
+          label="Stato"
+          icon={CircleDot}
+          active={status !== "active"}
+          value={status}
+          onChange={(v) => set("stato", v)}
+          options={[
+            { value: "active", label: "Attivi" },
+            { value: "all", label: "Tutti" },
+            ...STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] })),
+          ]}
+        />
+      )}
+      <FilterSelect
+        label="Categoria"
+        icon={Shapes}
+        active={cat !== "all"}
+        value={cat}
+        onChange={(v) => set("categoria", v)}
+        options={[{ value: "all", label: "Tutte" }, ...cats.filterOptions]}
+      />
+      <FilterSelect
+        label="Persona"
+        icon={UserRound}
+        active={owner !== "all"}
+        value={owner}
+        onChange={(v) => set("responsabile", v)}
+        options={[
+          { value: "all", label: "Tutti" },
+          { value: "none", label: "Non assegnato" },
+          ...L.users.map((u) => ({ value: String(u.id), label: u.name })),
+        ]}
+      />
+      <FilterSelect
+        label="Progetto"
+        icon={FolderKanban}
+        active={project !== "all"}
+        value={project}
+        onChange={(v) => set("progetto", v)}
+        options={[
+          { value: "all", label: "Tutti" },
+          { value: "none", label: "Nessun progetto" },
+          ...L.projects.map((p) => ({ value: String(p.id), label: p.name })),
+        ]}
+      />
+      {view === "kanban" ? (
+        <FilterSelect
+          label="Raggruppa per"
+          icon={Columns3}
+          value={group}
+          onChange={(v) => set("raggruppa", v === "stato" ? "" : v)}
+          options={KANBAN_GROUPS}
+        />
+      ) : (
+        <FilterSelect
+          label="Raggruppa per"
+          icon={Rows3}
+          value={listGroup}
+          onChange={(v) => set("raggruppa", v === "stato" ? "" : v)}
+          options={LIST_GROUPS}
+        />
+      )}
+      {view === "tabella" && (
+        <FilterSelect
+          label="Ordina per"
+          icon={ArrowDownUp}
+          value={sort}
+          onChange={setSort}
+          options={[
+            { value: "due", label: "Scadenza" },
+            { value: "priority", label: "Priorità" },
+            { value: "id", label: "Più recenti" },
+          ]}
+        />
+      )}
+      {filtersOn && (
+        <Button variant="ghost" size="sm" onClick={() => setSp(withLayout(""), { replace: true })}>
+          Azzera filtri
+        </Button>
+      )}
+    </div>
+  );
+
   return (
     <>
       <PageHeader
@@ -316,150 +478,40 @@ export function AllWork() {
         }
       />
 
-      <div className="mb-3 flex flex-wrap items-center gap-1.5" aria-label="Viste rapide">
-        {[...quick, ...views.map((v): QuickView => ({ label: v.name, qs: v.qs, saved: true, icon: Bookmark, tone: "blue" }))].map((v) => {
-          const active = current === onlyFilters(v.qs);
-          const Icon = v.icon;
-          return (
-            <span
-              key={v.label}
-              className={cx(
-                "inline-flex items-center rounded-full border text-body-sm font-medium transition-colors",
-                active
-                  ? cx(QUICK_TONE[v.tone].on, "border-current/30 shadow-sm")
-                  : "border-line bg-surface text-subtle-fg hover:border-line-strong",
-              )}
-            >
-              <button
-                className="inline-flex items-center gap-1.5 py-1 pr-3 pl-2.5"
-                onClick={() => setSp(withLayout(active ? "" : onlyFilters(v.qs)), { replace: true })}
-              >
-                <Icon size={14} strokeWidth={2.2} className={active ? undefined : QUICK_TONE[v.tone].fg} aria-hidden />
-                {v.label}
-                {v.n !== undefined && (
-                  <span
-                    className={cx(
-                      "min-w-5 rounded-full px-1.5 text-center text-label-sm tabular-nums",
-                      active ? "bg-surface/60" : v.n > 0 && v.tone === "red" ? "bg-danger-bg text-danger-text" : "bg-subtle text-muted",
-                    )}
-                  >
-                    {v.n}
-                  </span>
-                )}
-              </button>
-              {v.saved && (
-                <button
-                  onClick={() => removeView(v.label)}
-                  className="-ml-1 rounded-full p-1 pr-2 text-muted hover:text-danger"
-                  aria-label={`Elimina la vista ${v.label}`}
-                >
-                  <X size={12} />
-                </button>
-              )}
-            </span>
-          );
-        })}
-        {filtersOn && !quick.some((v) => v.qs === current) && !views.some((v) => onlyFilters(v.qs) === current) && (
-          <Button variant="ghost" size="sm" onClick={() => void saveView()}>
-            <Bookmark size={14} /> Salva questa vista
-          </Button>
-        )}
+      <div className="hidden md:block">
+        <div className="mb-3">{quickViews}</div>
+        <div className="mb-4">{filterRow(true)}</div>
       </div>
-
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <label className="relative inline-flex">
-          <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" aria-hidden />
-          <input
-            className={cx("input-sm w-60 py-1.5", q && "border-primary/40 bg-primary-container text-on-primary-container")}
-            style={{ paddingLeft: 30 }}
-            placeholder="Cerca titolo, cliente, host, tag…"
-            aria-label="Filtra per testo"
-            value={q}
-            onChange={(e) => set("q", e.target.value)}
-          />
-        </label>
-        {view === "tabella" && (
-          <FilterSelect
-            label="Stato"
-            icon={CircleDot}
-            active={status !== "active"}
-            value={status}
-            onChange={(v) => set("stato", v)}
-            options={[
-              { value: "active", label: "Attivi" },
-              { value: "all", label: "Tutti" },
-              ...STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] })),
-            ]}
-          />
-        )}
-        <FilterSelect
-          label="Categoria"
-          icon={Shapes}
-          active={cat !== "all"}
-          value={cat}
-          onChange={(v) => set("categoria", v)}
-          options={[{ value: "all", label: "Tutte" }, ...cats.filterOptions]}
-        />
-        <FilterSelect
-          label="Persona"
-          icon={UserRound}
-          active={owner !== "all"}
-          value={owner}
-          onChange={(v) => set("responsabile", v)}
-          options={[
-            { value: "all", label: "Tutti" },
-            { value: "none", label: "Non assegnato" },
-            ...L.users.map((u) => ({ value: String(u.id), label: u.name })),
-          ]}
-        />
-        <FilterSelect
-          label="Progetto"
-          icon={FolderKanban}
-          active={project !== "all"}
-          value={project}
-          onChange={(v) => set("progetto", v)}
-          options={[
-            { value: "all", label: "Tutti" },
-            { value: "none", label: "Nessun progetto" },
-            ...L.projects.map((p) => ({ value: String(p.id), label: p.name })),
-          ]}
-        />
-        {view === "kanban" ? (
-          <FilterSelect
-            label="Raggruppa per"
-            icon={Columns3}
-            value={group}
-            onChange={(v) => set("raggruppa", v === "stato" ? "" : v)}
-            options={KANBAN_GROUPS}
-          />
-        ) : (
-          <FilterSelect
-            label="Raggruppa per"
-            icon={Rows3}
-            value={listGroup}
-            onChange={(v) => set("raggruppa", v === "stato" ? "" : v)}
-            options={LIST_GROUPS}
-          />
-        )}
-        {view === "tabella" && (
-          <FilterSelect
-            label="Ordina per"
-            icon={ArrowDownUp}
-            value={sort}
-            onChange={setSort}
-            options={[
-              { value: "due", label: "Scadenza" },
-              { value: "priority", label: "Priorità" },
-              { value: "id", label: "Più recenti" },
-            ]}
-          />
-        )}
-        {filtersOn && (
-          <Button variant="ghost" size="sm" onClick={() => setSp(withLayout(""), { replace: true })}>
-            Azzera filtri
-          </Button>
-        )}
+      <div className="mb-3 flex items-center gap-2 md:hidden">
+        <div className="min-w-0 flex-1">{searchBox(true)}</div>
+        <Button
+          size="sm"
+          className={cx("py-1.5", activeFilters > 0 && "border-primary/40 bg-primary-container text-on-primary-container")}
+          onClick={() => setFiltersOpen(true)}
+        >
+          <SlidersHorizontal size={14} /> Filtri
+          {activeFilters > 0 && (
+            <span className="min-w-5 rounded-full bg-surface/70 px-1.5 text-center text-label-sm tabular-nums">{activeFilters}</span>
+          )}
+        </Button>
       </div>
+      {filtersOpen && (
+        <Modal
+          title="Filtri"
+          onClose={() => setFiltersOpen(false)}
+          footer={
+            <Button variant="primary" onClick={() => setFiltersOpen(false)}>
+              Mostra {filtered.length} lavori
+            </Button>
+          }
+        >
+          <div className="space-y-4">
+            {quickViews}
+            {/* Nel pannello i filtri vanno a tutta larghezza, uno sotto l'altro. */}
+            <div className="[&_label]:flex [&_label]:w-full [&_select]:flex-1">{filterRow(false)}</div>
+          </div>
+        </Modal>
+      )}
 
       {itemsQ.isLoading ? (
         <Loading />

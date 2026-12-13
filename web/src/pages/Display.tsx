@@ -694,7 +694,8 @@ function WeekGrid({
           );
         })}
       </div>
-      <div className="relative min-h-0 flex-1">
+      {/* Le righe si dividono tutta l'altezza (in proporzione ai lavori di ognuno): niente spazio vuoto sotto l'ultima persona. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
         {/* Colonne dei giorni sullo sfondo */}
         <div className="pointer-events-none absolute inset-0 grid" style={{ gridTemplateColumns: cols }}>
           <div />
@@ -721,7 +722,7 @@ function WeekGrid({
             <div
               key={r.key}
               className="relative grid"
-              style={{ gridTemplateColumns: cols, height: `${h}em`, borderBottom: `1px solid ${C.line}` }}
+              style={{ gridTemplateColumns: cols, flex: `${h} 0 ${h}em`, borderBottom: `1px solid ${C.line}` }}
             >
               <div
                 className="flex min-w-0 items-center gap-[0.6em] px-[0.7em]"
@@ -739,31 +740,34 @@ function WeekGrid({
                 </div>
               </div>
               <div className="relative" style={{ gridColumn: `2 / span ${n}` }}>
-                {shown.length === 0 && (
-                  <div className="flex h-full items-center pl-[0.8em]" style={{ color: C.muted, fontSize: "0.95em" }}>
-                    Nessun lavoro in settimana
-                  </div>
-                )}
-                {shown.map((lane, li) =>
-                  lane.map((b) => (
-                    <div
-                      key={b.key}
-                      className="absolute flex items-center overflow-hidden rounded-[0.3em] px-[0.5em]"
-                      style={{
-                        ...barStyle(b.item, b.overdue),
-                        left: `calc(${(b.from / n) * 100}% + 0.2em)`,
-                        width: `calc(${((b.to - b.from + 1) / n) * 100}% - 0.4em)`,
-                        top: `${ROW_PAD / 2 + li * LANE}em`,
-                        height: `${LANE - 0.3}em`,
-                      }}
-                    >
-                      <span className="min-w-0 truncate">
-                        <span className="font-semibold">{b.title}</span>
-                        {b.meta && <span style={{ opacity: 0.8, fontSize: "0.85em" }}> · {b.meta}</span>}
-                      </span>
+                {/* Le corsie al centro della riga, che può essere più alta del necessario. */}
+                <div className="absolute inset-x-0 top-1/2 -translate-y-1/2" style={{ height: `${h}em` }}>
+                  {shown.length === 0 && (
+                    <div className="flex h-full items-center pl-[0.8em]" style={{ color: C.muted, fontSize: "0.95em" }}>
+                      Nessun lavoro in settimana
                     </div>
-                  )),
-                )}
+                  )}
+                  {shown.map((lane, li) =>
+                    lane.map((b) => (
+                      <div
+                        key={b.key}
+                        className="absolute flex items-center overflow-hidden rounded-[0.3em] px-[0.5em]"
+                        style={{
+                          ...barStyle(b.item, b.overdue),
+                          left: `calc(${(b.from / n) * 100}% + 0.2em)`,
+                          width: `calc(${((b.to - b.from + 1) / n) * 100}% - 0.4em)`,
+                          top: `${ROW_PAD / 2 + li * LANE}em`,
+                          height: `${LANE - 0.3}em`,
+                        }}
+                      >
+                        <span className="min-w-0 truncate">
+                          <span className="font-semibold">{b.title}</span>
+                          {b.meta && <span style={{ opacity: 0.8, fontSize: "0.85em" }}> · {b.meta}</span>}
+                        </span>
+                      </div>
+                    )),
+                  )}
+                </div>
               </div>
             </div>
           );

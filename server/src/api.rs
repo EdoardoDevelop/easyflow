@@ -99,6 +99,7 @@ pub fn routes() -> Router<AppState> {
                 .delete(crate::ai::delete_chat)
                 .layer(axum::extract::DefaultBodyLimit::max(crate::ai::MAX_CHAT + 1024 * 1024)),
         )
+        .route("/ai/limits", get(crate::ai::get_limits).put(crate::ai::put_limits))
         .route("/ai/plan", get(crate::ai::get_plan).put(crate::ai::put_plan).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)))
         .route("/ai/server-engines", get(crate::agente::status))
         .route("/ai/server-engines/claude_code", put(crate::agente::put_claude).delete(crate::agente::delete_claude))
