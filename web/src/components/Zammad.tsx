@@ -98,7 +98,7 @@ export function ZammadTeamCard() {
         </Link>
         : ogni azione in Zammad porta il nome di chi la fa. Lascia vuoto l'indirizzo per spegnere il collegamento.
       </p>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Indirizzo di Zammad" hint="Es. https://supporto.azienda.it">
           <input className="input" value={url} placeholder="https://…" onChange={(e) => setUrl(e.target.value)} />
         </Field>

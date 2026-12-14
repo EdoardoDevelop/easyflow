@@ -180,44 +180,46 @@ export function ProjectPage() {
               }
             />
           ) : (
-            <table className="w-full text-body-md">
-              <thead className="border-b border-line bg-bg">
-                <tr>
-                  <th className="th">Titolo</th>
-                  <th className="th">Responsabile</th>
-                  <th className="th">Stato</th>
-                  <th className="th w-40">Avanzamento</th>
-                  <th className="th text-right">Scadenza</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {list.map((i) => (
-                  <tr key={i.id} className={cx("hover:bg-bg", (i.status === "done" || i.status === "cancelled") && "opacity-60")}>
-                    <td className="td min-w-[220px]">
-                      <div className="flex items-baseline gap-2">
-                        <span className="mono shrink-0 whitespace-nowrap">{itemCode(i.id)}</span>
-                        <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium hover:text-primary">
-                          {i.title}
-                          <RepeatMark item={i} />
-                        </Link>
-                      </div>
-                    </td>
-                    <td className="td">
-                      <Person user={L.user(i.owner_id)} />
-                    </td>
-                    <td className="td">
-                      <StatusBadge s={i.status} />
-                    </td>
-                    <td className="td">
-                      <ItemProgressCell item={i} />
-                    </td>
-                    <td className="td text-right text-body-sm">
-                      <DueDate item={i} />
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-body-md">
+                <thead className="border-b border-line bg-bg">
+                  <tr>
+                    <th className="th">Titolo</th>
+                    <th className="th">Responsabile</th>
+                    <th className="th">Stato</th>
+                    <th className="th w-40">Avanzamento</th>
+                    <th className="th text-right">Scadenza</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {list.map((i) => (
+                    <tr key={i.id} className={cx("hover:bg-bg", (i.status === "done" || i.status === "cancelled") && "opacity-60")}>
+                      <td className="td min-w-[220px]">
+                        <div className="flex items-baseline gap-2">
+                          <span className="mono shrink-0 whitespace-nowrap">{itemCode(i.id)}</span>
+                          <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium hover:text-primary">
+                            {i.title}
+                            <RepeatMark item={i} />
+                          </Link>
+                        </div>
+                      </td>
+                      <td className="td">
+                        <Person user={L.user(i.owner_id)} />
+                      </td>
+                      <td className="td">
+                        <StatusBadge s={i.status} />
+                      </td>
+                      <td className="td">
+                        <ItemProgressCell item={i} />
+                      </td>
+                      <td className="td text-right text-body-sm">
+                        <DueDate item={i} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </Card>
 

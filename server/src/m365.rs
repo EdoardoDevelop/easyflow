@@ -1423,7 +1423,10 @@ pub async fn context(State(s): State<AppState>, u: CurrentUser, Query(q): Query<
     if crate::zammad::setting(&s.db, "m365_mail").await?.is_some_and(|v| v == "1") {
         match graph_scoped(&s.db, &s.files_dir, u.id, MAIL_SCOPE).await {
             Ok(g) => {
-                let path = "/me/mailFolders/inbox/messages?$filter=isRead eq false&$top=25&$orderby=receivedDateTime desc\
+                // Graph rifiuta $filter + $orderby (400 «restriction or sort order is too complex») se il campo dell'ordine
+                // non compare per primo anche nel filtro.
+                let path = "/me/mailFolders/inbox/messages?$filter=receivedDateTime ge 2000-01-01T00:00:00Z and isRead eq false\
+                            &$top=25&$orderby=receivedDateTime desc\
                             &$select=subject,from,receivedDateTime,bodyPreview,importance,flag";
                 match g.get(path).await {
                     Ok(v) => {

@@ -416,7 +416,7 @@ export function Layout() {
           </div>
         </header>
         <UpdateBanner />
-        <main className="min-h-0 flex-1 overflow-y-auto">
+        <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
           <div className="mx-auto max-w-[1440px] p-4 pb-24 md:p-6">
             <Outlet />
           </div>

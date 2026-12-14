@@ -89,7 +89,7 @@ export function ServerUpdateSection() {
         {q.isError && !d && <ErrorBox error={q.error} />}
         {d && (
           <>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
                 <div className="text-label-sm text-muted">In uso</div>
                 <div className="text-title-sm font-semibold">EasyFlow {d.current}</div>

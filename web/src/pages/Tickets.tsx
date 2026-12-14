@@ -782,7 +782,7 @@ function Composer({ d, onSent }: { d: DeskTicket; onSent: (d: DeskTicket) => voi
         </Button>
       </div>
       {kind === "email" && (
-        <div className="grid gap-2 sm:grid-cols-[auto_1fr] sm:items-center">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[auto_1fr] sm:items-center">
           <span className="text-body-sm text-muted">A</span>
           <input
             className="input-sm"
@@ -1413,7 +1413,7 @@ function NewTicketModal({ onClose, onCreated }: { onClose: () => void; onCreated
               </Button>
             </div>
           ) : newCustomer ? (
-            <div className="grid gap-2 rounded-md border border-line p-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 rounded-md border border-line p-3 sm:grid-cols-2">
               {(
                 [
                   ["firstname", "Nome"],
@@ -1466,7 +1466,7 @@ function NewTicketModal({ onClose, onCreated }: { onClose: () => void; onCreated
         <Field label="Titolo">
           <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Di cosa si tratta" />
         </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Gruppo">
             <select className="input" value={group} onChange={(e) => setGroup(Number(e.target.value))}>
               {(form.data?.groups ?? []).map((g) => (

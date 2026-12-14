@@ -99,7 +99,7 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title="Impostazioni" description="Le tue preferenze e la configurazione del team, divise per argomento." />
-      <div className="grid gap-6 md:grid-cols-[200px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-[200px_minmax(0,1fr)]">
         <nav aria-label="Sezioni delle impostazioni" className="md:sticky md:top-4 md:self-start">
           <select className="input md:hidden" aria-label="Sezione" value={current.key} onChange={(e) => go(e.target.value as SectionKey)}>
             {visible.map((g) => (
@@ -215,7 +215,7 @@ function ProfileSection() {
             if (dirty) save.mutate(undefined, { onSuccess: () => toast("Profilo salvato") });
           }}
         >
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Nome">
               <input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
             </Field>
@@ -275,7 +275,7 @@ function GeneralSection() {
   return (
     <Card bodyClass="p-4 space-y-4">
       {!admin && <p className="text-body-sm text-muted">Le modifica solo un amministratore.</p>}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Nome del team">
           <input className="input" disabled={!admin} value={s.team_name ?? ""} onChange={(e) => setS({ ...s, team_name: e.target.value })} />
         </Field>
@@ -857,7 +857,7 @@ function ClaudeCard() {
         <span className="label">Indirizzo MCP</span>
         <CopyBox text={mcpUrl} />
       </div>
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <div className="rounded-md border border-line p-3">
           <div className="mb-1 font-medium">claude.ai, app Claude per desktop e smartphone</div>
           <ol className="list-decimal space-y-0.5 pl-5 text-body-sm text-muted">

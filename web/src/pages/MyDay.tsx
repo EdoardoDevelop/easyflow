@@ -40,7 +40,7 @@ export function MyDay() {
         <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-warning-bg text-warning-text">
           <Sun size={26} />
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[10rem] flex-1">
           <h1 className="text-headline-lg font-semibold">La mia giornata</h1>
           <p className="text-body-md text-muted first-letter:uppercase">{date}</p>
         </div>
@@ -48,7 +48,7 @@ export function MyDay() {
           <DayPlanButton onContinue={(c) => navigate(`/assistente?chat=${c.id}`)} />
         </Suspense>
         {total > 0 && (
-          <div className="w-48" aria-label={`${v.done.length} di ${total} completati`}>
+          <div className="w-full sm:w-48" aria-label={`${v.done.length} di ${total} completati`}>
             <div className="mb-1 flex justify-between text-label-sm text-muted">
               <span>Completati</span>
               <span className="font-medium text-fg">
@@ -65,8 +65,8 @@ export function MyDay() {
         )}
       </div>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="space-y-3">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 space-y-3">
           <QuickAdd
             status="planned"
             category={cats.fallback}
@@ -115,7 +115,7 @@ export function MyDay() {
           </div>
         </div>
 
-        <aside className="space-y-4">
+        <aside className="min-w-0 space-y-4">
           {v.leftover.length > 0 && (
             <Card
               title={

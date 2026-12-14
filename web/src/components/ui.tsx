@@ -486,16 +486,19 @@ export function FilterSelect<T extends string>({
   return (
     <label
       className={cx(
-        "inline-flex items-center gap-1.5 rounded-md border py-1 pr-1 pl-2.5 text-body-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30",
+        "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border py-1 pr-1 pl-2.5 text-body-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30",
         active ? "border-primary/40 bg-primary-container text-on-primary-container" : "border-line bg-surface",
       )}
     >
       {Icon && <Icon size={14} className={active ? undefined : "text-muted"} aria-hidden />}
-      <span className={active ? undefined : "text-muted"}>{label}:</span>
+      <span className={cx("shrink-0", !active && "text-muted")}>{label}:</span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
-        className={cx("cursor-pointer bg-transparent pr-1 font-medium outline-none", active ? "text-inherit" : "text-fg")}
+        className={cx(
+          "min-w-0 max-w-full cursor-pointer truncate bg-transparent pr-1 font-medium outline-none",
+          active ? "text-inherit" : "text-fg",
+        )}
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>
