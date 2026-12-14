@@ -1413,7 +1413,8 @@ pub async fn context(State(s): State<AppState>, u: CurrentUser, Query(q): Query<
                 }
             }
             let mut tasks = Vec::new();
-            match g.all("/me/todo/lists?$select=id,displayName").await {
+            // Senza $select: come la sincronizzazione, l'unica forma provata su tutti i tenant.
+            match g.all("/me/todo/lists").await {
                 Ok(lists) => {
                     for l in lists.iter().take(15) {
                         let Some(id) = l["id"].as_str() else { continue };
@@ -1436,6 +1437,7 @@ pub async fn context(State(s): State<AppState>, u: CurrentUser, Query(q): Query<
                     out.insert("todo".into(), Value::Array(tasks));
                 }
                 Err(e) => {
+                    tracing::warn!("Microsoft Graph /me/todo/lists: {e}");
                     out.insert("todo_errore".into(), format!("To Do: {e}").into());
                 }
             }
