@@ -23,7 +23,8 @@ import {
 } from "../lib/ai/prefs";
 import { toast } from "./toast";
 import { net } from "../lib/local/sync";
-import { Button, Card, ChoiceChips, ErrorBox, Field, Loading, cx } from "./ui";
+import { Button, Card, ChoiceChips, ErrorBox, Field, Loading, Modal, cx } from "./ui";
+import { Link } from "react-router";
 
 export function AiSettingsSection() {
   const me = useMe().data!;
@@ -426,7 +427,7 @@ function EngineStatus({ engine }: { engine: AiEngine }) {
 }
 
 /** Modello di Antigravity: quelli che elenca `agy models`, o il suo predefinito. */
-function AgyModel({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function AgyModel({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [list, setList] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -548,5 +549,96 @@ function KeyCard() {
         )}
       </div>
     </Card>
+  );
+}
+
+/** Scelta rapida dalla chat: modalità, modello ed efficienza, salvati subito; valgono dal messaggio successivo. */
+export function AiQuickPrefs({ onClose }: { onClose: () => void }) {
+  const me = useMe().data!;
+  const ai = useAi(me.id);
+  const act = useAiActions(me.id);
+  const [prefs, setPrefs] = useState<AiPrefs | null>(ai.data?.prefs ?? null);
+  const [saving, setSaving] = useState(false);
+  if (!prefs) return null;
+
+  const set = async (p: Partial<AiPrefs>) => {
+    const before = prefs;
+    const next = { ...prefs, ...p };
+    setPrefs(next);
+    setSaving(true);
+    try {
+      await act.savePrefs(next);
+    } catch (e) {
+      setPrefs(before);
+      toast(e instanceof Error ? e.message : String(e), { tone: "error" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="Modello ed efficienza"
+      onClose={onClose}
+      width="max-w-md"
+      footer={
+        <div className="flex w-full items-center gap-2">
+          <Link to="/impostazioni?sezione=assistente" className="text-body-sm text-primary hover:underline" onClick={onClose}>
+            Tutte le impostazioni
+          </Link>
+          <span className="flex-1" />
+          <Button variant="primary" onClick={onClose} data-submit disabled={saving}>
+            {saving ? "Salvo…" : "Fatto"}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        <div className="space-y-2">
+          <p className="text-label-md font-medium">Modello · {ENGINES.find((e) => e.id === prefs.engine)?.label}</p>
+          {prefs.engine === "api" ? (
+            <>
+              <ChoiceChips
+                label="Modello"
+                value={prefs.model}
+                onChange={(model) => void set({ model })}
+                options={MODELS.map((m) => ({ value: m.id, label: m.label }))}
+              />
+              <p className="text-body-sm text-muted">{MODELS.find((m) => m.id === prefs.model)?.hint}</p>
+            </>
+          ) : prefs.engine === "claude_code" ? (
+            <ChoiceChips
+              label="Modello"
+              value={CLAUDE_CODE_MODELS.some((m) => m.id === prefs.cli_model) ? prefs.cli_model : ""}
+              onChange={(cli_model) => void set({ cli_model })}
+              options={CLAUDE_CODE_MODELS.map((m) => ({ value: m.id, label: m.label }))}
+            />
+          ) : (
+            <AgyModel value={prefs.cli_model} onChange={(cli_model) => void set({ cli_model })} />
+          )}
+        </div>
+        <div className="space-y-2">
+          <p className="text-label-md font-medium">Efficienza</p>
+          <ChoiceChips
+            label="Efficienza"
+            value={prefs.effort}
+            onChange={(effort) => void set({ effort })}
+            options={EFFORTS.map((m) => ({ value: m.id, label: m.label }))}
+          />
+          <p className="text-body-sm text-muted">{EFFORTS.find((m) => m.id === prefs.effort)?.hint}</p>
+        </div>
+        <div className="space-y-2">
+          <p className="text-label-md font-medium">Modalità</p>
+          <ChoiceChips
+            label="Modalità"
+            value={prefs.mode}
+            onChange={(mode) => void set({ mode })}
+            options={MODES.map((m) => ({ value: m.id, label: m.label }))}
+          />
+          <p className="text-body-sm text-muted">{MODES.find((m) => m.id === prefs.mode)?.hint}</p>
+        </div>
+        <p className="text-body-sm text-muted">Le scelte si salvano subito e valgono dal prossimo messaggio.</p>
+      </div>
+    </Modal>
   );
 }

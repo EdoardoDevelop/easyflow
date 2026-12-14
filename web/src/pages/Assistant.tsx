@@ -10,6 +10,7 @@ import {
   Bot,
   Brain,
   Check,
+  ChevronDown,
   CloudOff,
   ImagePlus,
   MessageSquarePlus,
@@ -43,6 +44,7 @@ import {
   type Route,
 } from "../lib/ai/agent";
 import { DayPlanButton } from "../components/DayPlan";
+import { AiQuickPrefs } from "../components/AiSettings";
 import { askText } from "../components/confirm";
 import { Markdown } from "../components/Markdown";
 import { ContextRing, PlanUsage, UsageLine } from "../components/ChatMeters";
@@ -93,6 +95,7 @@ export function AssistantPage() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [route, setRoute] = useState<Route | null>(null);
   const [side, setSide] = useState(false);
+  const [quick, setQuick] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -234,6 +237,9 @@ export function AssistantPage() {
       : `${ENGINES.find((e) => e.id === engine)?.label ?? ""}${state?.prefs.cli_model ? ` · ${state.prefs.cli_model}` : ""}`;
   const mode = MODES.find((m) => m.id === state?.prefs.mode)?.label ?? "";
   const effort = EFFORTS.find((e) => e.id === state?.prefs.effort)?.label ?? "";
+  // Sul telefono la riga è stretta: solo modello ed efficienza.
+  const shortModel =
+    engine === "api" ? model.replace(/^Claude /, "") : state?.prefs.cli_model || (ENGINES.find((e) => e.id === engine)?.label ?? "");
 
   const list = (
     <aside className={cx("flex min-h-0 flex-col border-line md:border-r", side ? "flex" : "hidden md:flex")}>
@@ -307,8 +313,21 @@ export function AssistantPage() {
               )}
             </h1>
             {ready && (
-              <p className="truncate text-label-sm text-muted">
-                {model} · {mode} · efficienza {effort.toLowerCase()}
+              <p className="flex min-w-0 items-center text-label-sm text-muted">
+                <button
+                  type="button"
+                  className="-mx-1 inline-flex min-w-0 items-center gap-0.5 rounded px-1 hover:bg-subtle hover:text-fg"
+                  onClick={() => setQuick(true)}
+                  title="Cambia modello ed efficienza"
+                >
+                  <span className="truncate sm:hidden">
+                    {shortModel} · {effort.toLowerCase()}
+                  </span>
+                  <span className="hidden truncate sm:inline">
+                    {model} · efficienza {effort.toLowerCase()} · {mode}
+                  </span>
+                  <ChevronDown size={12} className="shrink-0" />
+                </button>
                 {route === "device" && (
                   <span className="ml-2 inline-flex items-center gap-1 text-warning-text">
                     <CloudOff size={12} /> server spento: diretto a Claude
@@ -327,6 +346,7 @@ export function AssistantPage() {
             <Settings2 size={18} />
           </Link>
         </header>
+        {quick && <AiQuickPrefs onClose={() => setQuick(false)} />}
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           {!ready ? (
