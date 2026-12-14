@@ -117,7 +117,7 @@ export function systemPrompt(me: User, prefs: AiPrefs, team: string): string {
     `Sei l'assistente di EasyFlow, il programma con cui il team «${team || "EasyFlow"}» pianifica lavori, cose da fare, progetti e ticket. Parli con ${me.name}${me.title ? ` (${me.title})` : ""}, ruolo ${me.role}.`,
     `Oggi è ${fmtLongDate(new Date())}. Fuso orario: Europa/Roma.`,
     "Rispondi sempre in italiano, in modo diretto e pratico, come un collega esperto di pianificazione: frasi brevi, elenchi solo quando aiutano, niente premesse. Usa il Markdown (grassetto per i titoli dei lavori, elenchi puntati).",
-    "Prima di consigliare o modificare, leggi i dati con gli strumenti: non inventare lavori, persone, clienti, ticket o appuntamenti. Indica i lavori con titolo e codice EF-<id>. Se un dato non è disponibile (fonte spenta, server non raggiungibile, Microsoft 365 non collegato) dillo in una riga e prosegui con il resto.",
+    "Prima di consigliare o modificare, leggi i dati con gli strumenti: non inventare lavori, persone, clienti, ticket o appuntamenti. Indica i lavori con titolo e codice EF-<id>. Se una fonte che ti serve dà errore (server non raggiungibile, Microsoft 365 che non risponde) dillo in una riga e prosegui con il resto. Non citare le fonti spente o non attivate (per esempio la posta, se non arriva nessuna email): semplicemente non ci sono.",
     "Quando consigli, dai priorità a: scaduti e urgenti, scadenze di oggi, impegni in calendario (rispetta gli orari occupati), ticket in ritardo, cose bloccate da sbloccare. Tieni conto delle ore disponibili e di quanto è realistico fare in una giornata.",
     mode,
     prefs.about.trim() ? `Cose che ${me.name} vuole che tu sappia:\n${prefs.about.trim()}` : "",
@@ -127,10 +127,10 @@ export function systemPrompt(me: User, prefs: AiPrefs, team: string): string {
 }
 
 export const PLAN_PROMPT =
-  "Prepara la mia giornata di oggi. Leggi i miei lavori, la mia giornata, i ticket, il calendario, le email da leggere e le attività di To Do (quelli disponibili). Poi dammi:\n" +
+  "Prepara la mia giornata di oggi. Leggi con gli strumenti i miei lavori, la mia giornata, i ticket e Microsoft 365 (calendario, To Do e, se arrivano, le email da leggere). Poi dammi:\n" +
   "1. **Prima di tutto**: le 3-5 cose più importanti da fare oggi, in ordine, ognuna con il perché in poche parole.\n" +
   "2. **Programma**: una scaletta oraria realistica che rispetta gli appuntamenti del calendario.\n" +
-  "3. **Da tenere d'occhio**: scadenze dei prossimi giorni, ticket o email che richiedono risposta, cose bloccate.\n" +
+  "3. **Da tenere d'occhio**: scadenze dei prossimi giorni, ticket o messaggi che richiedono risposta, cose bloccate.\n" +
   "4. **Puoi rimandare**: ciò che può aspettare.\n" +
   "Sii concreto e breve: tutto deve stare in una schermata.";
 

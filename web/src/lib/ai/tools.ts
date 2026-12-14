@@ -413,7 +413,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "calendario_email_todo",
     description:
-      "Da Microsoft 365 di chi ti parla: appuntamenti del calendario (da oggi per N giorni), email non lette recenti e attività aperte di To Do. Gli eventi con da_easyflow=true sono lavori di EasyFlow già in calendario.",
+      "Da Microsoft 365 di chi ti parla: appuntamenti del calendario (da oggi per N giorni), attività aperte di To Do e, solo se l'amministratore ha attivato la lettura della posta, email non lette recenti. Gli eventi con da_easyflow=true sono lavori di EasyFlow già in calendario.",
     input_schema: obj({ giorni: { type: "integer", description: "1-14, predefinito 1" } }),
     describe: () => "Lettura di calendario, email e To Do",
     run: async (input, { me }) => {

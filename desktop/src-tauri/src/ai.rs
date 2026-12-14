@@ -603,6 +603,9 @@ async fn claude_turn(
     cmd.stdin(Stdio::piped());
     cmd.args(["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
     cmd.arg("--mcp-config").arg(&mcp).arg("--strict-mcp-config");
+    // Niente impostazioni personali di Claude Code (~/.claude/settings.json): i loro hook e plugin (per esempio la
+    // memoria di EasyIsland) entrerebbero nelle risposte di EasyFlow. L'accesso con l'abbonamento resta.
+    cmd.args(["--setting-sources", "project"]);
     // Solo gli strumenti di EasyFlow: il resto (file, comandi) è rifiutato senza chiedere.
     cmd.args(["--permission-mode", "dontAsk", "--allowedTools", "mcp__easyflow"]);
     cmd.args(["--disallowedTools", "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"]);

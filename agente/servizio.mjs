@@ -253,6 +253,8 @@ function turnoClaude(r, manda, fine) {
     "--disallowedTools", NEGATI.join(","),
     "--mcp-config", JSON.stringify(mcp),
     "--strict-mcp-config",
+    // Niente impostazioni personali (hook, plugin): solo quello che passa EasyFlow.
+    "--setting-sources", "project",
     "--append-system-prompt", sistema(r),
   ];
   if (r.sessione && ID.test(r.sessione.replace(/-/g, ""))) args.push("--resume", r.sessione);
