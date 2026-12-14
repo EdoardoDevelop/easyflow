@@ -231,6 +231,8 @@ pub struct AuthParams {
     // Solo per il modulo di accesso.
     email: Option<String>,
     password: Option<String>,
+    /// Codice della verifica in due passaggi.
+    otp: Option<String>,
     azione: Option<String>,
 }
 
@@ -318,6 +320,7 @@ crearli e aggiornarli, commentare, aggiungere attività e registrare ore, con i 
 {h1}{h2}{h3}{h4}{h5}{h6}{h7}
 <label>Email<input type="email" name="email" autocomplete="username" required autofocus value="{email}"></label>
 <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+<label>Codice di verifica<input type="text" name="otp" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" autocomplete="one-time-code" placeholder="6 cifre dell'app di autenticazione" required></label>
 <div class="row">
 <button type="submit" name="azione" value="consenti" class="primary">Accedi e consenti</button>
 <button type="submit" name="azione" value="annulla" formnovalidate>Annulla</button>
@@ -350,7 +353,7 @@ main{{background:var(--card);border:1px solid var(--line);border-radius:12px;max
 .brand{{display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:18px}}.logo{{width:28px;height:28px;display:block}}
 h1{{font-size:19px;margin:0 0 10px}}p{{margin:0 0 12px}}.muted{{color:var(--muted);font-size:13px}}
 .err{{background:var(--errbg);color:var(--err);border-radius:8px;padding:8px 12px;font-size:14px}}
-label{{display:block;font-size:13px;font-weight:600;margin:14px 0 0}}input[type=email],input[type=password]{{display:block;width:100%;margin-top:4px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;font:inherit}}
+label{{display:block;font-size:13px;font-weight:600;margin:14px 0 0}}input[type=email],input[type=password],input[type=text]{{display:block;width:100%;margin-top:4px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;font:inherit}}
 .row{{display:flex;gap:8px;margin-top:20px;flex-wrap:wrap}}button{{padding:10px 16px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer}}
 button.primary{{background:var(--primary);border-color:var(--primary);color:#fff}}
 </style></head><body><main><div class="brand"><svg class='logo' viewBox='0 0 64 64' aria-hidden='true'><rect width='64' height='64' rx='14' fill='#2563EB'/><rect x='14' y='15' width='34' height='8' rx='4' fill='#fff'/><rect x='14' y='28' width='22' height='8' rx='4' fill='#fff'/><rect x='24' y='41' width='26' height='8' rx='4' fill='#BFDBFE'/></svg>EasyFlow</div>{body}</main></body></html>"#
@@ -414,6 +417,23 @@ pub async fn authorize_submit(State(s): State<AppState>, headers: HeaderMap, For
         return login_page(&client, &redirect, &p, Some("Email o password non corretti."));
     };
     attempts().lock().unwrap_or_else(|e| e.into_inner()).remove(&email);
+    // Secondo passaggio: qui si accetta solo una verifica già configurata (la si configura accedendo a EasyFlow).
+    use crate::otp::Outcome;
+    let msg = match crate::otp::check(&s, user_id, p.otp.as_deref(), false).await {
+        Ok(Outcome::Passed) => None,
+        Ok(Outcome::NotConfigured | Outcome::Setup { .. }) => {
+            Some("Prima configura la verifica in due passaggi accedendo a EasyFlow (app o sito), poi riprova.")
+        }
+        Ok(Outcome::Required | Outcome::Wrong) => Some("Codice di verifica non valido."),
+        Ok(Outcome::Blocked) => Some("Troppi codici sbagliati: riprova tra un quarto d'ora."),
+        Err(e) => {
+            tracing::error!("verifica in due passaggi: {e:#}");
+            Some("Errore del server: riprova.")
+        }
+    };
+    if let Some(m) = msg {
+        return login_page(&client, &redirect, &p, Some(m));
+    }
 
     let _ = sqlx::query("DELETE FROM oauth_codes WHERE expires_at < ?").bind(ts(Utc::now())).execute(&s.db).await;
     let code = new_secret("efa_");

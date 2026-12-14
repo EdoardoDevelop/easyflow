@@ -29,6 +29,7 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/me", get(me))
         .route("/users", get(list_users).post(create_user))
         .route("/users/{id}", patch(update_user))
+        .route("/users/{id}/otp-reset", post(reset_otp))
         .route("/customers", get(crate::customers::list).post(crate::customers::create))
         .route("/customers/{id}", patch(crate::customers::update).delete(crate::customers::delete))
         .route("/categories", get(crate::categories::list).post(crate::categories::create))
@@ -271,9 +272,11 @@ pub struct User {
     pub active: bool,
     /// Chiave della tavolozza delle persone (vuoto = automatico).
     pub color: String,
+    /// Verifica in due passaggi configurata.
+    pub otp: bool,
 }
 
-pub(crate) const USER_COLS: &str = "id, name, email, role, title, capacity_hours, active, color";
+pub(crate) const USER_COLS: &str = "id, name, email, role, title, capacity_hours, active, color, (totp_secret IS NOT NULL) AS otp";
 
 /// Colori ammessi per le persone: gli stessi di `PERSON_COLORS` in web/src/lib/labels.ts.
 const PERSON_COLORS: &[&str] = &["", "blue", "violet", "teal", "amber", "pink", "cyan", "green", "red", "orange", "slate"];
@@ -327,31 +330,53 @@ async fn setup(State(s): State<AppState>, Json(b): Json<SetupBody>) -> AppResult
     if b.demo {
         demo::seed(&s.db, id).await?;
     }
-    let token = auth::create_session(&s, id).await?;
-    let cookie = auth::session_cookie(&s, &token, auth::SESSION_DAYS * 86400);
-    let user = load_user(&s.db, id).await?;
-    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "user": user, "token": token }))))
+    // Niente sessione senza il secondo passaggio: si configura subito la verifica, poi si accede con il codice.
+    second_factor(&s, id, b.email.trim(), None).await.map(Json)
+}
+
+/// Secondo passaggio dell'accesso: `Null` se il codice è giusto, altrimenti la risposta da dare al posto della
+/// sessione (serve il codice, oppure la verifica è da configurare con il codice QR).
+async fn second_factor(s: &AppState, id: i64, email: &str, code: Option<&str>) -> AppResult<Value> {
+    use crate::otp::Outcome;
+    match crate::otp::check(s, id, code, true).await? {
+        Outcome::Passed => Ok(Value::Null),
+        Outcome::Required => Ok(json!({ "otp": "required" })),
+        Outcome::Setup { secret } => {
+            let uri = crate::otp::uri(&secret, email);
+            Ok(json!({ "otp": "setup", "secret": secret, "qr": crate::otp::qr_svg(&uri), "uri": uri }))
+        }
+        Outcome::NotConfigured => Err(AppError::Unauthorized),
+        Outcome::Wrong => Err(bad("Codice non valido: controlla l'app di autenticazione e riprova")),
+        Outcome::Blocked => Err(bad("Troppi codici sbagliati: riprova tra un quarto d'ora")),
+    }
 }
 
 #[derive(Deserialize)]
 struct LoginBody {
     email: String,
     password: String,
+    /// Codice a 6 cifre della verifica in due passaggi (secondo invio, con la stessa password).
+    #[serde(default)]
+    code: Option<String>,
 }
 
-async fn login(State(s): State<AppState>, Json(b): Json<LoginBody>) -> AppResult<impl IntoResponse> {
+async fn login(State(s): State<AppState>, Json(b): Json<LoginBody>) -> AppResult<axum::response::Response> {
     let row: Option<(i64, String, bool)> =
         sqlx::query_as("SELECT id, password_hash, active FROM users WHERE email = ?").bind(b.email.trim()).fetch_optional(&s.db).await?;
     let (id, hash, active) = row.ok_or(AppError::Unauthorized)?;
     if !active || !auth::verify_password(&b.password, &hash) {
         return Err(AppError::Unauthorized);
     }
+    let pending = second_factor(&s, id, b.email.trim(), b.code.as_deref()).await?;
+    if !pending.is_null() {
+        return Ok(Json(pending).into_response());
+    }
     sqlx::query("DELETE FROM mutations WHERE created_at < datetime('now', '-30 days')").execute(&s.db).await?;
     sqlx::query("DELETE FROM sessions WHERE expires_at < ?").bind(Utc::now().to_rfc3339()).execute(&s.db).await?;
     let token = auth::create_session(&s, id).await?;
     let cookie = auth::session_cookie(&s, &token, auth::SESSION_DAYS * 86400);
     let user = load_user(&s.db, id).await?;
-    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "user": user, "token": token }))))
+    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "user": user, "token": token }))).into_response())
 }
 
 async fn logout(State(s): State<AppState>, headers: HeaderMap) -> AppResult<impl IntoResponse> {
@@ -478,6 +503,16 @@ async fn update_user(State(s): State<AppState>, u: CurrentUser, Path(id): Path<i
     if !f.active {
         sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(id).execute(&s.db).await?;
     }
+    Ok(Json(load_user(&s.db, id).await?))
+}
+
+/// L'amministratore toglie la verifica in due passaggi a una persona (telefono perso o cambiato): la persona esce da
+/// tutti i dispositivi e al prossimo accesso la configura di nuovo.
+async fn reset_otp(State(s): State<AppState>, u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<User>> {
+    u.require_admin()?;
+    load_user(&s.db, id).await?;
+    crate::otp::reset(&s, id).await?;
+    tracing::warn!("verifica in due passaggi azzerata per l'utente {id} dall'amministratore {}", u.id);
     Ok(Json(load_user(&s.db, id).await?))
 }
 

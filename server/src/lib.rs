@@ -18,6 +18,7 @@ pub mod mcp;
 pub mod mentions;
 pub mod push;
 pub mod oauth;
+pub mod otp;
 pub mod recurrence;
 pub mod tokens;
 pub mod error;
@@ -131,6 +132,16 @@ pub fn router(state: AppState, cors_origins: &[String]) -> Router {
 /// Avvia il server e restituisce l'indirizzo effettivo e il task in esecuzione.
 pub async fn start(cfg: Config) -> anyhow::Result<(SocketAddr, tokio::task::JoinHandle<()>)> {
     let db = open_db(&cfg.db_path).await?;
+    // Accesso di emergenza (telefono perso, nessun altro amministratore): `EASYFLOW_RESET_OTP=email` toglie a quella
+    // persona la verifica in due passaggi, che la configura di nuovo al prossimo accesso. Poi va tolta la variabile.
+    if let Ok(email) = env("RESET_OTP") {
+        let email = email.trim().to_lowercase();
+        let r = sqlx::query("UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_last_step = 0 WHERE lower(email) = ?")
+            .bind(&email)
+            .execute(&db)
+            .await?;
+        tracing::warn!("EASYFLOW_RESET_OTP: verifica in due passaggi azzerata per {} utente/i: togli la variabile", r.rows_affected());
+    }
     let files_dir = cfg.db_path.parent().map(|p| p.join("attachments")).unwrap_or_else(|| PathBuf::from("attachments"));
     push::spawn(db.clone());
     zammad::spawn(db.clone(), files_dir.clone());

@@ -24,6 +24,8 @@ import {
   Plus,
   RefreshCw,
   Server,
+  ShieldCheck,
+  ShieldOff,
   SlidersHorizontal,
   Tags,
   Trash2,
@@ -246,6 +248,17 @@ function ProfileSection() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div>
+            <div className="font-medium">Verifica in due passaggi</div>
+            <div className="text-body-sm text-muted">
+              All'accesso serve anche il codice dell'app di autenticazione. Se cambi telefono, chiedi all'amministratore di azzerarla.
+            </div>
+          </div>
+          <span className={`inline-flex items-center gap-1.5 text-body-sm ${me.otp ? "text-success" : "text-muted"}`}>
+            <ShieldCheck size={16} /> {me.otp ? "Attiva" : "Da configurare al prossimo accesso"}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div>
             <div className="font-medium">Tema</div>
             <div className="text-body-sm text-muted">Vale per questo dispositivo.</div>
           </div>
@@ -319,6 +332,7 @@ function PeopleSection() {
   const [invite, setInvite] = useState(false);
   const [pwFor, setPwFor] = useState<User | null>(null);
   const updUser = useAction(({ id, ...body }: { id: number } & Partial<User>) => api.patch(`/users/${id}`, body));
+  const resetOtp = useAction((id: number) => api.post(`/users/${id}/otp-reset`));
   const [showOff, setShowOff] = useState(false);
   const inactive = L.users.filter((u) => !u.active).length;
   const users = L.users.filter((u) => showOff || u.active);
@@ -366,6 +380,15 @@ function PeopleSection() {
                           {u.name} {u.id === me.id && <span className="text-body-sm text-muted">(tu)</span>}
                         </div>
                         <div className="text-body-sm text-muted">{u.email}</div>
+                        {u.otp ? (
+                          <div className="flex items-center gap-1 text-label-sm whitespace-nowrap text-success" title="Verifica in due passaggi attiva">
+                            <ShieldCheck size={12} /> 2FA attiva
+                          </div>
+                        ) : (
+                          <div className="text-label-sm whitespace-nowrap text-muted" title="La verifica in due passaggi si configura al prossimo accesso">
+                            2FA al prossimo accesso
+                          </div>
+                        )}
                       </div>
                     </div>
                   </td>
@@ -424,7 +447,29 @@ function PeopleSection() {
                       <span className="text-body-sm">{u.active ? "Attivo" : "Disattivato"}</span>
                     )}
                   </td>
-                  <td className="td text-right">
+                  <td className="td text-right whitespace-nowrap">
+                    {admin && u.otp && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        title={`Azzera la verifica in due passaggi di ${u.name}`}
+                        aria-label={`Azzera la verifica in due passaggi di ${u.name}`}
+                        onClick={async () => {
+                          const self = u.id === me.id;
+                          if (
+                            await ask({
+                              title: `Azzerare la verifica di ${self ? "te stesso" : u.name}?`,
+                              message: `${self ? "Uscirai" : "Uscirà"} da tutti i dispositivi e al prossimo accesso ${self ? "configurerai" : "configurerà"} di nuovo l'app di autenticazione (per esempio dopo un cambio di telefono).`,
+                              confirmLabel: "Azzera",
+                              danger: true,
+                            })
+                          )
+                            resetOtp.mutate(u.id, { onSuccess: () => toast("Verifica in due passaggi azzerata") });
+                        }}
+                      >
+                        <ShieldOff size={14} />
+                      </Button>
+                    )}
                     {(admin || u.id === me.id) && (
                       <Button size="sm" variant="ghost" title={u.id === me.id ? "Cambia la tua password" : `Imposta la password di ${u.name}`} onClick={() => setPwFor(u)}>
                         <KeyRound size={14} /> Password

@@ -39,16 +39,29 @@ async fn app() -> App {
     // Cartella propria per ogni prova: accanto agli allegati EasyFlow tiene anche `update/`.
     let files_dir = std::env::temp_dir().join(format!("easyflow-test-{}", uuid::Uuid::new_v4().simple())).join("attachments");
     let router = easyflow_server::router(easyflow_server::AppState { db, secure_cookies: false, files_dir: files_dir.clone() }, &[]);
+    let pw = password();
     let (st, v) = call(
         &router,
         "POST",
         "/api/setup",
         None,
-        Some(json!({ "name": "Admin Prova", "email": "admin@prova.test", "password": password(), "team_name": "Prova", "demo": false })),
+        Some(json!({ "name": "Admin Prova", "email": "admin@prova.test", "password": pw, "team_name": "Prova", "demo": false })),
     )
     .await;
     assert_eq!(st, StatusCode::OK, "setup: {v}");
-    App { router, admin: v["token"].as_str().unwrap().to_string(), path, files_dir }
+    // La configurazione non apre la sessione: si configura la verifica in due passaggi, poi si accede con il codice.
+    assert_eq!(v["otp"], "setup", "setup: {v}");
+    assert!(v.get("token").is_none());
+    let admin = login_with_code(&router, "admin@prova.test", &pw, v["secret"].as_str().unwrap()).await;
+    App { router, admin, path, files_dir }
+}
+
+/// Accesso con la verifica già proposta: codice dell'intervallo attuale calcolato dal segreto.
+async fn login_with_code(router: &Router, email: &str, pw: &str, secret: &str) -> String {
+    let code = easyflow_server::otp::code_at(secret, easyflow_server::otp::now_step()).unwrap();
+    let (st, v) = call(router, "POST", "/api/auth/login", None, Some(json!({ "email": email, "password": pw, "code": code }))).await;
+    assert_eq!(st, StatusCode::OK, "login con codice: {v}");
+    v["token"].as_str().expect("sessione dopo il codice").to_string()
 }
 
 async fn send(
@@ -99,7 +112,9 @@ impl App {
         let u = self.ok("POST", "/api/users", Some(json!({ "name": "Membro Prova", "email": email, "password": pw }))).await;
         let (st, v) = call(&self.router, "POST", "/api/auth/login", None, Some(json!({ "email": email, "password": pw }))).await;
         assert_eq!(st, StatusCode::OK, "login: {v}");
-        (u["id"].as_i64().unwrap(), v["token"].as_str().unwrap().to_string())
+        assert_eq!(v["otp"], "setup", "primo accesso: {v}");
+        let token = login_with_code(&self.router, email, &pw, v["secret"].as_str().unwrap()).await;
+        (u["id"].as_i64().unwrap(), token)
     }
 
     async fn item(&self, body: Value) -> i64 {
@@ -1823,4 +1838,51 @@ async fn assistente_conversazioni_uguali_su_ogni_dispositivo() {
         .await;
     assert_eq!(a.ok("GET", "/api/ai/plan", None).await["text"], "Prima la VPN");
     assert_eq!(call(&a.router, "GET", "/api/ai/plan", Some(&member), None).await.1, Value::Null);
+}
+
+#[tokio::test]
+async fn verifica_in_due_passaggi() {
+    let a = app().await;
+    let pw = password();
+    let email = "otp@prova.test";
+    let u = a.ok("POST", "/api/users", Some(json!({ "name": "Otp Prova", "email": email, "password": pw }))).await;
+    assert_eq!(u["otp"], false);
+    let login = |body: Value| call(&a.router, "POST", "/api/auth/login", None, Some(body));
+
+    // Primo accesso: la password giusta non basta, si propone il segreto con il codice QR.
+    let (st, v) = login(json!({ "email": email, "password": pw })).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["otp"], "setup");
+    assert!(v["qr"].as_str().unwrap().contains("<svg"));
+    assert!(v["uri"].as_str().unwrap().starts_with("otpauth://totp/EasyFlow:"));
+    let secret = v["secret"].as_str().unwrap().to_string();
+    // Codice sbagliato: niente sessione e la verifica resta da configurare.
+    let (st, v) = login(json!({ "email": email, "password": pw, "code": "000000" })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+    // Password sbagliata con un codice giusto: rifiutata.
+    let code = easyflow_server::otp::code_at(&secret, easyflow_server::otp::now_step()).unwrap();
+    let (st, _) = login(json!({ "email": email, "password": "sbagliata", "code": code })).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let token = login_with_code(&a.router, email, &pw, &secret).await;
+    let (st, me) = call(&a.router, "GET", "/api/auth/me", Some(&token), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(me["otp"], true);
+
+    // Accessi successivi: serve il codice, e lo stesso codice non vale due volte.
+    let (st, v) = login(json!({ "email": email, "password": pw })).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v, json!({ "otp": "required" }));
+    let (st, _) = login(json!({ "email": email, "password": pw, "code": code })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Solo l'amministratore la azzera: la persona esce e la riconfigura.
+    let (st, _) = call(&a.router, "POST", &format!("/api/users/{}/otp-reset", u["id"]), Some(&token), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let r = a.ok("POST", &format!("/api/users/{}/otp-reset", u["id"]), None).await;
+    assert_eq!(r["otp"], false);
+    let (st, _) = call(&a.router, "GET", "/api/auth/me", Some(&token), None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (_, v) = login(json!({ "email": email, "password": pw })).await;
+    assert_eq!(v["otp"], "setup");
+    assert_ne!(v["secret"].as_str().unwrap(), secret);
 }

@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { Download, Server, WifiOff } from "lucide-react";
+import { Download, Server, ShieldCheck, WifiOff } from "lucide-react";
 import { Logo } from "../components/Logo";
 import { VpnRetry } from "../components/Vpn";
 import { ApiError } from "../lib/api";
 import { DESKTOP_DOWNLOAD_PATH, isDesktop, normalizeServer, serverLabel, serverUrl, setServerUrl } from "../lib/config";
-import { initSession, login, resetForServerChange, setup } from "../lib/local/sync";
+import { initSession, login, resetForServerChange, setup, type OtpChallenge } from "../lib/local/sync";
 import { Button, ErrorBox, Field } from "../components/ui";
 
 function Shell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
@@ -56,24 +56,113 @@ export async function changeServer() {
   await initSession();
 }
 
-export function Login({ expired = false }: { expired?: boolean }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+/**
+ * Secondo passaggio dell'accesso. Al primo accesso si configura la verifica: codice QR da inquadrare con l'app di
+ * autenticazione (o il codice da scrivere a mano), poi il primo codice a 6 cifre la attiva e apre la sessione.
+ */
+function OtpStep({ email, password, challenge, onBack }: { email: string; password: string; challenge: OtpChallenge; onBack: () => void }) {
+  const [code, setCode] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const setupMode = challenge.otp === "setup";
+  const digits = code.replace(/\D/g, "");
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await login(email, password);
+      // Se il server chiede ancora il secondo passaggio, il codice non è stato accettato.
+      if (await login(email, password, digits)) setError(new Error("Codice non accettato: riprova"));
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 401 ? new Error("Accesso non più valido: torna indietro e accedi di nuovo") : err);
+      setCode("");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Shell
+      title={setupMode ? "Configura la verifica in due passaggi" : "Verifica in due passaggi"}
+      subtitle={
+        setupMode
+          ? "Per proteggere l'account, oltre alla password serve un codice che cambia ogni 30 secondi."
+          : "Scrivi il codice a 6 cifre dell'app di autenticazione."
+      }
+    >
+      <form onSubmit={submit} className="space-y-4">
+        {challenge.otp === "setup" && (
+          <div className="space-y-3 text-body-md">
+            <p>
+              1. Apri un'app di autenticazione sul telefono (Microsoft Authenticator, Google Authenticator o simili) e inquadra il codice
+              QR.
+            </p>
+            {challenge.qr && (
+              <img
+                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(challenge.qr)}`}
+                alt="Codice QR per l'app di autenticazione"
+                className="mx-auto size-48 rounded-md border border-line bg-white p-1"
+              />
+            )}
+            <details className="text-body-sm text-muted">
+              <summary className="cursor-pointer">Non riesci a inquadrarlo? Scrivi la chiave a mano</summary>
+              <p className="mt-2 font-mono text-body-md break-all text-fg select-all">
+                {challenge.secret.replace(/(.{4})/g, "$1 ").trim()}
+              </p>
+              <p className="mt-1">Account: {email} · tipo: basato sul tempo</p>
+            </details>
+            <p>2. Scrivi qui il codice a 6 cifre che compare nell'app.</p>
+          </div>
+        )}
+        <Field label="Codice di verifica">
+          <input
+            className="input text-center font-mono text-headline-md tracking-[0.3em]"
+            autoFocus
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={7}
+            placeholder="000000"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+        </Field>
+        <ErrorBox error={error} />
+        <Button variant="primary" className="w-full" disabled={busy || digits.length !== 6}>
+          <ShieldCheck size={16} /> {setupMode ? "Attiva e accedi" : "Verifica"}
+        </Button>
+        <p className="text-center text-body-sm text-muted">
+          {setupMode ? "Senza telefono? " : "Telefono perso o cambiato? Chiedi all'amministratore di azzerare la verifica. "}
+          <button type="button" className="text-primary hover:underline" onClick={onBack}>
+            Torna indietro
+          </button>
+        </p>
+      </form>
+    </Shell>
+  );
+}
+
+export function Login({ expired = false }: { expired?: boolean }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      setChallenge(await login(email, password));
     } catch (err) {
       setError(err instanceof ApiError && err.status === 401 ? new Error("Email o password non corretti") : err);
     } finally {
       setBusy(false);
     }
   };
+
+  if (challenge) return <OtpStep email={email} password={password} challenge={challenge} onBack={() => setChallenge(null)} />;
 
   return (
     <Shell
@@ -113,6 +202,7 @@ export function Setup() {
   const [f, setF] = useState({ name: "", email: "", password: "", confirm: "", title: "", team_name: "IT Ops", demo: true });
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
   const set = (k: keyof typeof f, v: string | boolean) => setF((s) => ({ ...s, [k]: v }));
 
   const submit = async (e: React.FormEvent) => {
@@ -121,13 +211,18 @@ export function Setup() {
     setBusy(true);
     setError(null);
     try {
-      await setup(f);
+      setChallenge(await setup(f));
     } catch (err) {
       setError(err);
     } finally {
       setBusy(false);
     }
   };
+
+  // Workspace creato: l'amministratore configura subito la verifica in due passaggi ed entra. Tornando indietro si
+  // passa all'accesso normale, che la propone di nuovo.
+  if (challenge)
+    return <OtpStep email={f.email.trim()} password={f.password} challenge={challenge} onBack={() => window.location.reload()} />;
 
   return (
     <Shell title="Configura il workspace" subtitle="Primo avvio: crea l'account amministratore del team.">

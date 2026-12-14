@@ -20,6 +20,10 @@ futures-util = { version = "0.3", default-features = false }
 axum = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
 hkdf = "0.12"
+# Verifica in due passaggi (TOTP, RFC 6238) e codice QR per configurarla.
+hmac = "0.12"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+sha1 = "0.10"
 mime_guess = "2"
 # Notifiche push: cifratura RFC 8291 e firma VAPID (ES256).
 p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }

@@ -560,14 +560,24 @@ async function startSession(user: User, token: string) {
   await syncNow({ full: outbox.length === 0 });
 }
 
-export async function login(email: string, password: string) {
-  const r = await net<{ user: User; token: string }>("POST", "/auth/login", { email, password });
+/** Secondo passaggio dell'accesso: serve il codice, oppure la verifica è da configurare con il codice QR. */
+export type OtpChallenge = { otp: "required" } | { otp: "setup"; secret: string; qr: string | null; uri: string };
+
+/**
+ * Accesso. Senza `code` il server chiede il secondo passaggio (codice dell'app di autenticazione, o la sua
+ * configurazione al primo accesso): la sessione si apre solo con il codice giusto. Restituisce la richiesta del
+ * server, oppure `null` quando l'accesso è fatto.
+ */
+export async function login(email: string, password: string, code?: string): Promise<OtpChallenge | null> {
+  const r = await net<{ user: User; token: string } | OtpChallenge>("POST", "/auth/login", { email, password, code });
+  if ("otp" in r) return r;
   await startSession(r.user, r.token);
+  return null;
 }
 
-export async function setup(body: Record<string, unknown>) {
-  const r = await net<{ user: User; token: string }>("POST", "/setup", body);
-  await startSession(r.user, r.token);
+/** Primo avvio: crea l'amministratore; l'accesso si completa configurando la verifica in due passaggi. */
+export async function setup(body: Record<string, unknown>): Promise<OtpChallenge> {
+  return net<OtpChallenge>("POST", "/setup", body);
 }
 
 /** Esce e cancella i dati locali di questo dispositivo. */

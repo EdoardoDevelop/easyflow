@@ -29,6 +29,8 @@ export interface User {
   active: boolean;
   /** Colore scelto (chiave di PERSON_COLORS in labels.ts); vuoto o assente = automatico. */
   color?: string;
+  /** Verifica in due passaggi configurata. */
+  otp?: boolean;
 }
 
 export interface Customer {
