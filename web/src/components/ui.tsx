@@ -375,10 +375,10 @@ export function Card({
   tone?: Tone;
 }) {
   return (
-    <section className={cx("card", className)}>
+    <section className={cx("card min-w-0", className)}>
       {title && (
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <h2 className="flex items-center gap-2 text-title-sm font-semibold">
+          <h2 className="flex min-w-0 items-center gap-2 text-title-sm font-semibold">
             {icon && <IconTile icon={icon} tone={tone} size={24} />}
             {title}
           </h2>

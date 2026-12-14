@@ -99,28 +99,38 @@ export function DayPlanCard({
   const text = busy ? live : (current?.text ?? "");
 
   const actions = (
-    <div className="flex items-center gap-1">
+    <div className="flex shrink-0 items-center gap-1">
       {current && onContinue && !busy && (
         <Button
           size="sm"
           variant="ghost"
+          aria-label="Continua nella chat"
+          title="Continua nella chat"
           onClick={async () => {
             await saveChat(me.id, current.conv);
             onContinue(current.conv);
           }}
         >
-          <MessageSquare size={14} /> Continua nella chat
+          <MessageSquare size={14} /> <span className="hidden sm:inline">Continua nella chat</span>
         </Button>
       )}
-      <Button size="sm" variant="ghost" onClick={() => void generate()} disabled={busy} aria-label="Rigenera">
-        <RefreshCw size={14} className={busy ? "animate-spin" : undefined} /> {busy ? "Preparo…" : current ? "Rigenera" : "Prepara"}
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => void generate()}
+        disabled={busy}
+        aria-label={current ? "Rigenera" : "Prepara"}
+        title={current ? "Rigenera" : "Prepara"}
+      >
+        <RefreshCw size={14} className={busy ? "animate-spin" : undefined} />{" "}
+        <span className={current && !busy ? "hidden sm:inline" : undefined}>{busy ? "Preparo…" : current ? "Rigenera" : "Prepara"}</span>
       </Button>
     </div>
   );
   const content = (
     <>
       {text ? (
-        <Markdown text={text} className="text-fg" />
+        <Markdown text={text} className="min-w-0 text-fg [overflow-wrap:anywhere]" />
       ) : busy ? (
         <p className="animate-pulse text-body-sm text-muted">Leggo lavori, ticket, calendario ed email…</p>
       ) : error ? (

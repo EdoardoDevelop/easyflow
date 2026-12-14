@@ -124,7 +124,7 @@ export function Dashboard() {
         />
       </div>
 
-      <div className="order-2 grid grid-cols-1 gap-6 lg:order-none xl:grid-cols-[1fr_360px]">
+      <div className="order-2 grid grid-cols-1 gap-6 lg:order-none xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-6">
           <Card
             icon={UserRound}

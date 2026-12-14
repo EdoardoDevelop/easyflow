@@ -513,6 +513,8 @@ impl Graph {
         if !st.is_success() {
             let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             let msg = v.pointer("/error/message").and_then(Value::as_str).unwrap_or_default();
+            let code = v.pointer("/error/code").and_then(Value::as_str).unwrap_or_default();
+            let msg = if code.is_empty() { msg.to_string() } else { format!("{code} {msg}").trim().to_string() };
             return Err(GErr::Other(match st.as_u16() {
                 401 => "Accesso a Microsoft 365 scaduto: ricollega l'account".into(),
                 403 => "Permessi mancanti in Microsoft 365 (calendario o attività): ricollega l'account e accetta i permessi".into(),
@@ -530,6 +532,22 @@ impl Graph {
 
     async fn get(&self, path: &str) -> Result<Value, String> {
         Ok(self.call(Method::GET, path, None).await?)
+    }
+
+    /// La prima richiesta che Graph accetta: le successive sono forme più semplici della stessa lettura, per i tenant o
+    /// le cassette che rifiutano filtri e ordinamenti (400). Se falliscono tutte, l'errore della prima.
+    async fn get_first(&self, paths: &[String]) -> Result<Value, String> {
+        let mut first = None;
+        for p in paths {
+            match self.get(p).await {
+                Ok(v) => return Ok(v),
+                Err(e) => {
+                    tracing::warn!("Microsoft Graph {}: {e}", p.split('?').next().unwrap_or_default());
+                    first.get_or_insert(e);
+                }
+            }
+        }
+        Err(first.unwrap_or_default())
     }
 
     /// Tutte le pagine di un elenco (`value` + `@odata.nextLink`), al massimo 20 pagine.
@@ -1361,13 +1379,16 @@ pub async fn context(State(s): State<AppState>, u: CurrentUser, Query(q): Query<
         Ok(g) => {
             let today = chrono::Local::now().date_naive();
             let (from, to) = (today.format("%Y-%m-%dT00:00:00"), (today + CDuration::days(days)).format("%Y-%m-%dT00:00:00"));
-            let path = format!(
-                "/me/calendarView?startDateTime={from}&endDateTime={to}&$top=100&$orderby=start/dateTime\
-                 &$select=subject,start,end,isAllDay,location,categories,showAs,isCancelled,organizer"
-            );
-            match g.get(&path).await {
+            let paths = [
+                format!(
+                    "/me/calendarView?startDateTime={from}&endDateTime={to}&$top=100&$orderby=start/dateTime\
+                     &$select=subject,start,end,isAllDay,location,categories,showAs,isCancelled,organizer"
+                ),
+                format!("/me/calendarView?startDateTime={from}&endDateTime={to}&$top=100"),
+            ];
+            match g.get_first(&paths).await {
                 Ok(v) => {
-                    let list: Vec<Value> = v["value"]
+                    let mut list: Vec<Value> = v["value"]
                         .as_array()
                         .into_iter()
                         .flatten()
@@ -1384,10 +1405,11 @@ pub async fn context(State(s): State<AppState>, u: CurrentUser, Query(q): Query<
                             })
                         })
                         .collect();
+                    list.sort_by(|a, b| a["inizio"].as_str().cmp(&b["inizio"].as_str()));
                     out.insert("calendario".into(), Value::Array(list));
                 }
                 Err(e) => {
-                    out.insert("calendario_errore".into(), e.into());
+                    out.insert("calendario_errore".into(), format!("Calendario: {e}").into());
                 }
             }
             let mut tasks = Vec::new();
@@ -1395,11 +1417,13 @@ pub async fn context(State(s): State<AppState>, u: CurrentUser, Query(q): Query<
                 Ok(lists) => {
                     for l in lists.iter().take(15) {
                         let Some(id) = l["id"].as_str() else { continue };
-                        let path = format!(
-                            "/me/todo/lists/{id}/tasks?$filter=status ne 'completed'&$top=50&$select=title,importance,dueDateTime,status"
-                        );
-                        if let Ok(v) = g.get(&path).await {
-                            for t in v["value"].as_array().into_iter().flatten() {
+                        let paths = [
+                            format!("/me/todo/lists/{id}/tasks?$filter=status ne 'completed'&$top=50&$select=title,importance,dueDateTime,status"),
+                            format!("/me/todo/lists/{id}/tasks?$top=100"),
+                        ];
+                        if let Ok(v) = g.get_first(&paths).await {
+                            let open = v["value"].as_array().into_iter().flatten().filter(|t| t["status"].as_str() != Some("completed"));
+                            for t in open.take(50) {
                                 tasks.push(json!({
                                     "elenco": text_of(l, "displayName", 80),
                                     "titolo": text_of(t, "title", 200),
@@ -1412,7 +1436,7 @@ pub async fn context(State(s): State<AppState>, u: CurrentUser, Query(q): Query<
                     out.insert("todo".into(), Value::Array(tasks));
                 }
                 Err(e) => {
-                    out.insert("todo_errore".into(), e.into());
+                    out.insert("todo_errore".into(), format!("To Do: {e}").into());
                 }
             }
         }
@@ -1425,30 +1449,46 @@ pub async fn context(State(s): State<AppState>, u: CurrentUser, Query(q): Query<
             Ok(g) => {
                 // Graph rifiuta $filter + $orderby (400 «restriction or sort order is too complex») se il campo dell'ordine
                 // non compare per primo anche nel filtro.
-                let path = "/me/mailFolders/inbox/messages?$filter=receivedDateTime ge 2000-01-01T00:00:00Z and isRead eq false\
-                            &$top=25&$orderby=receivedDateTime desc\
-                            &$select=subject,from,receivedDateTime,bodyPreview,importance,flag";
-                match g.get(path).await {
+                // Ultima forma: le più recenti senza filtro (l'elenco esce già dal più nuovo), le lette si tolgono qui.
+                let sel = "$select=subject,from,receivedDateTime,bodyPreview,importance,flag,isRead";
+                let paths = [
+                    format!(
+                        "/me/mailFolders/inbox/messages?$filter=receivedDateTime ge 2000-01-01T00:00:00Z and isRead eq false\
+                         &$top=25&$orderby=receivedDateTime desc&{sel}"
+                    ),
+                    format!("/me/mailFolders/inbox/messages?$filter=isRead eq false&$top=25&{sel}"),
+                    format!("/me/mailFolders/inbox/messages?$top=50&{sel}"),
+                ];
+                match g.get_first(&paths).await {
                     Ok(v) => {
-                        let list: Vec<Value> = v["value"]
+                        let mut list: Vec<(String, Value)> = v["value"]
                             .as_array()
                             .into_iter()
                             .flatten()
+                            .filter(|m| !m["isRead"].as_bool().unwrap_or(false))
                             .map(|m| {
-                                json!({
-                                    "oggetto": text_of(m, "subject", 200),
-                                    "da": m.pointer("/from/emailAddress/name").and_then(Value::as_str).unwrap_or_default(),
-                                    "ricevuta": m["receivedDateTime"].as_str().map(|t| t.chars().take(16).collect::<String>()),
-                                    "anteprima": text_of(m, "bodyPreview", 300),
-                                    "importante": m["importance"].as_str() == Some("high"),
-                                    "contrassegnata": m.pointer("/flag/flagStatus").and_then(Value::as_str) == Some("flagged"),
-                                })
+                                let at = m["receivedDateTime"].as_str().unwrap_or_default().to_string();
+                                (at, m)
+                            })
+                            .map(|(at, m)| {
+                                (
+                                    at,
+                                    json!({
+                                        "oggetto": text_of(m, "subject", 200),
+                                        "da": m.pointer("/from/emailAddress/name").and_then(Value::as_str).unwrap_or_default(),
+                                        "ricevuta": m["receivedDateTime"].as_str().map(|t| t.chars().take(16).collect::<String>()),
+                                        "anteprima": text_of(m, "bodyPreview", 300),
+                                        "importante": m["importance"].as_str() == Some("high"),
+                                        "contrassegnata": m.pointer("/flag/flagStatus").and_then(Value::as_str) == Some("flagged"),
+                                    }),
+                                )
                             })
                             .collect();
-                        out.insert("email_da_leggere".into(), Value::Array(list));
+                        list.sort_by(|a, b| b.0.cmp(&a.0));
+                        out.insert("email_da_leggere".into(), Value::Array(list.into_iter().take(25).map(|(_, m)| m).collect()));
                     }
                     Err(e) => {
-                        out.insert("email_errore".into(), e.into());
+                        out.insert("email_errore".into(), format!("Email: {e}").into());
                     }
                 }
             }
