@@ -1,13 +1,16 @@
-// «La mia giornata»: i lavori scelti per oggi, i suggerimenti presi dai propri lavori e quelli rimasti dai giorni
-// scorsi. Si aggiungono con il sole (qui, nel lavoro o nella Dashboard) o scrivendo una riga nuova.
+// «Oggi» (era Dashboard + La mia giornata): in alto la propria giornata, cioè i lavori scelti per oggi, quelli nel
+// calendario di oggi e quelli propri che non possono aspettare (scaduti, in scadenza oggi, urgenti), con suggerimenti
+// e rimasti dai giorni scorsi; sotto la panoramica del team (TeamOverview in Dashboard.tsx), che si può chiudere.
 
 import { Suspense, lazy, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { CalendarDays, ChevronRight, History, ListChecks, Plus, Sparkles, Sun, X } from "lucide-react";
+import { AlertTriangle, CalendarDays, ChevronRight, Clock, History, ListChecks, Plus, Sparkles, Sun, Users, X } from "lucide-react";
 import type { WorkItem } from "../lib/api";
-import { todayISO } from "../lib/dates";
-import { useCategories, useItems, useMe } from "../lib/hooks";
-import { itemCode } from "../lib/labels";
+import { fmtLongDate, greeting, todayISO } from "../lib/dates";
+import { useCategories, useItems, useLookups, useMe } from "../lib/hooks";
+import { firstName, itemCode } from "../lib/labels";
+import { useDialogs } from "../components/dialogs";
+import { TeamOverview } from "./Dashboard";
 import { addToMyDay, myDayView, removeFromMyDay, useMyDayEntries } from "../lib/myDay";
 import { CompleteCheck } from "../components/CompleteCheck";
 import { MyDayButton } from "../components/MyDayButton";
@@ -26,27 +29,29 @@ export function MyDay() {
   const entries = useMyDayEntries().data ?? [];
   const today = todayISO();
   const v = myDayView(items, entries, me.id, today);
+  const L = useLookups();
+  const { openLogTime } = useDialogs();
   const [showDone, setShowDone] = useState(false);
+  const [team, setTeam] = useTeamOpen();
   const total = v.open.length + v.done.length;
-  const date = new Date().toLocaleDateString("it-IT", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
 
   return (
-    <div className="mx-auto max-w-6xl">
-      <div className="mb-6 flex flex-wrap items-center gap-4">
-        <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-warning-bg text-warning-text">
-          <Sun size={26} />
-        </span>
-        <div className="min-w-[10rem] flex-1">
-          <h1 className="text-headline-lg font-semibold">La mia giornata</h1>
-          <p className="text-body-md text-muted first-letter:uppercase">{date}</p>
+    <div>
+      <div className="mb-6 flex flex-wrap items-center gap-3 md:gap-4">
+        <div className="min-w-[12rem] flex-1">
+          <h1 className="text-headline-md font-semibold md:text-headline-lg">
+            {greeting()}, {firstName(me.name)}
+          </h1>
+          <p className="mt-1 text-body-md text-muted first-letter:uppercase">
+            {fmtLongDate(new Date())} · team di {L.activeUsers.length} persone
+          </p>
         </div>
         <Suspense fallback={null}>
           <DayPlanButton onContinue={(c) => navigate(`/assistente?chat=${c.id}`)} />
         </Suspense>
+        <Button onClick={() => openLogTime()}>
+          <Clock size={16} /> Registra ore
+        </Button>
         {total > 0 && (
           <div className="w-full sm:w-48" aria-label={`${v.done.length} di ${total} completati`}>
             <div className="mb-1 flex justify-between text-label-sm text-muted">
@@ -82,13 +87,13 @@ export function MyDay() {
                 <p className="max-w-sm text-body-md text-muted">
                   {v.done.length
                     ? "Ottimo lavoro. Se avanza tempo, guarda i suggerimenti qui accanto."
-                    : "I lavori nel calendario di oggi entrano da soli; gli altri scegli dai suggerimenti o con il sole nel lavoro o nella Dashboard."}
+                    : "Entrano da soli i lavori nel calendario di oggi e quelli tuoi scaduti o urgenti; gli altri scegli dai suggerimenti o con il sole nella pagina del lavoro."}
                 </p>
               </div>
             ) : (
               <ul className="divide-y divide-line">
                 {v.open.map((i) => (
-                  <DayRow key={i.id} item={i} fromCalendar={v.fromCalendar.has(i.id)} />
+                  <DayRow key={i.id} item={i} fromCalendar={v.fromCalendar.has(i.id)} pressing={v.pressing.has(i.id)} />
                 ))}
               </ul>
             )}
@@ -145,7 +150,7 @@ export function MyDay() {
           >
             {v.suggested.length === 0 ? (
               <p className="px-4 py-6 text-center text-body-sm text-muted">
-                Nessun tuo lavoro scaduto, in scadenza o in corso.{" "}
+                Nessun altro tuo lavoro in corso o in scadenza domani.{" "}
                 <Link to={`/lavori?responsabile=${me.id}`} className="text-primary hover:underline">
                   I tuoi lavori
                 </Link>
@@ -157,23 +162,62 @@ export function MyDay() {
                 ))}
               </ul>
             )}
-            <p className="border-t border-line px-4 py-2 text-label-sm text-muted">
-              Tuoi lavori scaduti, in scadenza entro domani o in corso.
-            </p>
+            <p className="border-t border-line px-4 py-2 text-label-sm text-muted">Tuoi lavori in corso o in scadenza domani.</p>
           </Card>
         </aside>
       </div>
+
+      {/* Panoramica del team: aperta o chiusa a scelta, ricordato su questo dispositivo. */}
+      <section className="mt-8 border-t border-line pt-5">
+        <button
+          type="button"
+          aria-expanded={team}
+          onClick={() => setTeam(!team)}
+          className="mb-4 flex w-full items-center gap-2 text-left text-title-md font-semibold"
+        >
+          <ChevronRight size={18} className={cx("text-muted transition-transform", team && "rotate-90")} />
+          <Users size={18} className="text-muted" /> Il team
+          {!team && <span className="text-body-sm font-normal text-muted">numeri, scadenze, carico e aggiornamenti</span>}
+        </button>
+        {team && <TeamOverview />}
+      </section>
     </div>
   );
 }
 
-function DayRow({ item: i, fromCalendar }: { item: WorkItem; fromCalendar?: boolean }) {
+const TEAM_KEY = "ef_oggi_team";
+
+/** Panoramica del team aperta o chiusa: di serie aperta sul computer e chiusa sul telefono. */
+function useTeamOpen(): [boolean, (v: boolean) => void] {
+  const [open, setOpen] = useState(() => {
+    try {
+      const v = localStorage.getItem(TEAM_KEY);
+      if (v !== null) return v === "1";
+    } catch {
+      /* archiviazione non disponibile */
+    }
+    return typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches;
+  });
+  return [
+    open,
+    (v) => {
+      setOpen(v);
+      try {
+        localStorage.setItem(TEAM_KEY, v ? "1" : "0");
+      } catch {
+        /* archiviazione non disponibile */
+      }
+    },
+  ];
+}
+
+function DayRow({ item: i, fromCalendar, pressing }: { item: WorkItem; fromCalendar?: boolean; pressing?: boolean }) {
   const closed = i.status === "done" || i.status === "cancelled";
   return (
     <li className="group flex items-center gap-3 px-4 py-3 hover:bg-subtle/50">
       <CompleteCheck item={i} />
       <Link to={`/lavori/${i.id}`} className="min-w-0 flex-1">
-        <span className={cx("block truncate text-body-md font-medium", closed && "text-muted line-through")}>
+        <span className={cx("line-clamp-2 text-body-md font-medium break-words", closed && "text-muted line-through")}>
           {i.title}
           <RepeatMark item={i} />
         </span>
@@ -192,8 +236,21 @@ function DayRow({ item: i, fromCalendar }: { item: WorkItem; fromCalendar?: bool
           )}
         </span>
       </Link>
-      {!closed && i.priority !== "normal" && <PriorityBadge p={i.priority} />}
-      {fromCalendar ? (
+      {/* Sul telefono la priorità toglierebbe spazio al titolo: l'urgenza si vede già dall'icona a destra. */}
+      {!closed && i.priority !== "normal" && (
+        <span className="hidden sm:inline-flex">
+          <PriorityBadge p={i.priority} />
+        </span>
+      )}
+      {pressing ? (
+        <span
+          title="Entrato da solo: è tuo ed è scaduto, in scadenza oggi o urgente. Esce quando lo completi o cambi la scadenza."
+          aria-label="Entrato da solo: scaduto, in scadenza oggi o urgente"
+          className="shrink-0 rounded-md p-1.5 text-danger"
+        >
+          <AlertTriangle size={16} />
+        </span>
+      ) : fromCalendar ? (
         <span
           title="Nel calendario di oggi: per toglierlo dalla giornata cambia le date"
           aria-label="Nel calendario di oggi"

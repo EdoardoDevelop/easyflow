@@ -158,7 +158,7 @@ export function AiSettingsSection() {
           <span>
             <span className="font-medium">L'assistente è la mia pagina iniziale</span>
             <span className="block text-body-sm text-muted">
-              Aprendo EasyFlow trovi il piano della giornata e la chat; la Dashboard resta nel menu.
+              Aprendo EasyFlow trovi il piano della giornata e la chat; «Oggi» resta nel menu.
             </span>
           </span>
         </label>

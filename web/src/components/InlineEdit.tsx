@@ -3,19 +3,20 @@
 // «si può cambiare». Sotto c'è un menu nativo (comodo anche da tastiera e da telefono). Ogni cambio si annulla dal
 // messaggio di conferma.
 
-import { useRef, type ReactNode } from "react";
-import { CalendarPlus, ChevronDown, Plus, X } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router";
+import { Building2, CalendarPlus, ChevronDown, Pencil, Plus, X } from "lucide-react";
 import { api, type Priority, type Status, type WorkItem } from "../lib/api";
-import { useLookups } from "../lib/hooks";
+import { useCategories, useLookups } from "../lib/hooks";
 import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, itemCode } from "../lib/labels";
 import { changeItems } from "../lib/undo";
 import { fmtDate } from "../lib/dates";
-import { Avatar, Person, PriorityBadge, PriorityIcon, StatusBadge, cx } from "./ui";
+import { Avatar, CategoryBadge, Person, PriorityBadge, PriorityIcon, StatusBadge, cx } from "./ui";
 import { dismissToast, toast } from "./toast";
-import { DueDate } from "./WorkRefs";
+import { DueDate, RepeatMark } from "./WorkRefs";
 
 /** Contenuto visibile + menu nativo trasparente sopra: il clic apre il menu. */
-function Overlay({
+export function Overlay({
   children,
   label,
   value,
@@ -245,5 +246,88 @@ export function DueCell({ item }: { item: WorkItem }) {
         }}
       />
     </span>
+  );
+}
+
+/** Titolo: il clic apre il lavoro; la matita (al passaggio, sempre visibile sul telefono) lo rinomina sul posto. */
+export function TitleCell({ item, className }: { item: WorkItem; className?: string }) {
+  const [edit, setEdit] = useState(false);
+  if (edit)
+    return (
+      <input
+        autoFocus
+        className="input-sm w-full font-medium"
+        defaultValue={item.title}
+        maxLength={200}
+        aria-label={`Titolo di ${itemCode(item.id)}`}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") {
+            e.currentTarget.value = item.title;
+            e.currentTarget.blur();
+          }
+        }}
+        onBlur={(e) => {
+          const v = e.target.value.trim();
+          setEdit(false);
+          if (v && v !== item.title) void changeItems([item], { title: v }, "titolo cambiato");
+        }}
+      />
+    );
+  return (
+    <span className="group/title inline">
+      <Link to={`/lavori/${item.id}`} className={cx("font-medium hover:text-primary", className)}>
+        {item.title}
+        <RepeatMark item={item} />
+      </Link>
+      <button
+        type="button"
+        onClick={() => setEdit(true)}
+        className="ml-1 inline-flex rounded p-0.5 align-[-2px] text-muted opacity-0 group-hover/title:opacity-100 hover:bg-subtle hover:text-fg focus:opacity-100 pointer-coarse:opacity-60"
+        aria-label={`Rinomina ${itemCode(item.id)}`}
+        title="Rinomina"
+      >
+        <Pencil size={13} />
+      </button>
+    </span>
+  );
+}
+
+export function CategoryCell({ item }: { item: WorkItem }) {
+  const cats = useCategories();
+  const options = cats.all.filter((c) => !c.archived || c.key === item.category);
+  return (
+    <Overlay
+      noChevron
+      label={`Categoria di ${itemCode(item.id)}`}
+      value={item.category}
+      options={options.map((c) => ({ value: c.key, label: c.name }))}
+      onChange={(v) => void changeItems([item], { category: v }, `categoria ${cats.name(v).toLowerCase()}`)}
+    >
+      <CategoryBadge c={item.category} />
+    </Overlay>
+  );
+}
+
+/** Cliente: nome (o «Interno») con il menu dei clienti. */
+export function CustomerCell({ item }: { item: WorkItem }) {
+  const L = useLookups();
+  const c = L.customer(item.customer_id);
+  const options = L.customers.filter((x) => !x.archived || x.id === item.customer_id);
+  return (
+    <Overlay
+      label={`Cliente di ${itemCode(item.id)}`}
+      value={item.customer_id ? String(item.customer_id) : ""}
+      options={[{ value: "", label: "Interno" }, ...options.map((x) => ({ value: String(x.id), label: x.name }))]}
+      onChange={(v) => {
+        const id = v ? Number(v) : null;
+        void changeItems([item], { customer_id: id }, id ? `cliente ${L.customer(id)?.name}` : "interno");
+      }}
+    >
+      <span className={cx("inline-flex min-w-0 items-center gap-1 text-body-sm", c ? "text-subtle-fg" : "text-muted")}>
+        <Building2 size={12} className="shrink-0" aria-hidden />
+        <span className="truncate">{c?.name ?? "Interno"}</span>
+      </span>
+    </Overlay>
   );
 }

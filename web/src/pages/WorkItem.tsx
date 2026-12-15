@@ -32,7 +32,8 @@ import { startTimer, stopTimer, useTimer } from "../lib/timer";
 import { api, type WorkItemDetail } from "../lib/api";
 import { fmtAgo, fmtDate, fmtDateTime, fmtHours, todayISO } from "../lib/dates";
 import { changeItems } from "../lib/undo";
-import { useAction, useActivity, useItem, useItems, useLookups, useMe, useResolvedId } from "../lib/hooks";
+import { useAction, useActivity, useCategories, useItem, useItems, useLookups, useMe, useResolvedId } from "../lib/hooks";
+import { draftFromRecurrence, RecurrenceField, recurrenceFromDraft } from "../components/RecurrenceField";
 import {
   PRIORITIES,
   PRIORITY_CLASS,
@@ -74,8 +75,9 @@ export function WorkItemPage() {
   const id = Number(useParams().id);
   useResolvedId(id, "/lavori");
   const q = useItem(id);
+  // L'elenco dei lavori a sinistra solo sugli schermi molto larghi: altrimenti toglie spazio al lavoro.
   return (
-    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[250px_1fr]">
+    <div className="grid grid-cols-1 gap-6 2xl:grid-cols-[250px_1fr]">
       <SideList current={id} />
       {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : <Detail item={q.data!} />}
     </div>
@@ -88,7 +90,7 @@ function SideList({ current }: { current: number }) {
     .filter((i) => i.status !== "inbox")
     .sort((a, b) => Number(involves(b, me?.id)) - Number(involves(a, me?.id)) || PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]);
   return (
-    <aside className="hidden xl:block">
+    <aside className="hidden 2xl:block">
       <div className="sticky top-0">
         <h2 className="mb-2 px-2 text-body-sm font-semibold text-muted">Lavori attivi</h2>
         <nav className="max-h-[calc(100vh-140px)] space-y-0.5 overflow-y-auto">
@@ -121,7 +123,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
   const L = useLookups();
   const me = useMe().data!;
   const navigate = useNavigate();
-  const { openWorkItem, openLogTime } = useDialogs();
+  const { openLogTime } = useDialogs();
   const patch = useAction((body: Record<string, unknown>) => api.patch(`/work-items/${item.id}`, body));
   const timer = useTimer();
   const timing = timer?.work_item_id === item.id;
@@ -156,17 +158,15 @@ function Detail({ item }: { item: WorkItemDetail }) {
         <div className="card p-5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="mono">{itemCode(item.id)}</span>
-            <CategoryBadge c={item.category} />
+            <CategorySelect item={item} onChange={(category) => patch.mutate({ category })} />
             {isOverdue(item) && (
               <Pill className="bg-danger-bg text-danger-text">
                 <AlertTriangle size={13} strokeWidth={2.4} /> Scaduto
               </Pill>
             )}
-            <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            {/* Sul telefono i pulsanti stanno in una riga loro, sotto codice e categoria. */}
+            <div className="flex w-full flex-wrap items-center gap-1.5 sm:ml-auto sm:w-auto">
               {!closed && <MyDayButton item={item} className="border" />}
-              <Button size="sm" variant="ghost" onClick={() => openWorkItem(item)} title="Modifica tutti i campi">
-                <Pencil size={14} /> Modifica
-              </Button>
               {!closed &&
                 (timing ? (
                   <Button
@@ -196,17 +196,19 @@ function Detail({ item }: { item: WorkItemDetail }) {
                   <RotateCcw size={14} /> Riapri
                 </Button>
               ) : (
-                <Button size="sm" variant="primary" onClick={() => void changeItems([item], { status: "done" }, "completato")}>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  className="ml-auto sm:ml-0"
+                  onClick={() => void changeItems([item], { status: "done" }, "completato")}
+                >
                   <CheckCircle2 size={14} /> Completa
                 </Button>
               )}
             </div>
           </div>
 
-          <h1 className="mt-3 text-headline-lg font-semibold">
-            {item.title}
-            <RepeatMark item={item} className="ml-2 align-middle [&_svg]:size-5" />
-          </h1>
+          <TitleEdit item={item} onSave={(title) => patch.mutate({ title })} />
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <PillSelect
@@ -248,6 +250,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
           </div>
 
           <RecurrenceInfo item={item} closed={closed} />
+          <RecurrenceEdit item={item} onSave={(recurrence, done) => patch.mutate({ recurrence }, { onSuccess: done })} />
           <ItemProgressLine item={item} closed={closed} />
           <ErrorBox error={patch.error} />
         </div>
@@ -347,16 +350,41 @@ function Detail({ item }: { item: WorkItemDetail }) {
 
           <PropGroup icon={Wrench} tone="teal" title="Riferimenti">
             <Prop label="Cliente" icon={Building2}>
-              <span className={cx("block px-2", !customer && "text-muted")}>{customer?.name ?? "Interno"}</span>
+              <select
+                className="input-ghost w-full"
+                aria-label="Cliente"
+                value={item.customer_id ?? ""}
+                onChange={(e) => patch.mutate({ customer_id: e.target.value ? Number(e.target.value) : null })}
+              >
+                <option value="">Interno</option>
+                {L.customers
+                  .filter((c) => !c.archived || c.id === item.customer_id)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
             </Prop>
             <Prop label="Progetto" icon={FolderKanban}>
-              {project ? (
-                <Link to={`/progetti/${project.id}`} className="block truncate px-2 font-medium text-primary hover:underline">
-                  {project.name}
-                </Link>
-              ) : (
-                <span className="block px-2 text-muted">Nessuno</span>
-              )}
+              <select
+                className="input-ghost w-full"
+                aria-label="Progetto"
+                value={item.project_id ?? ""}
+                onChange={(e) => {
+                  const p = L.project(e.target.value ? Number(e.target.value) : null);
+                  patch.mutate(p && !item.customer_id ? { project_id: p.id, customer_id: p.customer_id } : { project_id: p?.id ?? null });
+                }}
+              >
+                <option value="">Nessuno</option>
+                {L.projects
+                  .filter((p) => p.status !== "done" || p.id === item.project_id)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+              </select>
             </Prop>
             <Prop label="Host" icon={Server}>
               <TextField
@@ -753,14 +781,15 @@ function Tasks({ item }: { item: WorkItemDetail }) {
     >
       <ul className="divide-y divide-line">
         {item.tasks.map((t) => (
-          <li key={t.id} className="group flex items-center gap-3 px-4 py-2.5">
+          // Sul telefono la persona va sotto il titolo, così il nome si legge intero.
+          <li key={t.id} className="group flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 sm:flex-nowrap">
             <input
               type="checkbox"
               checked={t.done}
               onChange={(e) => upd.mutate({ id: t.id, done: e.target.checked })}
               className="h-4 w-4 accent-primary"
             />
-            <span className={cx("min-w-0 flex-1 text-body-md", t.done && "text-muted line-through")}>
+            <span className={cx("min-w-0 flex-1 basis-[calc(100%-2rem)] text-body-md sm:basis-0", t.done && "text-muted line-through")}>
               {t.is_milestone && <span className="mr-1 text-warning">◆</span>}
               {t.title}
             </span>
@@ -771,7 +800,7 @@ function Tasks({ item }: { item: WorkItemDetail }) {
               </span>
             )}
             <select
-              className="input-sm max-w-28 sm:max-w-40"
+              className="input-sm ml-7 min-w-0 flex-1 sm:ml-0 sm:max-w-40 sm:flex-none"
               value={t.assignee_id ?? ""}
               onChange={(e) => upd.mutate({ id: t.id, assignee_id: e.target.value ? Number(e.target.value) : null })}
             >
@@ -995,6 +1024,105 @@ function ItemProgressLine({ item, closed }: { item: WorkItemDetail; closed: bool
           {/^scad/.test(due.text) ? due.text[0].toUpperCase() + due.text.slice(1) : `Scade ${due.text}`}
         </span>
       )}
+    </div>
+  );
+}
+
+/** Titolo modificabile: clic (o matita) per scrivere, Invio o uscire dal campo per salvare, Esc per annullare. */
+function TitleEdit({ item, onSave }: { item: WorkItemDetail; onSave: (title: string) => void }) {
+  const [edit, setEdit] = useState(false);
+  if (edit)
+    return (
+      <input
+        autoFocus
+        className="input mt-3 w-full text-headline-lg! font-semibold"
+        defaultValue={item.title}
+        aria-label="Titolo"
+        maxLength={200}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") {
+            e.currentTarget.value = item.title;
+            e.currentTarget.blur();
+          }
+        }}
+        onBlur={(e) => {
+          const v = e.target.value.trim();
+          if (v && v !== item.title) onSave(v);
+          setEdit(false);
+        }}
+      />
+    );
+  return (
+    <h1 className="group mt-3 text-headline-lg font-semibold">
+      <button type="button" className="cursor-text text-left" onClick={() => setEdit(true)} title="Clic per modificare il titolo">
+        {item.title}
+      </button>
+      <RepeatMark item={item} className="ml-2 align-middle [&_svg]:size-5" />
+      <button
+        type="button"
+        onClick={() => setEdit(true)}
+        className="ml-2 inline-flex rounded p-1 align-middle text-muted opacity-0 group-hover:opacity-100 hover:bg-subtle focus:opacity-100 max-sm:opacity-100"
+        aria-label="Modifica il titolo"
+      >
+        <Pencil size={15} />
+      </button>
+    </h1>
+  );
+}
+
+/** Categoria come etichetta colorata che si cambia con un clic. */
+function CategorySelect({ item, onChange }: { item: WorkItemDetail; onChange: (key: string) => void }) {
+  const cats = useCategories();
+  const options = cats.all.filter((c) => !c.archived || c.key === item.category);
+  return (
+    <label className="relative inline-flex cursor-pointer items-center" title="Categoria: clic per cambiare">
+      <CategoryBadge c={item.category} />
+      <select
+        aria-label="Categoria"
+        className="absolute inset-0 cursor-pointer opacity-0"
+        value={item.category}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {options.map((c) => (
+          <option key={c.key} value={c.key}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Ripetizione: si imposta qui, con lo stesso editor del modulo, e si salva con un clic. */
+function RecurrenceEdit({ item, onSave }: { item: WorkItemDetail; onSave: (recurrence: object | null, done: () => void) => void }) {
+  const [open, setOpen] = useState(false);
+  const [rec, setRec] = useState(() => draftFromRecurrence(item.recurrence));
+  useEffect(() => setRec(draftFromRecurrence(item.recurrence)), [item.recurrence]);
+  const anchor = item.due_date ?? item.start_date ?? null;
+  const rule = recurrenceFromDraft(rec, item.recurrence, true);
+  if (!open)
+    return (
+      <button
+        type="button"
+        className="mt-2 inline-flex items-center gap-1.5 text-body-sm text-primary hover:underline"
+        onClick={() => setOpen(true)}
+      >
+        <Repeat size={13} /> {item.recurrence ? "Cambia la ripetizione" : "Ripeti questo lavoro"}
+      </button>
+    );
+  return (
+    <div className="mt-3 rounded-md border border-line p-3">
+      <RecurrenceField value={rec} onChange={setRec} anchor={anchor} rule={rule} />
+      {!anchor && rec.kind !== "none" && <p className="mt-2 text-body-sm text-muted">Serve una data di inizio o una scadenza.</p>}
+      <div className="mt-3 flex justify-end gap-2">
+        <Button size="sm" onClick={() => setOpen(false)}>
+          Annulla
+        </Button>
+        <Button size="sm" variant="primary" onClick={() => onSave(rule, () => setOpen(false))}>
+          Salva ripetizione
+        </Button>
+      </div>
     </div>
   );
 }

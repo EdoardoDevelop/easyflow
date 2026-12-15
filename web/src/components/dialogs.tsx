@@ -1,9 +1,16 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { WorkItemForm, type WorkItemDraft } from "./WorkItemForm";
+import { useNavigate } from "react-router";
+import type { WorkItemDraft } from "./WorkItemForm";
 import { LogTimeModal, type TimeDraft } from "./LogTimeModal";
+import { api } from "../lib/api";
+import { itemCode } from "../lib/labels";
+import { toast } from "./toast";
 
 interface Dialogs {
-  /** Apre il modulo lavoro: senza `id` crea, con `id` modifica. */
+  /**
+   * Senza `id` apre la pagina «Nuovo lavoro» con i valori dati; con `id` apre la pagina del lavoro, dove ogni campo
+   * si modifica al volo (se si passa uno stato diverso, es. «Pianifica», lo cambia prima).
+   */
   openWorkItem: (draft?: WorkItemDraft) => void;
   openLogTime: (draft?: TimeDraft) => void;
 }
@@ -11,12 +18,24 @@ interface Dialogs {
 const Ctx = createContext<Dialogs>({ openWorkItem: () => {}, openLogTime: () => {} });
 
 export function DialogsProvider({ children }: { children: ReactNode }) {
-  const [work, setWork] = useState<WorkItemDraft | null>(null);
+  const navigate = useNavigate();
   const [time, setTime] = useState<TimeDraft | null>(null);
+  const openWorkItem = (d?: WorkItemDraft) => {
+    if (!d?.id) {
+      navigate("/lavori/nuovo", { state: { draft: d ?? {} } });
+      return;
+    }
+    const id = d.id;
+    if (d.status === "planned")
+      api
+        .patch(`/work-items/${id}`, { status: d.status })
+        .then(() => toast(`${itemCode(id)} pianificato: aggiungi persona e date`))
+        .catch((e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }));
+    navigate(`/lavori/${id}`);
+  };
   return (
-    <Ctx.Provider value={{ openWorkItem: (d) => setWork(d ?? {}), openLogTime: (d) => setTime(d ?? {}) }}>
+    <Ctx.Provider value={{ openWorkItem, openLogTime: (d) => setTime(d ?? {}) }}>
       {children}
-      {work && <WorkItemForm draft={work} onClose={() => setWork(null)} />}
       {time && <LogTimeModal draft={time} onClose={() => setTime(null)} />}
     </Ctx.Provider>
   );

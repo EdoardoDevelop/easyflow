@@ -20,10 +20,29 @@ import { api, type Project, type ProjectStatus } from "../lib/api";
 import { fmtDate } from "../lib/dates";
 import { useAction, useItems, useLookups, useProjects } from "../lib/hooks";
 import { PROJECT_STATUS_LABEL } from "../lib/labels";
+import { Overlay } from "../components/InlineEdit";
+import { toast } from "../components/toast";
+
+/** Cambio al volo dalla tabella dei progetti. */
+function patchProject(p: Project, body: Record<string, unknown>, what: string) {
+  api
+    .patch(`/projects/${p.id}`, body)
+    .then(() => toast(`${p.name}: ${what}`))
+    .catch((e) => toast(e instanceof Error ? e.message : String(e), { tone: "error" }));
+}
 import { deadlineText, groupProgress } from "../lib/progress";
 
 /** Scadenza del progetto con quanto manca («tra 5 giorni», in rosso se è passata e il progetto non è completato). */
-export function ProjectDeadline({ p, className }: { p: Pick<Project, "end_date" | "status">; className?: string }) {
+export function ProjectDeadline({
+  p,
+  className,
+  stacked,
+}: {
+  p: Pick<Project, "end_date" | "status">;
+  className?: string;
+  /** Quanto manca sotto la data (tabelle strette). */
+  stacked?: boolean;
+}) {
   if (!p.end_date) return <span className={cx("text-muted", className)}>Nessuna scadenza</span>;
   const closed = p.status === "done";
   const d = deadlineText(p.end_date);
@@ -33,7 +52,7 @@ export function ProjectDeadline({ p, className }: { p: Pick<Project, "end_date" 
       {!closed && (
         <span
           className={cx(
-            "ml-1.5 text-body-sm",
+            stacked ? "block text-body-sm" : "ml-1.5 text-body-sm",
             d.late ? "font-medium text-danger" : d.soon ? "font-medium text-warning-text" : "text-muted",
           )}
         >
@@ -87,8 +106,7 @@ export function Projects() {
                   <th className="th">Responsabile</th>
                   <th className="th">Stato</th>
                   <th className="th">Scadenza</th>
-                  <th className="th text-right">Lavori aperti</th>
-                  <th className="th w-48">Avanzamento (attività)</th>
+                  <th className="th w-44">Avanzamento</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -119,15 +137,36 @@ export function Projects() {
                         )}
                       </td>
                       <td className="td">
-                        <Person user={L.user(p.owner_id)} />
+                        <Overlay
+                          label={`Responsabile di ${p.name}`}
+                          value={p.owner_id ? String(p.owner_id) : ""}
+                          options={[
+                            { value: "", label: "Nessuno" },
+                            ...L.users.filter((u) => u.active || u.id === p.owner_id).map((u) => ({ value: String(u.id), label: u.name })),
+                          ]}
+                          onChange={(v) => patchProject(p, { owner_id: v ? Number(v) : null }, "responsabile cambiato")}
+                        >
+                          <Person user={L.user(p.owner_id)} />
+                        </Overlay>
                       </td>
                       <td className="td">
-                        <ProjectStatusBadge s={p.status} />
+                        <Overlay
+                          label={`Stato di ${p.name}`}
+                          value={p.status}
+                          options={(Object.keys(PROJECT_STATUS_LABEL) as ProjectStatus[]).map((s) => ({
+                            value: s,
+                            label: PROJECT_STATUS_LABEL[s],
+                          }))}
+                          onChange={(v) =>
+                            patchProject(p, { status: v }, `stato ${PROJECT_STATUS_LABEL[v as ProjectStatus].toLowerCase()}`)
+                          }
+                        >
+                          <ProjectStatusBadge s={p.status} />
+                        </Overlay>
                       </td>
                       <td className="td text-body-sm whitespace-nowrap">
-                        <ProjectDeadline p={p} />
+                        <ProjectDeadline p={p} stacked />
                       </td>
-                      <td className="td text-right tabular-nums">{p.open_items}</td>
                       <td className="td">
                         {prog.total ? (
                           <div title={`${prog.done} attività completate su ${prog.total}`}>
@@ -136,11 +175,13 @@ export function Projects() {
                               <span className="w-9 text-right text-body-sm tabular-nums">{pct}%</span>
                             </div>
                             <div className="text-label-sm text-muted">
-                              {prog.done}/{prog.total} attività
+                              {prog.done}/{prog.total} attività · {p.open_items} {p.open_items === 1 ? "lavoro aperto" : "lavori aperti"}
                             </div>
                           </div>
                         ) : (
-                          <span className="text-body-sm text-muted">Non iniziato</span>
+                          <span className="text-body-sm text-muted">
+                            Non iniziato · {p.open_items} {p.open_items === 1 ? "lavoro aperto" : "lavori aperti"}
+                          </span>
                         )}
                       </td>
                     </tr>

@@ -10,15 +10,12 @@ import { TimerPill } from "./TimerPill";
 import { NoticeBell } from "./Notices";
 import { UpdateBanner } from "./UpdateBanner";
 import {
-  Archive,
   Building2,
   CalendarRange,
   CircleHelp,
   Clock,
-  FolderKanban,
   Inbox,
   Bot,
-  LayoutDashboard,
   LifeBuoy,
   ListTodo,
   Keyboard,
@@ -29,7 +26,6 @@ import {
   Search,
   Settings,
   Sun,
-  Users,
   X,
 } from "lucide-react";
 import { useItems, useLookups, useMe, useSettings } from "../lib/hooks";
@@ -48,33 +44,70 @@ import { setTheme, useTheme } from "../lib/theme";
 /** `keys`: scorciatoia da tastiera per arrivarci (G poi la lettera), mostrata al passaggio del mouse. */
 const NAV: { to: string; label: string; icon: typeof Sun; end?: boolean; also?: string[]; keys?: string }[] = [
   { to: "/assistente", label: "Assistente", icon: Bot, keys: "G A" },
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true, keys: "G D" },
-  { to: "/oggi", label: "La mia giornata", icon: Sun },
+  // «Oggi»: la propria giornata e, sotto, la panoramica del team (era Dashboard + La mia giornata).
+  { to: "/", label: "Oggi", icon: Sun, end: true, also: ["/oggi", "/dashboard"], keys: "G D" },
   { to: "/da-fare", label: "Da fare", icon: Inbox, keys: "G F" },
-  { to: "/lavori", label: "Tutti i lavori", icon: ListTodo, keys: "G L" },
-  { to: "/progetti", label: "Progetti", icon: FolderKanban },
+  { to: "/lavori", label: "Lavori", icon: ListTodo, also: ["/archivio"], keys: "G L" },
   { to: "/clienti", label: "Clienti", icon: Building2 },
   { to: "/ticket", label: "Ticket", icon: LifeBuoy, keys: "G K" },
-  { to: "/timeline", label: "Timeline / Gantt", icon: CalendarRange, also: ["/gantt"], keys: "G T" },
-  { to: "/team", label: "Team", icon: Users },
+  // Progetti, Timeline/Gantt e Team: schede in cima a ognuna (SectionTabs).
+  { to: "/progetti", label: "Pianificazione", icon: CalendarRange, also: ["/timeline", "/gantt", "/team"], keys: "G T" },
   { to: "/timesheet", label: "Timesheet", icon: Clock, keys: "G S" },
-  { to: "/archivio", label: "Archivio", icon: Archive },
   { to: "/impostazioni", label: "Impostazioni", icon: Settings },
 ];
 
+/** Schede delle sezioni che raccolgono più pagine: compaiono in cima a ognuna. */
+const SECTION_TABS: { to: string; label: string; also?: string[] }[][] = [
+  [
+    { to: "/lavori", label: "Attivi" },
+    { to: "/archivio", label: "Archivio" },
+  ],
+  [
+    { to: "/progetti", label: "Progetti" },
+    { to: "/timeline", label: "Timeline / Gantt", also: ["/gantt"] },
+    { to: "/team", label: "Team" },
+  ],
+];
+
+function SectionTabs() {
+  const { pathname } = useLocation();
+  // Non nelle pagine di dettaglio (un lavoro, un progetto): lì c'è il percorso in alto.
+  if (/^\/(lavori|progetti)\/(\d|nuovo)/.test(pathname)) return null;
+  const on = (t: { to: string; also?: string[] }) => [t.to, ...(t.also ?? [])].some((p) => pathname === p || pathname.startsWith(p + "/"));
+  const group = SECTION_TABS.find((g) => g.some(on));
+  if (!group) return null;
+  return (
+    <div className="-mt-1 mb-4 flex gap-1 overflow-x-auto border-b border-line md:mb-5" role="tablist">
+      {group.map((t) => (
+        <Link
+          key={t.to}
+          to={t.to}
+          role="tab"
+          aria-selected={on(t)}
+          className={cx(
+            "-mb-px shrink-0 border-b-2 px-3 py-2.5 text-body-md font-medium whitespace-nowrap transition-colors",
+            on(t) ? "border-primary text-fg" : "border-transparent text-muted hover:text-fg",
+          )}
+        >
+          {t.label}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 const SECTIONS: [string, string, string][] = [
-  ["/oggi", "La mia giornata", "I lavori scelti per oggi"],
   ["/da-fare", "Da fare", "Cose da fare per i clienti, non ancora pianificate"],
-  ["/lavori", "Tutti i lavori", "Archivio condiviso del lavoro"],
-  ["/progetti", "Progetti", "Contenitori facoltativi per lavori collegati"],
+  ["/lavori", "Lavori", "Tutto il lavoro del team"],
+  ["/progetti", "Pianificazione", "Progetti"],
   ["/clienti", "Clienti", "Anagrafica dei clienti"],
   ["/ticket", "Ticket", "I ticket di Zammad"],
-  ["/timeline", "Timeline / Gantt", "Timeline di portafoglio"],
-  ["/gantt", "Timeline / Gantt", "Gantt dettagliato"],
-  ["/team/carico", "Team", "Carico settimanale"],
-  ["/team", "Team", "Chi sta facendo cosa"],
+  ["/timeline", "Pianificazione", "Timeline di portafoglio"],
+  ["/gantt", "Pianificazione", "Gantt dettagliato"],
+  ["/team/carico", "Pianificazione", "Carico settimanale"],
+  ["/team", "Pianificazione", "Chi sta facendo cosa"],
   ["/timesheet", "Timesheet", "Ore della settimana"],
-  ["/archivio", "Archivio", "Memoria storica del lavoro"],
+  ["/archivio", "Lavori", "Archivio"],
   ["/impostazioni", "Impostazioni", "Preferenze e team"],
 ];
 
@@ -85,9 +118,10 @@ function Breadcrumb() {
   const ai = useAi(me?.id ?? 0).data?.prefs;
   const aiHome = !!ai?.enabled && !!ai.home;
   if (pathname === "/assistente" || (pathname === "/" && aiHome)) return <Crumb a="Assistente" b="Chat" />;
-  if (pathname === "/" || pathname === "/dashboard") return <Crumb a="Dashboard" b="Panoramica operativa" />;
+  if (pathname === "/" || pathname === "/dashboard" || pathname === "/oggi") return <Crumb a="Oggi" b="La tua giornata e il team" />;
+  if (pathname === "/lavori/nuovo") return <Crumb a="Lavori" to="/lavori" b="Nuovo lavoro" />;
   const item = pathname.match(/^\/lavori\/(\d+)/);
-  if (item) return <Crumb a="Tutti i lavori" to="/lavori" b={`EF-${item[1]}`} />;
+  if (item) return <Crumb a="Lavori" to="/lavori" b={`EF-${item[1]}`} />;
   const proj = pathname.match(/^\/progetti\/(\d+)/);
   if (proj) return <Crumb a="Progetti" to="/progetti" b={L.project(Number(proj[1]))?.name ?? "…"} />;
   if (pathname.startsWith("/clienti") && search.includes("vista=dafare")) return <Crumb a="Clienti" b="Da fare per cliente" />;
@@ -125,7 +159,11 @@ function SearchButton({ onClick }: { onClick: () => void }) {
           Ctrl K
         </kbd>
       </button>
-      <button onClick={onClick} className="rounded-md p-2 text-subtle-fg hover:bg-subtle lg:hidden" aria-label="Cerca">
+      <button
+        onClick={onClick}
+        className="rounded-md p-2.5 text-subtle-fg hover:bg-subtle active:bg-subtle md:p-2 lg:hidden"
+        aria-label="Cerca"
+      >
         <Search size={20} />
       </button>
     </>
@@ -141,7 +179,12 @@ function UserMenu() {
   if (!me) return null;
   return (
     <div className="relative">
-      <button onClick={() => setOpen((o) => !o)} className="rounded-full ring-primary/30 hover:ring-4" aria-label="Menu utente">
+      {/* Sul telefono l'area da toccare è di 44px intorno al cerchio. */}
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="-m-1.5 rounded-full p-1.5 md:m-0 md:p-0 md:ring-primary/30 md:hover:ring-4"
+        aria-label="Menu utente"
+      >
         <Avatar user={me} size={32} />
       </button>
       {open && (
@@ -245,7 +288,7 @@ function BottomBar({ myDayOpen, backlog, onAdd, assistant }: { myDayOpen: number
       className="fixed inset-x-0 bottom-0 z-30 flex items-stretch border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       aria-label="Navigazione rapida"
     >
-      {tab("/oggi", "Giornata", Sun, myDayOpen)}
+      {tab(assistant === "/" ? "/oggi" : "/", "Oggi", Sun, myDayOpen, true)}
       {tab("/lavori", "Lavori", ListTodo)}
       <div className="flex flex-1 items-center justify-center">
         <button
@@ -272,7 +315,7 @@ export function Layout() {
   const team = settings?.team_name;
   // «Ticket» solo quando l'amministratore ha collegato Zammad.
   const zammad = !!settings?.zammad_url?.trim();
-  // Con l'assistente come pagina iniziale, «/» è l'assistente e la Dashboard si sposta su /dashboard.
+  // Con l'assistente come pagina iniziale, «/» è l'assistente e «Oggi» si sposta su /oggi.
   const meId = useMe().data?.id ?? 0;
   const aiPrefs = useAi(meId).data?.prefs;
   const aiHome = !!aiPrefs?.enabled && !!aiPrefs.home;
@@ -284,7 +327,7 @@ export function Layout() {
     void import("../lib/ai/bridge").then((b) => b.updateBridge(meUser ?? null, aiState ?? null));
   }, [meUser, aiState]);
   const navItems = NAV.filter((n) => zammad || n.to !== "/ticket").map((n) =>
-    !aiHome ? n : n.to === "/" ? { ...n, to: "/dashboard", end: false } : n.to === "/assistente" ? { ...n, to: "/", end: true } : n,
+    !aiHome ? n : n.to === "/" ? { ...n, to: "/oggi", end: false } : n.to === "/assistente" ? { ...n, to: "/", end: true } : n,
   );
   const { openWorkItem } = useDialogs();
   const [menu, setMenu] = useState(false);
@@ -327,7 +370,7 @@ export function Layout() {
               <Icon size={18} strokeWidth={1.9} />
               {label}
             </span>
-            {to === "/oggi" && myDayOpen > 0 && (
+            {label === "Oggi" && myDayOpen > 0 && (
               <span className="rounded-full bg-warning-bg px-2 py-0.5 text-label-sm text-warning-text tabular-nums">{myDayOpen}</span>
             )}
             {to === "/da-fare" && backlog > 0 && (
@@ -384,7 +427,7 @@ export function Layout() {
           <div className="flex min-w-0 items-center gap-1">
             <button
               onClick={() => setMenu(true)}
-              className="rounded-md p-2 text-subtle-fg hover:bg-subtle md:hidden"
+              className="rounded-md p-2.5 text-subtle-fg hover:bg-subtle active:bg-subtle md:hidden"
               aria-label="Apri menu"
             >
               <Menu size={20} />
@@ -418,6 +461,7 @@ export function Layout() {
         <UpdateBanner />
         <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
           <div className="mx-auto max-w-[1440px] p-4 pb-24 md:p-6">
+            <SectionTabs />
             <Outlet />
           </div>
         </main>

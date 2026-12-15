@@ -1,29 +1,16 @@
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { CustomerTodos } from "../components/CustomerTodos";
 import { ZammadImportButton } from "../components/Zammad";
-import { RepeatMark } from "../components/WorkRefs";
 import { Inbox } from "lucide-react";
 import { useDialogs } from "../components/dialogs";
 import { QuickAdd } from "../components/QuickAdd";
-import {
-  Button,
-  Card,
-  CategoryBadge,
-  cx,
-  Empty,
-  FilterSelect,
-  Loading,
-  PageHeader,
-  PriorityBadge,
-  PriorityLegend,
-  Tabs,
-} from "../components/ui";
+import { Button, Card, cx, Empty, FilterSelect, Loading, PageHeader, PriorityLegend, Tabs } from "../components/ui";
 import { type Category, type Priority, type WorkItem } from "../lib/api";
 import { fmtDate } from "../lib/dates";
 import { useItems, useLookups, useCategories } from "../lib/hooks";
 import { changeItems } from "../lib/undo";
-import { CollaboratorsCell, OwnerCell, PriorityCell } from "../components/InlineEdit";
+import { CategoryCell, CollaboratorsCell, CustomerCell, OwnerCell, PriorityCell, TitleCell } from "../components/InlineEdit";
 import { PRIORITIES, PRIORITY_LABEL, itemCode } from "../lib/labels";
 
 export function Backlog() {
@@ -123,20 +110,23 @@ export function Backlog() {
               <ul className="divide-y divide-line md:hidden">
                 {backlog.map((i) => (
                   <li key={i.id} className="space-y-2 px-4 py-3">
-                    <Link to={`/lavori/${i.id}`} className="block font-medium hover:text-primary">
+                    <div>
                       <span className="mono mr-1.5 whitespace-nowrap">{itemCode(i.id)}</span>
-                      {i.title}
-                      <RepeatMark item={i} />
-                    </Link>
+                      <TitleCell item={i} />
+                    </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-body-sm text-muted">
-                      <CategoryBadge c={i.category} />
-                      <PriorityBadge p={i.priority} />
-                      <span>{L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "Nessun progetto"}</span>
+                      <CategoryCell item={i} />
+                      <PriorityCell item={i} />
+                      {L.project(i.project_id) ? <span>{L.project(i.project_id)?.name}</span> : <CustomerCell item={i} />}
                       <span>· {fmtDate(i.created_at)}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <OwnerSelect item={i} onAssign={(owner) => assign({ item: i, owner })} className="min-w-0 flex-1" />
-                      <Button size="sm" variant="primary" onClick={() => openWorkItem({ ...i, status: "planned" })}>
+                      <Button
+                        size="sm"
+                        onClick={() => openWorkItem({ ...i, status: "planned" })}
+                        title="Trasforma in un lavoro con date, stima e attività"
+                      >
                         Pianifica
                       </Button>
                     </div>
@@ -161,32 +151,36 @@ export function Backlog() {
                   </thead>
                   <tbody className="divide-y divide-line">
                     {backlog.map((i) => (
-                      <tr key={i.id} className="hover:bg-bg">
+                      <tr key={i.id} className="group hover:bg-bg">
                         <td className="td pr-0">
                           <PriorityCell item={i} iconOnly />
                         </td>
                         <td className="td">
                           <span className="mono mr-2">{itemCode(i.id)}</span>
-                          <Link to={`/lavori/${i.id}`} className="font-medium hover:text-primary">
-                            {i.title}
-                            <RepeatMark item={i} />
-                          </Link>
+                          <TitleCell item={i} />
                         </td>
                         <td className="td text-body-sm text-muted">
-                          {L.project(i.project_id)?.name ?? L.customer(i.customer_id)?.name ?? "— Nessun progetto"}
+                          {L.project(i.project_id) ? L.project(i.project_id)?.name : <CustomerCell item={i} />}
                         </td>
                         <td className="td">
-                          <CategoryBadge c={i.category} />
+                          <CategoryCell item={i} />
                         </td>
                         <td className="td">
                           <OwnerCell item={i} hideOthers />
                         </td>
                         <td className="td">
-                          <CollaboratorsCell item={i} />
+                          {/* Il «+» per aggiungere compare passando sulla riga: una colonna di «+» era solo rumore. */}
+                          <span className={cx(!i.collaborators?.length && "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}>
+                            <CollaboratorsCell item={i} />
+                          </span>
                         </td>
                         <td className="td whitespace-nowrap text-body-sm text-muted">{fmtDate(i.created_at)}</td>
                         <td className="td text-right">
-                          <Button size="sm" variant="primary" onClick={() => openWorkItem({ ...i, status: "planned" })}>
+                          <Button
+                            size="sm"
+                            onClick={() => openWorkItem({ ...i, status: "planned" })}
+                            title="Trasforma in un lavoro con date, stima e attività"
+                          >
                             Pianifica
                           </Button>
                         </td>

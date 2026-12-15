@@ -54,7 +54,8 @@ export function Button({
     <button
       {...props}
       className={cx(
-        "inline-flex items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50",
+        // active: risposta appena il dito tocca, non quando si alza.
+        "inline-flex items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100",
         size === "sm" ? "px-2.5 py-1 text-body-sm" : "px-3.5 py-2 text-body-md",
         VARIANT[variant],
         className,
@@ -79,7 +80,12 @@ export function Pill({ className, children, style }: { className?: string; child
 export function CategoryBadge({ c }: { c: Category }) {
   const cat = useCategories().get(c);
   const col = categoryColor(cat?.color);
-  return <Pill style={{ backgroundColor: col.bg, color: col.text }}>{cat?.name ?? c}</Pill>;
+  // Nel tema scuro la tinta chiara diventerebbe la cosa più accesa della riga: lì vale .cat-pill in index.css.
+  return (
+    <Pill className="cat-pill" style={{ "--cat-bg": col.bg, "--cat-fg": col.text, "--cat-bar": col.bar } as CSSProperties}>
+      {cat?.name ?? c}
+    </Pill>
+  );
 }
 
 export const STATUS_ICON: Record<Status, LucideIcon> = {
@@ -281,7 +287,7 @@ export function Avatar({ user, name, size = 28 }: { user?: User | null; name?: s
   return (
     <span
       title={n ?? "Non assegnato"}
-      style={{ width: size, height: size, fontSize: Math.max(10, size * 0.38), ...(c ? { background: c.soft, color: c.text } : {}) }}
+      style={{ width: size, height: size, fontSize: Math.max(11, size * 0.38), ...(c ? { background: c.soft, color: c.text } : {}) }}
       className={cx(
         "inline-flex shrink-0 items-center justify-center rounded-full font-semibold",
         !n && "border border-dashed border-line-strong bg-surface text-muted",

@@ -7,7 +7,9 @@ import { itemCode } from "./labels";
 import { nextAfterClose } from "./recurrence";
 import { dismissToast, toast } from "../components/toast";
 
-export type ItemPatch = Partial<Pick<WorkItem, "status" | "priority" | "owner_id" | "due_date" | "due_time">>;
+export type ItemPatch = Partial<
+  Pick<WorkItem, "status" | "priority" | "owner_id" | "due_date" | "due_time" | "title" | "category" | "customer_id">
+>;
 
 const closes = (i: WorkItem, p: ItemPatch) =>
   (p.status === "done" || p.status === "cancelled") && i.status !== "done" && i.status !== "cancelled";

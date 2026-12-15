@@ -15,6 +15,7 @@ import { useNavigate } from "react-router";
 import { ALL_GROUP_LABEL, parseDisplayConfig, type DisplayConfig, type DisplayPageKey, type TodayColumn } from "../lib/displayConfig";
 import { dueKey, isOverdue } from "../lib/workload";
 import { webVersionChanged } from "../lib/appUpdate";
+import { Logo } from "../components/Logo";
 
 // ------------------------------------------------------------------ impostazioni
 
@@ -263,12 +264,7 @@ export function Display() {
     >
       {/* Intestazione */}
       <header className="flex items-center gap-[1.2em]" style={{ height: "3.6em" }}>
-        <div
-          className="flex shrink-0 items-center justify-center rounded-[0.35em] font-bold"
-          style={{ width: "2.4em", height: "2.4em", background: "#2563eb", fontSize: "1em" }}
-        >
-          TF
-        </div>
+        <Logo size="2.4em" className="shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold" style={{ fontSize: "1.9em", lineHeight: 1.1, letterSpacing: "-0.02em" }}>
             {cur?.title ?? "EasyFlow"}

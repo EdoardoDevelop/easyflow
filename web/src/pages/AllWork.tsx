@@ -45,7 +45,7 @@ import {
   cx,
 } from "../components/ui";
 import { ContextLine, DueDate, RepeatMark } from "../components/WorkRefs";
-import { DueCell, OwnerCell, PriorityCell, StatusCell } from "../components/InlineEdit";
+import { CategoryCell, CustomerCell, DueCell, OwnerCell, PriorityCell, StatusCell, TitleCell } from "../components/InlineEdit";
 import { toast } from "../components/toast";
 import { askText } from "../components/confirm";
 import { useDialogs } from "../components/dialogs";
@@ -303,6 +303,10 @@ export function AllWork() {
 
   // Telefono: in alto solo la ricerca e «Filtri», che apre viste rapide, filtri, raggruppamento e ordine in un pannello.
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // Sul computer in vista restano ricerca, stato e persona; il resto dietro «Altri filtri», aperto da solo se è in uso.
+  const [moreFilters, setMoreFilters] = useState(false);
+  const extrasInUse =
+    cat !== "all" || project !== "all" || (view === "kanban" ? group : listGroup) !== "stato" || (view === "tabella" && sort !== "due");
   const activeFilters = [status !== "active", cat !== "all", owner !== "all", project !== "all", overdueOnly, stuckOnly, urgentOnly].filter(
     Boolean,
   ).length;
@@ -374,97 +378,108 @@ export function AllWork() {
       )}
     </div>
   );
-  const filterRow = (withSearch: boolean) => (
-    <div className="flex flex-wrap items-center gap-2">
-      {withSearch && searchBox(false)}
-      {view === "tabella" && (
+  const filterRow = (withSearch: boolean) => {
+    const extras = !withSearch || moreFilters || extrasInUse;
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {withSearch && searchBox(false)}
+        {view === "tabella" && (
+          <FilterSelect
+            label="Stato"
+            icon={CircleDot}
+            active={status !== "active"}
+            value={status}
+            onChange={(v) => set("stato", v)}
+            options={[
+              { value: "active", label: "Attivi" },
+              { value: "all", label: "Tutti" },
+              ...STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] })),
+            ]}
+          />
+        )}
         <FilterSelect
-          label="Stato"
-          icon={CircleDot}
-          active={status !== "active"}
-          value={status}
-          onChange={(v) => set("stato", v)}
+          label="Persona"
+          icon={UserRound}
+          active={owner !== "all"}
+          value={owner}
+          onChange={(v) => set("responsabile", v)}
           options={[
-            { value: "active", label: "Attivi" },
             { value: "all", label: "Tutti" },
-            ...STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] })),
+            { value: "none", label: "Non assegnato" },
+            ...L.users.map((u) => ({ value: String(u.id), label: u.name })),
           ]}
         />
-      )}
-      <FilterSelect
-        label="Categoria"
-        icon={Shapes}
-        active={cat !== "all"}
-        value={cat}
-        onChange={(v) => set("categoria", v)}
-        options={[{ value: "all", label: "Tutte" }, ...cats.filterOptions]}
-      />
-      <FilterSelect
-        label="Persona"
-        icon={UserRound}
-        active={owner !== "all"}
-        value={owner}
-        onChange={(v) => set("responsabile", v)}
-        options={[
-          { value: "all", label: "Tutti" },
-          { value: "none", label: "Non assegnato" },
-          ...L.users.map((u) => ({ value: String(u.id), label: u.name })),
-        ]}
-      />
-      <FilterSelect
-        label="Progetto"
-        icon={FolderKanban}
-        active={project !== "all"}
-        value={project}
-        onChange={(v) => set("progetto", v)}
-        options={[
-          { value: "all", label: "Tutti" },
-          { value: "none", label: "Nessun progetto" },
-          ...L.projects.map((p) => ({ value: String(p.id), label: p.name })),
-        ]}
-      />
-      {view === "kanban" ? (
-        <FilterSelect
-          label="Raggruppa per"
-          icon={Columns3}
-          value={group}
-          onChange={(v) => set("raggruppa", v === "stato" ? "" : v)}
-          options={KANBAN_GROUPS}
-        />
-      ) : (
-        <FilterSelect
-          label="Raggruppa per"
-          icon={Rows3}
-          value={listGroup}
-          onChange={(v) => set("raggruppa", v === "stato" ? "" : v)}
-          options={LIST_GROUPS}
-        />
-      )}
-      {view === "tabella" && (
-        <FilterSelect
-          label="Ordina per"
-          icon={ArrowDownUp}
-          value={sort}
-          onChange={setSort}
-          options={[
-            { value: "due", label: "Scadenza" },
-            { value: "priority", label: "Priorità" },
-            { value: "id", label: "Più recenti" },
-          ]}
-        />
-      )}
-      {filtersOn && (
-        <Button variant="ghost" size="sm" onClick={() => setSp(withLayout(""), { replace: true })}>
-          Azzera filtri
-        </Button>
-      )}
-    </div>
-  );
+        {extras ? (
+          <>
+            <FilterSelect
+              label="Categoria"
+              icon={Shapes}
+              active={cat !== "all"}
+              value={cat}
+              onChange={(v) => set("categoria", v)}
+              options={[{ value: "all", label: "Tutte" }, ...cats.filterOptions]}
+            />
+            <FilterSelect
+              label="Progetto"
+              icon={FolderKanban}
+              active={project !== "all"}
+              value={project}
+              onChange={(v) => set("progetto", v)}
+              options={[
+                { value: "all", label: "Tutti" },
+                { value: "none", label: "Nessun progetto" },
+                ...L.projects.map((p) => ({ value: String(p.id), label: p.name })),
+              ]}
+            />
+            {view === "kanban" ? (
+              <FilterSelect
+                label="Raggruppa per"
+                icon={Columns3}
+                value={group}
+                onChange={(v) => set("raggruppa", v === "stato" ? "" : v)}
+                options={KANBAN_GROUPS}
+              />
+            ) : (
+              <FilterSelect
+                label="Raggruppa per"
+                icon={Rows3}
+                value={listGroup}
+                onChange={(v) => set("raggruppa", v === "stato" ? "" : v)}
+                options={LIST_GROUPS}
+              />
+            )}
+            {view === "tabella" && (
+              <FilterSelect
+                label="Ordina per"
+                icon={ArrowDownUp}
+                value={sort}
+                onChange={setSort}
+                options={[
+                  { value: "due", label: "Scadenza" },
+                  { value: "priority", label: "Priorità" },
+                  { value: "id", label: "Più recenti" },
+                ]}
+              />
+            )}
+          </>
+        ) : (
+          <Button variant="ghost" size="sm" onClick={() => setMoreFilters(true)}>
+            <SlidersHorizontal size={14} /> Altri filtri
+          </Button>
+        )}
+        {filtersOn && (
+          <Button variant="ghost" size="sm" onClick={() => setSp(withLayout(""), { replace: true })}>
+            Azzera filtri
+          </Button>
+        )}
+      </div>
+    );
+  };
 
   return (
     <>
       <PageHeader
-        title="Tutti i lavori"
+        title="Lavori"
         count={`${filtered.length} lavori`}
         actions={
           <Tabs
@@ -626,7 +641,7 @@ export function AllWork() {
                 <table className="w-full text-body-md">
                   <thead className="border-b border-line bg-bg">
                     <tr>
-                      <th className="th w-8 pr-0">
+                      <th className="th hidden w-8 pr-0 md:table-cell">
                         <input
                           type="checkbox"
                           className="h-4 w-4 accent-primary"
@@ -639,7 +654,7 @@ export function AllWork() {
                       {listGroup !== "stato" && <th className="th hidden md:table-cell">Stato</th>}
                       {listGroup !== "priorita" && <th className="th hidden lg:table-cell">Priorità</th>}
                       <th className="th hidden md:table-cell">Responsabile</th>
-                      <th className="th">Scadenza</th>
+                      <th className="th hidden md:table-cell">Scadenza</th>
                       <th className="th hidden text-right 2xl:table-cell">Stima / Effettive</th>
                     </tr>
                   </thead>
@@ -667,7 +682,7 @@ export function AllWork() {
                       {!collapsed.has(sec.key) &&
                         sec.items.map((i) => (
                           <tr key={i.id} className={cx("hover:bg-bg", selected.has(i.id) && "bg-primary-container/30")}>
-                            <td className="td w-8 pr-0 align-top">
+                            <td className="td hidden w-8 pr-0 align-top md:table-cell">
                               <input
                                 type="checkbox"
                                 className="mt-0.5 h-4 w-4 accent-primary"
@@ -676,21 +691,26 @@ export function AllWork() {
                                 aria-label={`Seleziona ${itemCode(i.id)}`}
                               />
                             </td>
-                            <td className="td min-w-[240px]">
+                            <td className="td md:min-w-[240px]">
                               <div className="flex items-baseline gap-2">
                                 <span className="mono shrink-0">{itemCode(i.id)}</span>
-                                <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium hover:text-primary">
-                                  {i.title}
-                                  <RepeatMark item={i} />
-                                </Link>
+                                <span className="line-clamp-2">
+                                  <TitleCell item={i} />
+                                </span>
                               </div>
-                              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-16 text-body-sm">
-                                <CategoryBadge c={i.category} />
+                              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-body-sm md:pl-16">
+                                <CategoryCell item={i} />
                                 <span className="md:hidden">
                                   <StatusCell item={i} />
                                 </span>
                                 {i.host && <span className="font-mono text-label-sm text-subtle-fg">{i.host}</span>}
-                                <ContextLine item={i} className="min-w-0 truncate" />
+                                <CustomerCell item={i} />
+                                <ContextLine item={i} hideCustomer className="min-w-0 md:truncate" />
+                              </div>
+                              {/* Telefono: responsabile e scadenza qui, al posto delle colonne. */}
+                              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm md:hidden">
+                                <OwnerCell item={i} />
+                                <DueCell item={i} />
                               </div>
                             </td>
                             {listGroup !== "stato" && (
@@ -706,7 +726,7 @@ export function AllWork() {
                             <td className="td hidden md:table-cell">
                               <OwnerCell item={i} />
                             </td>
-                            <td className="td text-body-sm whitespace-nowrap">
+                            <td className="td hidden text-body-sm whitespace-nowrap md:table-cell">
                               <DueCell item={i} />
                             </td>
                             <td

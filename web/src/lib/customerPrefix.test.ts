@@ -13,6 +13,11 @@ const customers = [
 ];
 
 describe("cliente all'inizio del testo", () => {
+  it("riconosce una parola interna del nome se il cliente è uno solo", () => {
+    expect(parseCustomerPrefix("Rossi: cambio pc", customers)).toMatchObject({ kind: "customer", customer: { id: 2 } });
+    expect(parseCustomerPrefix("Studio: cambio pc", customers).kind).toBe("none");
+  });
+
   it("riconosce il nome senza forma societaria, maiuscole o accenti", () => {
     expect(parseCustomerPrefix("Talenti: cambio telefono interno 200", customers)).toMatchObject({
       kind: "customer",

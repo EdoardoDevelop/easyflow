@@ -154,6 +154,37 @@ body {
   --chart-todo: #71717a;
 }
 
+/* Telefono e tablet: niente lampo grigio al tocco, niente ingrandimento del testo in orizzontale. */
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+/* I pulsanti rispondono subito al tocco (niente attesa del doppio tocco) e la pressione lunga non seleziona la scritta. */
+button,
+[role="button"] {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* Con il dito: campi a 16px, altrimenti l'iPhone ingrandisce la pagina a ogni tocco in un campo e non torna indietro. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+/* Etichette delle categorie (CategoryBadge): tinta piena nel tema chiaro, solo un velo del colore nel tema scuro. */
+.cat-pill {
+  background-color: var(--cat-bg);
+  color: var(--cat-fg);
+}
+.dark .cat-pill {
+  background-color: color-mix(in srgb, var(--cat-bar) 16%, transparent);
+  color: var(--cat-bar);
+}
+
 /* Controlli di form coerenti */
 .input {
   @apply w-full rounded-md border border-line bg-surface px-3 py-2 text-body-md text-fg outline-none transition-colors placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:bg-subtle;

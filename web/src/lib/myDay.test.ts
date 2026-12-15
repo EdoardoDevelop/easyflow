@@ -44,11 +44,13 @@ describe("la mia giornata", () => {
       ME,
       TODAY,
     );
-    expect(v.open.map((i) => i.id)).toEqual([urgent.id, today.id]);
+    // Il proprio scaduto entra da solo nella giornata; quello di un altro no.
+    expect(v.open.map((i) => i.id)).toEqual([late.id, urgent.id, today.id]);
+    expect([...v.pressing]).toEqual([late.id]);
     expect(v.done.map((i) => i.id)).toEqual([closed.id]);
     expect(v.leftover.map((i) => i.id)).toEqual([old.id]);
-    // Solo propri, aperti, non già scelti: scaduti prima, poi in corso; non quelli lontani o di altri.
-    expect(v.suggested.map((i) => i.id)).toEqual([late.id, running.id]);
+    // Solo propri, aperti, non già nella giornata: gli in corso; non quelli lontani o di altri.
+    expect(v.suggested.map((i) => i.id)).toEqual([running.id]);
   });
 
   it("mette da soli i propri lavori nel calendario di oggi", () => {

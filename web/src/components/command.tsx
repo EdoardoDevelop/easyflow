@@ -53,7 +53,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
     const words = norm(q.trim()).split(/\s+/).filter(Boolean);
     const viewHits = views
       .filter((v) => !words.length || matches(v.name, words))
-      .map((v) => ({ key: `v${v.name}`, to: `/lavori?${v.qs}`, icon: Bookmark, title: v.name, meta: "Vista salvata · Tutti i lavori" }));
+      .map((v) => ({ key: `v${v.name}`, to: `/lavori?${v.qs}`, icon: Bookmark, title: v.name, meta: "Vista salvata · Lavori" }));
     if (!words.length) {
       // Senza testo: le proprie viste e i lavori aggiornati di recente, per riaprirli al volo.
       return [
@@ -187,10 +187,10 @@ export const SHORTCUTS: [string, string][] = [
   ["Ctrl K  oppure  /", "Cerca lavori, progetti e clienti"],
   ["N", "Nuovo lavoro"],
   ["R", "Registra ore"],
-  ["G poi D", "Dashboard"],
+  ["G poi D", "Oggi"],
   ["G poi M", "I miei lavori"],
   ["G poi F", "Da fare"],
-  ["G poi L", "Tutti i lavori"],
+  ["G poi L", "Lavori"],
   ["G poi K", "Ticket di Zammad"],
   ["G poi T", "Timeline"],
   ["G poi S", "Timesheet"],
@@ -199,7 +199,7 @@ export const SHORTCUTS: [string, string][] = [
   ["?", "Questo elenco"],
 ];
 
-const GOTO: Record<string, string> = { a: "/assistente", d: "/", f: "/da-fare", b: "/da-fare", l: "/lavori", t: "/timeline", s: "/timesheet", k: "/ticket" };
+const GOTO: Record<string, string> = { a: "/assistente", d: "/oggi", f: "/da-fare", b: "/da-fare", l: "/lavori", t: "/timeline", s: "/timesheet", k: "/ticket" };
 
 /** È in corso la scrittura in un campo, o è aperta una finestra: le scorciatoie a una lettera non valgono. */
 function busy(e: KeyboardEvent) {

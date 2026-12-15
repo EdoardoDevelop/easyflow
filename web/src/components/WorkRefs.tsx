@@ -9,10 +9,11 @@ import { isOverdue } from "../lib/workload";
 import { cx } from "./ui";
 
 /** Progetto e cliente, ognuno con il suo simbolo, oppure "Autonomo". */
-export function ContextLine({ item, className }: { item: WorkItem; className?: string }) {
+export function ContextLine({ item, className, hideCustomer }: { item: WorkItem; className?: string; hideCustomer?: boolean }) {
   const L = useLookups();
   const p = L.project(item.project_id);
-  const c = L.customer(item.customer_id);
+  const c = hideCustomer ? undefined : L.customer(item.customer_id);
+  if (hideCustomer && !p) return null;
   if (!p && !c) return <span className={cx("text-body-sm text-muted", className)}>Autonomo</span>;
   return (
     <span className={cx("text-body-sm text-muted", className)}>

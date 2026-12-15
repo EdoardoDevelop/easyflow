@@ -1,6 +1,6 @@
 // Logo di EasyFlow: tre barre del Gantt sfalsate che formano una E (stesso disegno di public/favicon.svg).
 
-export function Logo({ size = 28, className }: { size?: number; className?: string }) {
+export function Logo({ size = 28, className }: { size?: number | string; className?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" className={className} aria-hidden="true">
       <rect width="64" height="64" rx="14" fill="#2563EB" />

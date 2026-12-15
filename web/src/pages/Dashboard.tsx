@@ -1,31 +1,25 @@
-import { Suspense, lazy, useMemo } from "react";
-import { Link, useNavigate } from "react-router";
-import { aiReady, useAi } from "../lib/ai/prefs";
-
-// Il piano dell'assistente porta con sé il client di Claude: si carica solo per chi lo usa.
-const DayPlanCard = lazy(() => import("../components/DayPlan").then((m) => ({ default: m.DayPlanCard })));
-import { AlertTriangle, Ban, CalendarClock, CheckCircle2, CircleDot, Clock, History, Inbox, Shapes, UserRound, Users } from "lucide-react";
-import { useDialogs } from "../components/dialogs";
-import { Avatar, Button, Card, CategoryBadge, Empty, Kpi, Loading, Person, PriorityBadge, Progress, StatusBadge } from "../components/ui";
-import { ContextLine, DueDate, RepeatMark } from "../components/WorkRefs";
-import { MyDayButton } from "../components/MyDayButton";
+import { DueCell, OwnerCell, StatusCell, TitleCell } from "../components/InlineEdit";
+import { useMemo } from "react";
+import { Link } from "react-router";
+import { AlertTriangle, Ban, CalendarClock, CheckCircle2, CircleDot, History, Inbox, Shapes, Users } from "lucide-react";
+import { Avatar, Card, Empty, Kpi, Loading, Progress } from "../components/ui";
+import { ContextLine } from "../components/WorkRefs";
 import type { Activity, CategoryDef } from "../lib/api";
-import { addDays, fmtAgo, fmtHours, fmtLongDate, greeting, startOfWeek, todayISO } from "../lib/dates";
-import { useActivity, useItems, useLookups, useMe, useCategories } from "../lib/hooks";
-import { PRIORITY_RANK, STATUS_LABEL, firstName, itemCode, categoryColor, involves } from "../lib/labels";
+import { addDays, fmtAgo, fmtHours, startOfWeek, todayISO } from "../lib/dates";
+import { useActivity, useItems, useLookups, useCategories } from "../lib/hooks";
+import { STATUS_LABEL, categoryColor, involves } from "../lib/labels";
 import { computeWorkload, dueKey, isOverdue, loadOf, loadTone } from "../lib/workload";
 
-export function Dashboard() {
+/**
+ * Panoramica del team, in fondo alla pagina «Oggi» (pages/MyDay.tsx): numeri, scadenze, carico, categorie e
+ * aggiornamenti recenti. Il proprio lavoro sta nella giornata, sopra.
+ */
+export function TeamOverview() {
   const cats = useCategories();
-  const me = useMe().data!;
   const L = useLookups();
   const active = useItems("active");
   const archive = useItems("archive");
   const activity = useActivity({ limit: 8 });
-  const navigate = useNavigate();
-  const ai = useAi(me.id).data;
-  const aiPlan = aiReady(ai, me.id) && !!ai?.prefs.plan;
-  const { openLogTime } = useDialogs();
   const today = todayISO();
   const week = startOfWeek(today);
 
@@ -37,10 +31,6 @@ export function Dashboard() {
   const monthStart = today.slice(0, 8) + "01";
   const doneMonth = (archive.data ?? []).filter((i) => i.status === "done" && (i.completed_at ?? "") >= monthStart);
   const owners = new Set(working.map((i) => i.owner_id).filter(Boolean));
-
-  const mine = working
-    .filter((i) => involves(i, me.id))
-    .sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || dueKey(a).localeCompare(dueKey(b)));
   const upcoming = working
     .filter((i) => i.due_date && i.due_date <= addDays(today, 14))
     .sort((a, b) => dueKey(a).localeCompare(dueKey(b)))
@@ -54,31 +44,8 @@ export function Dashboard() {
   if (active.isLoading) return <Loading />;
 
   return (
-    <div className="flex flex-col">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3 md:mb-6">
-        <div>
-          <h1 className="text-headline-md font-semibold md:text-headline-lg">
-            {greeting()}, {firstName(me.name)}
-          </h1>
-          <p className="mt-1 text-body-md text-muted first-letter:uppercase">
-            {fmtLongDate(new Date())} · team di {L.activeUsers.length} persone
-          </p>
-        </div>
-        <Button onClick={() => openLogTime()}>
-          <Clock size={16} /> Registra ore
-        </Button>
-      </div>
-
-      {aiPlan && (
-        <div className="mb-4 md:mb-6">
-          <Suspense fallback={null}>
-            <DayPlanCard compact onContinue={(c) => navigate(`/assistente?chat=${c.id}`)} />
-          </Suspense>
-        </div>
-      )}
-
-      {/* Sul telefono prima «Il mio lavoro», poi i numeri del team. */}
-      <div className="order-3 mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:order-none lg:mt-0 lg:mb-6 lg:grid-cols-5">
+    <div>
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Kpi
           label="Lavori attivi"
           icon={CircleDot}
@@ -124,60 +91,8 @@ export function Dashboard() {
         />
       </div>
 
-      <div className="order-2 grid grid-cols-1 gap-6 lg:order-none xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-6">
-          <Card
-            icon={UserRound}
-            tone="violet"
-            title={
-              <>
-                Il mio lavoro <span className="rounded-full bg-subtle px-2 text-label-sm text-subtle-fg">{mine.length}</span>
-              </>
-            }
-            actions={
-              <Link to={`/lavori?responsabile=${me.id}`} className="text-body-sm font-medium text-primary">
-                Vedi tutti i miei
-              </Link>
-            }
-          >
-            {mine.length === 0 ? (
-              <Empty
-                title="Niente di assegnato a te"
-                action={
-                  <Link to="/da-fare" className="text-body-sm font-medium text-primary hover:underline">
-                    Guarda le cose da fare
-                  </Link>
-                }
-              />
-            ) : (
-              <ul className="divide-y divide-line">
-                {mine.slice(0, 6).map((i) => (
-                  <li key={i.id} className="flex items-center gap-3 px-4 py-3 hover:bg-bg sm:gap-4">
-                    <span className="mono hidden w-14 shrink-0 sm:block">{itemCode(i.id)}</span>
-                    <div className="min-w-0 flex-1">
-                      <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium break-words hover:text-primary" title={i.title}>
-                        {i.title}
-                        <RepeatMark item={i} />
-                      </Link>
-                      <div className="mt-0.5 flex items-center gap-2">
-                        <CategoryBadge c={i.category} />
-                        <ContextLine item={i} className="truncate" />
-                      </div>
-                    </div>
-                    <span className="hidden sm:contents">
-                      <PriorityBadge p={i.priority} />
-                      <StatusBadge s={i.status} />
-                    </span>
-                    <span className="shrink-0 text-right text-body-sm sm:w-28">
-                      <DueDate item={i} short />
-                    </span>
-                    <MyDayButton item={i} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-
           <Card
             icon={CalendarClock}
             tone="amber"
@@ -204,20 +119,19 @@ export function Dashboard() {
                   {upcoming.map((i) => (
                     <tr key={i.id} className="hover:bg-bg">
                       <td className="td max-w-0 w-full">
-                        <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium break-words hover:text-primary" title={i.title}>
-                          {i.title}
-                          <RepeatMark item={i} />
-                        </Link>
+                        <span className="line-clamp-2 break-words">
+                          <TitleCell item={i} />
+                        </span>
                         <ContextLine item={i} className="block truncate" />
                       </td>
                       <td className="td hidden sm:table-cell">
-                        <Person user={L.user(i.owner_id)} others={(i.collaborators ?? []).map((c) => L.user(c))} />
+                        <OwnerCell item={i} />
                       </td>
                       <td className="td hidden sm:table-cell">
-                        <StatusBadge s={i.status} />
+                        <StatusCell item={i} />
                       </td>
                       <td className="td text-right">
-                        <DueDate item={i} />
+                        <DueCell item={i} />
                       </td>
                     </tr>
                   ))}
@@ -250,14 +164,14 @@ export function Dashboard() {
                       <Avatar user={u} size={22} /> {u.name}
                     </span>
                     <span className={tone.pct > 1 ? "font-medium text-danger" : "text-muted"}>
-                      {Math.round(w.hours)}h / {u.capacity_hours}h{w.unestimated ? ` + ${w.unestimated} n.s.` : ""} · {n}
+                      {Math.round(w.hours)}h / {u.capacity_hours}h{w.unestimated ? ` + ${w.unestimated} senza stima` : ""} · {n} lavori
                     </span>
                   </div>
                   <Progress value={tone.pct * 100} tone={tone.bar} />
                 </div>
               );
             })}
-            <p className="text-label-sm text-muted">Ore rimanenti stimate distribuite fino alla scadenza. n.s. = lavori non stimati.</p>
+            <p className="text-label-sm text-muted">Ore rimanenti stimate distribuite fino alla scadenza.</p>
           </Card>
 
           <Card icon={Shapes} tone="blue" title="Lavoro attivo per categoria" bodyClass="space-y-3 p-4">

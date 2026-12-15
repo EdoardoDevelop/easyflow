@@ -1,3 +1,4 @@
+import { DueCell, OwnerCell, StatusCell, TitleCell } from "../components/InlineEdit";
 import { useState } from "react";
 import { ask } from "../components/confirm";
 import { Link, useNavigate, useParams } from "react-router";
@@ -26,7 +27,6 @@ import {
   Person,
   Progress,
   ProjectStatusBadge,
-  StatusBadge,
   cx,
   type Tone,
 } from "../components/ui";
@@ -41,7 +41,6 @@ function KpiLabel({ icon, tone, children }: { icon: LucideIcon; tone: Tone; chil
     </div>
   );
 }
-import { DueDate, RepeatMark } from "../components/WorkRefs";
 import { ProjectCharts } from "../components/ProjectCharts";
 import { dueKey } from "../lib/workload";
 import { ActivityText } from "./Dashboard";
@@ -197,23 +196,22 @@ export function ProjectPage() {
                       <td className="td min-w-[220px]">
                         <div className="flex items-baseline gap-2">
                           <span className="mono shrink-0 whitespace-nowrap">{itemCode(i.id)}</span>
-                          <Link to={`/lavori/${i.id}`} className="line-clamp-2 font-medium hover:text-primary">
-                            {i.title}
-                            <RepeatMark item={i} />
-                          </Link>
+                          <span className="line-clamp-2">
+                            <TitleCell item={i} />
+                          </span>
                         </div>
                       </td>
                       <td className="td">
-                        <Person user={L.user(i.owner_id)} />
+                        <OwnerCell item={i} />
                       </td>
                       <td className="td">
-                        <StatusBadge s={i.status} />
+                        <StatusCell item={i} />
                       </td>
                       <td className="td">
                         <ItemProgressCell item={i} />
                       </td>
                       <td className="td text-right text-body-sm">
-                        <DueDate item={i} />
+                        <DueCell item={i} />
                       </td>
                     </tr>
                   ))}

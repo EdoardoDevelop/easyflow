@@ -39,6 +39,15 @@ export function parseCustomerPrefix(text: string, customers: Customer[]): Prefix
     if (starts.length === 1 && !exact.length) return { kind: "customer", customer: starts[0], title };
     if (exact.length || starts.length) return { kind: "none" }; // ambiguo
   }
+  // «Rossi: …» per «Studio Rossi & Partners»: una parola del nome inizia così, ed è l'unico cliente attivo.
+  const words = customers.filter(
+    (c) =>
+      !c.archived &&
+      normName(c.name)
+        .split(" ")
+        .some((_, i, all) => all.slice(i).join(" ").startsWith(key)),
+  );
+  if (words.length === 1) return { kind: "customer", customer: words[0], title };
   // Troppo lungo o con più parole: probabilmente non è il nome di un cliente («Nota per domani: …»).
   if (exact.length + starts.length === 0 && rawName.trim().split(/\s+/).length <= 3)
     return { kind: "unknown", name: rawName.trim(), title };

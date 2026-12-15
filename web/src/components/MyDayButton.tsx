@@ -31,13 +31,22 @@ export function MyDayButton({
       }}
       className={cx(
         "inline-flex shrink-0 items-center gap-1.5 rounded-md text-body-sm font-medium transition-colors",
-        withLabel ? "border px-2.5 py-1.5" : "p-1.5",
+        withLabel ? "border px-2.5 py-1.5" : "p-1.5 sm:px-2",
         on ? "border-warning/40 bg-warning-bg text-warning-text" : "border-line text-muted hover:bg-subtle hover:text-fg",
         className,
       )}
     >
       <Sun size={16} className={cx(on && "fill-current")} />
-      {withLabel && (on ? "Nella mia giornata" : "La mia giornata")}
+      {withLabel ? (
+        on ? (
+          "Nella mia giornata"
+        ) : (
+          "La mia giornata"
+        )
+      ) : (
+        // Senza scritta il sole da solo non si capisce: «Oggi» accanto, tranne sul telefono (la scheda «Giornata» in basso ha lo stesso sole).
+        <span className="hidden sm:inline">Oggi</span>
+      )}
     </button>
   );
 }

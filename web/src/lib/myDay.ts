@@ -41,7 +41,9 @@ export const scheduledToday = (i: WorkItem, me: number, today: string) => !isClo
 
 /** Quanti lavori aperti ci sono nella giornata di oggi (scelti o nel calendario di oggi). */
 export function myDayOpenCount(active: WorkItem[], chosen: Set<number>, me: number, today: string): number {
-  return active.filter((i) => !isClosed(i) && (chosen.has(i.id) || scheduledToday(i, me, today))).length;
+  // Stessa regola di myDayView: scelti, nel calendario di oggi, oppure propri e scaduti, in scadenza oggi o urgenti.
+  const pressing = (i: WorkItem) => i.owner_id === me && ((!!i.due_date && i.due_date <= today) || i.priority === "urgent");
+  return active.filter((i) => !isClosed(i) && (chosen.has(i.id) || scheduledToday(i, me, today) || pressing(i))).length;
 }
 
 /** Id dei lavori scelti con il sole per oggi. */
@@ -80,6 +82,8 @@ export interface MyDayView {
   open: WorkItem[];
   /** Id di quelli entrati da soli perché nel calendario di oggi (non scelti con il sole). */
   fromCalendar: Set<number>;
+  /** Id di quelli entrati da soli perché propri e scaduti, in scadenza oggi o urgenti. */
+  pressing: Set<number>;
   /** Scelti per oggi e già chiusi. */
   done: WorkItem[];
   /** Scelti nei giorni scorsi e ancora aperti. */
@@ -114,13 +118,25 @@ export function myDayView(items: WorkItem[], entries: MyDayEntry[], me: number, 
       scheduledOn(i, today) &&
       (!isClosed(i) || (i.status === "done" && !!i.completed_at && toISO(new Date(i.completed_at)) === today)),
   );
-  const todays = [...picked, ...calendar];
+  // Il lavoro di cui si è responsabili e che non può aspettare entra da solo: scaduto, in scadenza oggi o urgente.
+  const calendarIds = new Set(calendar.map((i) => i.id));
+  const doneToday = (i: WorkItem) => i.status === "done" && !!i.completed_at && toISO(new Date(i.completed_at)) === today;
+  const pressing = items.filter(
+    (i) =>
+      !pickedIds.has(i.id) &&
+      !calendarIds.has(i.id) &&
+      i.owner_id === me &&
+      (!isClosed(i) || doneToday(i)) &&
+      ((!!i.due_date && i.due_date <= today) || i.priority === "urgent"),
+  );
+  const todays = [...picked, ...calendar, ...pressing];
   const inToday = new Set(todays.map((i) => i.id));
   const sort = byUrgency(today);
   const tomorrow = addDays(today, 1);
   return {
     open: todays.filter((i) => !isClosed(i)).sort(sort),
-    fromCalendar: new Set(calendar.map((i) => i.id)),
+    fromCalendar: calendarIds,
+    pressing: new Set(pressing.map((i) => i.id)),
     done: todays.filter(isClosed).sort((a, b) => (b.completed_at ?? "").localeCompare(a.completed_at ?? "")),
     leftover: chosen((d) => d < today)
       .filter((i) => !isClosed(i) && !inToday.has(i.id))

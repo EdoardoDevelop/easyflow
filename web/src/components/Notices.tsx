@@ -88,13 +88,13 @@ export function NoticeBell() {
     <div className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="relative rounded-md p-2 text-subtle-fg hover:bg-subtle"
+        className="relative rounded-md p-2.5 text-subtle-fg hover:bg-subtle active:bg-subtle md:p-2"
         aria-label={unread.length ? `Avvisi: ${unread.length} da leggere` : "Avvisi"}
         title="Avvisi"
       >
         <Bell size={20} />
         {unread.length > 0 && (
-          <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] leading-none font-semibold text-white tabular-nums">
+          <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#b42318] px-1 text-[11px] leading-none font-semibold text-white tabular-nums">
             {unread.length > 9 ? "9+" : unread.length}
           </span>
         )}

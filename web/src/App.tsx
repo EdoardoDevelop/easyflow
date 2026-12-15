@@ -1,3 +1,4 @@
+import { NewWorkItemPage } from "./components/WorkItemForm";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { useSyncStatus, checkServer } from "./lib/local/sync";
 import { Layout } from "./components/Layout";
@@ -8,7 +9,6 @@ import { useAi } from "./lib/ai/prefs";
 import { useMe } from "./lib/hooks";
 import type { ReactNode } from "react";
 import { ConnectServer, Login, Setup, Unreachable } from "./pages/Auth";
-import { Dashboard } from "./pages/Dashboard";
 import { MyDay } from "./pages/MyDay";
 import { Backlog } from "./pages/Backlog";
 import { AllWork } from "./pages/AllWork";
@@ -29,7 +29,7 @@ import { Display, DisplayNotConnected } from "./pages/Display";
 // L'assistente (con il client di Claude) si carica solo quando serve.
 const AssistantPage = lazy(() => import("./pages/Assistant").then((m) => ({ default: m.AssistantPage })));
 
-/** Pagina iniziale: l'assistente se la persona l'ha scelto come cuore di EasyFlow, altrimenti la Dashboard. */
+/** Pagina iniziale: l'assistente se la persona l'ha scelto come cuore di EasyFlow, altrimenti «Oggi». */
 function Home() {
   const me = useMe().data!;
   const ai = useAi(me.id).data;
@@ -40,7 +40,7 @@ function Home() {
       </Suspense>
     );
   }
-  return <Dashboard />;
+  return <MyDay />;
 }
 
 export function App() {
@@ -83,7 +83,7 @@ export function App() {
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<Home />} />
-            <Route path="dashboard" element={<Dashboard />} />
+            <Route path="dashboard" element={<Navigate to="/oggi" replace />} />
             <Route
               path="assistente"
               element={
@@ -96,6 +96,7 @@ export function App() {
             <Route path="da-fare" element={<Backlog />} />
             <Route path="backlog" element={<Navigate to="/da-fare" replace />} />
             <Route path="lavori" element={<AllWork />} />
+            <Route path="lavori/nuovo" element={<NewWorkItemPage />} />
             <Route path="lavori/:id" element={<WorkItemPage />} />
             <Route path="timeline" element={<Timeline />} />
             <Route path="gantt" element={<Gantt />} />

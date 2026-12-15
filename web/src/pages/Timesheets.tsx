@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Minus, Plus, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Avatar, Button, Card, Empty, ErrorBox, FilterSelect, Kpi, Loading, PageHeader, cx } from "../components/ui";
 import { api, type TimeEntry } from "../lib/api";
@@ -100,7 +100,12 @@ export function Timesheets() {
         )}
       </div>
 
-      <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {/* Telefono: una riga di riepilogo al posto dei tre riquadri. */}
+      <p className="mb-4 text-body-md text-muted md:hidden">
+        <span className="font-semibold text-fg">{fmtHours(total)}</span> registrate su {fmtHours(user?.capacity_hours ?? 40)}
+        {user ? ` · ${Math.round((total / (user.capacity_hours || 40)) * 100)}%` : ""}
+      </p>
+      <div className="mb-6 hidden grid-cols-3 gap-3 md:grid">
         <Kpi label="Registrate nella settimana" value={fmtHours(total)} />
         <Kpi
           label="Capacità settimanale"
@@ -111,7 +116,32 @@ export function Timesheets() {
       </div>
 
       <ErrorBox error={error} />
-      <Card className="mt-2">
+      {/* Telefono: un giorno alla volta, con «+ / −» di mezz'ora sui lavori recenti. */}
+      <div className="md:hidden">
+        <PhoneDay
+          days={days}
+          today={today}
+          rows={rows}
+          suggestions={activeItems
+            .filter((i) => i.status !== "inbox" && involves(i, userId) && !rows.some((r) => r.item === i.id && r.task === null))
+            .slice(0, 6)
+            .map((i) => ({ item: i.id, task: null }))}
+          label={(r) => {
+            const item = allItems.find((i) => i.id === r.item);
+            return {
+              title: item?.title ?? "…",
+              sub: r.task
+                ? `Attività: ${tasks.find((t) => t.id === r.task)?.title ?? "—"}`
+                : (L.customer(item?.customer_id)?.name ?? L.project(item?.project_id)?.name ?? ""),
+            };
+          }}
+          hours={(r, d) => sum(cellEntries(r, d))}
+          canEdit={canEdit}
+          onCommit={(r, d, v) => commit(r, d, String(v))}
+          onAdd={() => openLogTime()}
+        />
+      </div>
+      <Card className="mt-2 hidden md:block">
         {timeQ.isLoading ? (
           <Loading />
         ) : (
@@ -243,9 +273,151 @@ export function Timesheets() {
       </Card>
       <p className="mt-3 flex items-center gap-2 text-label-sm text-muted">
         {user && <Avatar user={user} size={18} />}
-        Scrivi le ore nelle celle (es. 1,5) e premi Invio. Una cella vuota cancella le ore di quel giorno. Le ore per attività specifiche si
+        <span className="hidden md:inline">Scrivi le ore nelle celle (es. 1,5) e premi Invio.</span>{" "}
+        <span className="hidden md:inline">Una cella vuota cancella le ore di quel giorno.</span> Le ore per attività specifiche si
         registrano dal dettaglio del lavoro.
       </p>
     </>
+  );
+}
+
+/** Timesheet sul telefono: scelta del giorno (di serie oggi), poi una riga per lavoro con «− / +» di mezz'ora. */
+function PhoneDay({
+  days,
+  today,
+  rows,
+  suggestions,
+  label,
+  hours,
+  canEdit,
+  onCommit,
+  onAdd,
+}: {
+  days: string[];
+  today: string;
+  rows: RowKey[];
+  suggestions: RowKey[];
+  label: (r: RowKey) => { title: string; sub: string };
+  hours: (r: RowKey, d: string) => number;
+  canEdit: boolean;
+  onCommit: (r: RowKey, d: string, v: number) => Promise<void>;
+  onAdd: () => void;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const day = picked && days.includes(picked) ? picked : days.includes(today) ? today : days[0];
+  const yesterday = addDays(today, -1);
+  const dayTotal = rows.reduce((s, r) => s + hours(r, day), 0);
+  const list = [...rows, ...suggestions];
+  return (
+    <Card>
+      <div className="flex gap-1 overflow-x-auto border-b border-line p-2" role="tablist" aria-label="Giorno">
+        {days.map((d) => (
+          <button
+            key={d}
+            type="button"
+            role="tab"
+            aria-selected={d === day}
+            disabled={d > today}
+            onClick={() => setPicked(d)}
+            className={cx(
+              "flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center rounded-md px-1 text-label-sm font-medium disabled:opacity-40",
+              d === day ? "bg-primary-solid text-white" : "text-muted active:bg-subtle",
+            )}
+          >
+            <span className="capitalize">{d === today ? "Oggi" : d === yesterday ? "Ieri" : fmtWeekdayShort(d)}</span>
+            <span className="tabular-nums">{parseDate(d).getDate()}</span>
+          </button>
+        ))}
+      </div>
+      <div className="flex items-center justify-between px-4 py-2.5 text-body-sm text-muted">
+        <span className="first-letter:uppercase">
+          {parseDate(day).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })}
+        </span>
+        <span className="font-semibold text-fg tabular-nums">{fmtHours(dayTotal, "0 h")}</span>
+      </div>
+      {list.length === 0 ? (
+        <Empty title="Nessun lavoro da segnare">Registra le ore su un lavoro qualsiasi con il pulsante qui sotto.</Empty>
+      ) : (
+        <ul className="divide-y divide-line border-t border-line">
+          {list.map((r) => (
+            <PhoneRow
+              key={`${keyOf(r)}@${day}`}
+              label={label(r)}
+              value={hours(r, day)}
+              disabled={!canEdit}
+              onCommit={(v) => onCommit(r, day, v)}
+            />
+          ))}
+        </ul>
+      )}
+      {canEdit && (
+        <div className="border-t border-line p-3">
+          <Button className="w-full" onClick={onAdd}>
+            <Plus size={16} /> Ore su un altro lavoro
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** Una riga: il valore cambia subito sullo schermo e si salva un attimo dopo l'ultimo tocco. */
+function PhoneRow({
+  label,
+  value,
+  disabled,
+  onCommit,
+}: {
+  label: { title: string; sub: string };
+  value: number;
+  disabled: boolean;
+  onCommit: (v: number) => Promise<void>;
+}) {
+  const [local, setLocal] = useState(value);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dirty = useRef(false);
+  useEffect(() => {
+    if (!dirty.current) setLocal(value);
+  }, [value]);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  const change = (v: number) => {
+    const next = Math.min(24, Math.max(0, Math.round(v * 2) / 2));
+    setLocal(next);
+    dirty.current = true;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      void onCommit(next).finally(() => (dirty.current = false));
+    }, 700);
+  };
+  return (
+    <li className="flex items-center gap-3 px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <div className="line-clamp-2 text-body-md font-medium">{label.title}</div>
+        {label.sub && <div className="truncate text-body-sm text-muted">{label.sub}</div>}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          disabled={disabled || local <= 0}
+          onClick={() => change(local - 0.5)}
+          className="flex h-11 w-11 items-center justify-center rounded-md border border-line text-muted active:bg-subtle disabled:opacity-40"
+          aria-label={`Mezz'ora in meno su ${label.title}`}
+        >
+          <Minus size={18} />
+        </button>
+        <span className={cx("w-12 text-center text-title-md font-semibold tabular-nums", !local && "text-line-strong")}>
+          {local ? String(local).replace(".", ",") : "0"}
+        </span>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => change(local + 0.5)}
+          className="flex h-11 w-11 items-center justify-center rounded-md border border-line text-fg active:bg-subtle disabled:opacity-40"
+          aria-label={`Mezz'ora in più su ${label.title}`}
+        >
+          <Plus size={18} />
+        </button>
+      </div>
+    </li>
   );
 }
