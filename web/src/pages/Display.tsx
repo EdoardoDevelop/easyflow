@@ -459,6 +459,12 @@ function context(L: Ctx["L"], i: WorkItem) {
 }
 
 /** "3 giorni fa", "ieri", "alle 15:00" (oggi con l'ora già passata). */
+/** L'azienda del lavoro, se c'è: va davanti al titolo, in grigio. */
+function CustomerPrefix({ L, item: i }: { L: Ctx["L"]; item: WorkItem }) {
+  const name = L.customer(i.customer_id)?.name;
+  return name ? <span style={{ color: C.muted, fontWeight: 500 }}>{name} · </span> : null;
+}
+
 function overdueText(i: WorkItem, today: string) {
   const d = diffDays(today, i.due_date!);
   if (d <= 0) return i.due_time ? `alle ${fmtHM(i.due_time)}` : "oggi";
@@ -564,7 +570,16 @@ function weekScreens(ctx: Ctx): Screen[] {
     ]
       .filter(Boolean)
       .join(" · ");
-    return { key: `i${i.id}-${who}`, from: idxOf(s), to: idxOf(e), item: i, overdue: late, title: i.title, meta };
+    const cust = L.customer(i.customer_id)?.name;
+    return {
+      key: `i${i.id}-${who}`,
+      from: idxOf(s),
+      to: idxOf(e),
+      item: i,
+      overdue: late,
+      title: cust ? `${cust} · ${i.title}` : i.title,
+      meta,
+    };
   };
 
   /** Barre impilate su più righe senza sovrapposizioni. */
@@ -1024,11 +1039,12 @@ function UpcomingLine({ item: i, L }: { item: WorkItem; L: Ctx["L"] }) {
       </span>
       <span className="shrink-0 rounded-full" style={{ width: "0.6em", height: "0.6em", background: statusDot(i.status) ?? C.muted }} />
       <span className="min-w-0 flex-1 truncate" style={{ fontSize: "1.05em" }}>
+        <CustomerPrefix L={L} item={i} />
         <span className="font-semibold">{i.title}</span>
       </span>
       <span className="flex shrink-0 items-center gap-[0.35em] truncate" style={{ color: C.muted, maxWidth: "9em", fontSize: "0.9em" }}>
         <OwnerDot L={L} id={i.owner_id} />
-        {ownerName(L, i.owner_id).split(" ")[0]}
+        {L.user(i.owner_id)?.name.split(" ")[0] ?? "nessuno"}
       </span>
     </div>
   );
@@ -1153,7 +1169,14 @@ function allScreens(ctx: Ctx): Screen[] {
                   e.kind === "group" ? (
                     <GroupHeader key={`g${e.group.key}`} group={e.group} cont={e.cont} today={today} person={by === "person"} />
                   ) : (
-                    <AllLine key={e.item.id} item={e.item} L={L} today={today} showOwner={by !== "person"} />
+                    <AllLine
+                      key={e.item.id}
+                      item={e.item}
+                      L={L}
+                      today={today}
+                      showOwner={by !== "person"}
+                      showCustomer={by !== "customer"}
+                    />
                   ),
                 )}
               </div>
@@ -1203,7 +1226,20 @@ function dueShort(i: WorkItem, today: string): { text: string; color: string } {
   return { text: fmtShort(i.due_date), color: C.muted };
 }
 
-function AllLine({ item: i, L, today, showOwner }: { item: WorkItem; L: Ctx["L"]; today: string; showOwner: boolean }) {
+function AllLine({
+  item: i,
+  L,
+  today,
+  showOwner,
+  showCustomer,
+}: {
+  item: WorkItem;
+  L: Ctx["L"];
+  today: string;
+  showOwner: boolean;
+  /** Raggruppati per cliente l'azienda è già nel titolo del gruppo. */
+  showCustomer: boolean;
+}) {
   const due = dueShort(i, today);
   const prio = i.priority === "urgent" ? C.danger : i.priority === "high" ? C.warning : null;
   return (
@@ -1215,12 +1251,13 @@ function AllLine({ item: i, L, today, showOwner }: { item: WorkItem; L: Ctx["L"]
             !{" "}
           </span>
         )}
+        {showCustomer && <CustomerPrefix L={L} item={i} />}
         <span className="font-semibold">{i.title}</span>
       </span>
       {showOwner && (
         <span className="flex shrink-0 items-center gap-[0.35em] truncate" style={{ color: C.muted, maxWidth: "7em", fontSize: "0.9em" }}>
           <OwnerDot L={L} id={i.owner_id} />
-          {ownerName(L, i.owner_id).split(" ")[0]}
+          {L.user(i.owner_id)?.name.split(" ")[0] ?? "nessuno"}
         </span>
       )}
       <span className="shrink-0 text-right tabular-nums" style={{ color: due.color, fontSize: "0.9em", minWidth: "3.6em" }}>

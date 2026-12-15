@@ -823,9 +823,20 @@ async function detail(z: Zammad, acc: DirectAccess, id: number): Promise<DeskTic
   const deps = at(all, "form_meta", "dependencies", "group_id");
   const groupIds = isObj(deps) ? Object.keys(deps) : [];
   const needGroups = groupIds.length === 0 || groupIds.some((g) => asset(all, "Group", Number(g)) === undefined);
-  const [everyone, known] = await Promise.all([needAgents ? agents(z) : null, needGroups ? groupsList(z) : null]);
+  const [everyone, known, own] = await Promise.all([needAgents ? agents(z) : null, needGroups ? groupsList(z) : null, emailAddresses(z)]);
   const number = s(at(asset(all, "Ticket", id), "number"));
-  return buildDetail(z.base, id, all, raw, m, acc.me, tags, everyone, known, localLinks().get(number) ?? null);
+  return { ...buildDetail(z.base, id, all, raw, m, acc.me, tags, everyone, known, localLinks().get(number) ?? null), own_addresses: own };
+}
+
+/** Le caselle email configurate in Zammad; vuoto se l'account non può leggerle. */
+async function emailAddresses(z: Zammad): Promise<string[]> {
+  try {
+    return arr(await z.get("/api/v1/email_addresses"))
+      .map((a) => s(at(a, "email")).trim().toLowerCase())
+      .filter((e) => e.includes("@"));
+  } catch {
+    return [];
+  }
 }
 
 // ---------------------------------------------------------------- cronologia

@@ -174,6 +174,8 @@ export interface DeskTicket {
   articles: DeskArticle[];
   me: number;
   reply_to: string;
+  /** Indirizzi email di Zammad (le caselle dell'assistenza): «Rispondi a tutti» non li mette in copia. */
+  own_addresses?: string[];
   work_item_id: number | null;
 }
 
@@ -252,4 +254,26 @@ export function keywords(title: string, max = 2): string[] {
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w.length >= 4 && !generic.has(w) && !/^\d+$/.test(w));
   return [...new Set(words)].sort((a, b) => b.length - a.length).slice(0, max);
+}
+
+/** Gli indirizzi email (solo `nome@dominio`, minuscoli) contenuti in un elenco come «Mario <mario@x.it>, b@y.it». */
+export function emailsIn(list: string): string[] {
+  return [...list.matchAll(/[^\s<>,;"'()]+@[^\s<>,;"'()]+\.[^\s<>,;"'()]+/g)].map((m) => m[0].toLowerCase());
+}
+
+/**
+ * «Rispondi a tutti»: chi era nell'ultima email del cliente (A e Cc), tolti il destinatario principale, le caselle
+ * dell'assistenza e gli indirizzi da cui hanno scritto gli agenti.
+ */
+export function replyAllCc(t: Pick<DeskTicket, "articles" | "reply_to" | "own_addresses">): string[] {
+  const last = [...t.articles].reverse().find((a) => a.sender === "Customer" && !a.internal && a.kind === "email");
+  if (!last) return [];
+  const skip = new Set([
+    ...emailsIn(t.reply_to),
+    ...(t.own_addresses ?? []).map((a) => a.toLowerCase()),
+    ...t.articles.filter((a) => a.sender === "Agent").flatMap((a) => emailsIn(a.from)),
+  ]);
+  const out: string[] = [];
+  for (const a of [...emailsIn(last.from), ...emailsIn(last.to), ...emailsIn(last.cc)]) if (!skip.has(a) && !out.includes(a)) out.push(a);
+  return out;
 }

@@ -8,6 +8,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlarmClock,
+  ArrowDownUp,
   ArrowLeft,
   Building2,
   Clock,
@@ -28,6 +29,7 @@ import {
   Send,
   Tag,
   User,
+  Users,
   X,
 } from "lucide-react";
 import { api } from "../lib/api";
@@ -39,10 +41,12 @@ import { fmtSize } from "../lib/attachments";
 import {
   KIND_TONE,
   deskPriority,
+  emailsIn,
   fileBase64,
   keywords,
   overviewLabel,
   priorityLabel,
+  replyAllCc,
   stateLabel,
   type DeskArticle,
   type DeskAttachment,
@@ -198,7 +202,11 @@ function TicketList() {
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const searching = query.length >= 2;
-  const rows = searching ? found.data?.tickets : tickets.data?.tickets;
+  const [sort, setSort] = useState<TicketSort>(() => readSort());
+  const rows = useMemo(
+    () => sortTickets(searching ? found.data?.tickets : tickets.data?.tickets, sort),
+    [searching, found.data, tickets.data, sort],
+  );
   const current = list.find((o) => o.link === view);
   const busy = searching ? found.isFetching : tickets.isFetching || overviews.isFetching;
 
@@ -302,6 +310,27 @@ function TicketList() {
                 ? "Prova con il numero del ticket o un'altra parola del titolo."
                 : "Quando ne arriva uno lo vedi qui entro un minuto."}
             </Empty>
+          )}
+          {rows && rows.length > 0 && (
+            <div className="flex items-center justify-end gap-2 border-b border-line px-4 py-2">
+              <ArrowDownUp size={14} className="text-muted" />
+              <select
+                className="input-sm !w-auto"
+                aria-label="Ordina i ticket"
+                value={sort}
+                onChange={(e) => {
+                  const v = e.target.value as TicketSort;
+                  setSort(v);
+                  localStorage.setItem(SORT_KEY, v);
+                }}
+              >
+                {Object.entries(SORT_LABEL).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
           {rows && rows.length > 0 && (
             <ul className="divide-y divide-line" aria-label="Ticket">
@@ -690,6 +719,40 @@ function InlineImage({ ticket, article, f }: { ticket: number; article: number; 
   );
 }
 
+// ---------------------------------------------------------------- ordinamento dell'elenco
+
+const SORT_LABEL = {
+  zammad: "Ordine della vista di Zammad",
+  updated_desc: "Aggiornati di recente",
+  updated_asc: "Aggiornati meno di recente",
+  created_desc: "Aperti di recente",
+  created_asc: "Aperti da più tempo",
+} as const;
+type TicketSort = keyof typeof SORT_LABEL;
+const SORT_KEY = "ticket-sort";
+
+function readSort(): TicketSort {
+  const v = localStorage.getItem(SORT_KEY);
+  return v && v in SORT_LABEL ? (v as TicketSort) : "zammad";
+}
+
+/** Ordina per data di aggiornamento o di apertura; le date mancanti vanno in fondo. */
+export function sortTickets(rows: DeskRow[] | undefined, sort: TicketSort): DeskRow[] | undefined {
+  if (!rows || sort === "zammad") return rows;
+  const field = sort.startsWith("updated") ? "updated_at" : "created_at";
+  const dir = sort.endsWith("desc") ? -1 : 1;
+  const t = (r: DeskRow) => {
+    const v = Date.parse(r[field]);
+    return Number.isNaN(v) ? null : v;
+  };
+  return [...rows].sort((a, b) => {
+    const x = t(a);
+    const y = t(b);
+    if (x === null || y === null) return x === null ? (y === null ? 0 : 1) : -1;
+    return (x - y) * dir;
+  });
+}
+
 // ---------------------------------------------------------------- risposta
 
 type Kind = "note" | "email" | "phone";
@@ -697,8 +760,12 @@ type Kind = "note" | "email" | "phone";
 function Composer({ d, onSent }: { d: DeskTicket; onSent: (d: DeskTicket) => void }) {
   const [kind, setKind] = useState<Kind>("note");
   const [text, setText] = useState("");
-  const [to, setTo] = useState(d.reply_to);
+  const [to, setTo] = useState(() => mainAddress(d.reply_to));
   const [cc, setCc] = useState("");
+  // «Rispondi a tutti»: chi era in A e Cc nell'ultima email del cliente.
+  const everyone = useMemo(() => replyAllCc(d), [d]);
+  const ccList = emailsIn(cc);
+  const replyAll = everyone.length > 0 && everyone.every((a) => ccList.includes(a));
   const [subject, setSubject] = useState(d.title);
   const [files, setFiles] = useState<File[]>([]);
   const [minutes, setMinutes] = useState("");
@@ -714,7 +781,7 @@ function Composer({ d, onSent }: { d: DeskTicket; onSent: (d: DeskTicket) => voi
     else localStorage.removeItem(draftKey);
   }, [text, draftKey]);
   useEffect(() => {
-    setTo(d.reply_to);
+    setTo(mainAddress(d.reply_to));
     setSubject(d.title);
   }, [d.reply_to, d.title]);
 
@@ -723,7 +790,11 @@ function Composer({ d, onSent }: { d: DeskTicket; onSent: (d: DeskTicket) => voi
     if (busy || (!text.trim() && files.length === 0)) return;
     if (
       kind === "email" &&
-      !(await ask({ title: "Inviare l'email al cliente?", message: `Zammad la invia subito a ${to}.`, confirmLabel: "Invia" }))
+      !(await ask({
+        title: "Inviare l'email al cliente?",
+        message: `Zammad la invia subito a ${to}${ccList.length > 0 ? `, in copia a ${ccList.join(", ")}` : ""}.`,
+        confirmLabel: "Invia",
+      }))
     )
       return;
     setBusy(true);
@@ -791,6 +862,43 @@ function Composer({ d, onSent }: { d: DeskTicket; onSent: (d: DeskTicket) => voi
             onChange={(e) => setTo(e.target.value)}
             placeholder="email del cliente"
           />
+          {everyone.length > 0 && (
+            <>
+              <span className="hidden sm:block" />
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-md border border-line bg-subtle p-0.5" role="group" aria-label="Destinatari">
+                  {(
+                    [
+                      [false, "Rispondi", Mail],
+                      [true, `Rispondi a tutti (+${everyone.length})`, Users],
+                    ] as const
+                  ).map(([all, label, Icon]) => (
+                    <button
+                      key={String(all)}
+                      type="button"
+                      aria-pressed={replyAll === all}
+                      onClick={() =>
+                        setCc(
+                          all
+                            ? [...ccList, ...everyone.filter((a) => !ccList.includes(a))].join(", ")
+                            : ccList.filter((a) => !everyone.includes(a)).join(", "),
+                        )
+                      }
+                      className={cx(
+                        "inline-flex items-center gap-1.5 rounded-[5px] px-2.5 py-0.5 text-body-sm font-medium",
+                        replyAll === all ? "bg-surface text-fg shadow-sm" : "text-muted hover:text-fg",
+                      )}
+                    >
+                      <Icon size={13} /> {label}
+                    </button>
+                  ))}
+                </div>
+                {!replyAll && (
+                  <span className="min-w-0 truncate text-body-sm text-muted">in copia nell'ultima email: {everyone.join(", ")}</span>
+                )}
+              </div>
+            </>
+          )}
           <span className="text-body-sm text-muted">Cc</span>
           <input className="input-sm" aria-label="Copia a" value={cc} onChange={(e) => setCc(e.target.value)} placeholder="facoltativo" />
           <span className="text-body-sm text-muted">Oggetto</span>
@@ -1528,4 +1636,9 @@ function NewTicketModal({ onClose, onCreated }: { onClose: () => void; onCreated
       </div>
     </Modal>
   );
+}
+
+/** Il destinatario principale: solo l'indirizzo, senza il nome («Mario <mario@x.it>» → «mario@x.it»). */
+function mainAddress(replyTo: string): string {
+  return emailsIn(replyTo)[0] ?? replyTo;
 }

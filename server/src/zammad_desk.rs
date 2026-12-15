@@ -478,6 +478,8 @@ pub struct Detail {
     pub articles: Vec<Article>,
     pub me: i64,
     pub reply_to: String,
+    /// Indirizzi email di Zammad (le caselle dell'assistenza): «Rispondi a tutti» non li mette in copia.
+    pub own_addresses: Vec<String>,
     pub work_item_id: Option<i64>,
 }
 
@@ -568,6 +570,7 @@ async fn detail(st: &AppState, u: &CurrentUser, z: &Zammad, id: i64) -> AppResul
     if reply_to.is_empty() {
         reply_to = field("email");
     }
+    let own_addresses = email_addresses(z).await;
     let tags: Vec<String> = z
         .get("/api/v1/tags", &[("object", "Ticket".into()), ("o_id", id.to_string())])
         .await
@@ -615,8 +618,22 @@ async fn detail(st: &AppState, u: &CurrentUser, z: &Zammad, id: i64) -> AppResul
         articles: list,
         me,
         reply_to,
+        own_addresses,
         work_item_id,
     })
+}
+
+/// Le caselle email configurate in Zammad; vuoto se l'account non può leggerle.
+async fn email_addresses(z: &Zammad) -> Vec<String> {
+    z.get("/api/v1/email_addresses", &[])
+        .await
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .map(|a| s(&a["email"]).trim().to_lowercase())
+        .filter(|e| e.contains('@'))
+        .collect()
 }
 
 pub async fn get_ticket(State(st): State<AppState>, u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<Detail>> {
