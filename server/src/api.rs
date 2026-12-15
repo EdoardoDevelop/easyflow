@@ -50,7 +50,7 @@ pub fn routes() -> Router<AppState> {
         .route("/push/subscriptions", post(crate::push::subscribe))
         .route("/push/unsubscribe", post(crate::push::unsubscribe))
         .route("/zammad/status", get(crate::zammad::status))
-        .route("/zammad/token", put(crate::zammad::put_token).delete(crate::zammad::delete_token))
+        .route("/zammad/token", get(crate::zammad::device_token).put(crate::zammad::put_token).delete(crate::zammad::delete_token))
         .route("/zammad/tickets", get(crate::zammad::search))
         .route("/zammad/import", post(crate::zammad::import))
         .route("/zammad/contacts", get(crate::zammad::contacts))

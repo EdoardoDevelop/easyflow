@@ -25,6 +25,8 @@ use aes_gcm::{
 };
 use axum::{
     extract::{Path, Query, State},
+    http::header,
+    response::{IntoResponse, Response},
     Json,
 };
 use rand_core::{OsRng, RngCore};
@@ -744,6 +746,22 @@ pub async fn put_token(State(s): State<AppState>, u: CurrentUser, Json(b): Json<
     .execute(&s.db)
     .await?;
     status(State(s), u).await
+}
+
+/// Il proprio token, per la copia dell'app desktop che legge i ticket a server spento (lib/zammadDirect.ts): così il
+/// token si scrive una volta sola. Solo alla persona stessa con una sessione, mai a chiavi API, connettori o schermi.
+pub async fn device_token(State(s): State<AppState>, u: CurrentUser) -> AppResult<Response> {
+    deny_keys(&u)?;
+    let Some(z) = client_for(&s, u.id).await? else {
+        return Err(bad("Collega prima il tuo account Zammad in Impostazioni → Zammad"));
+    };
+    let (me, name, since): (Option<i64>, String, String) =
+        sqlx::query_as("SELECT zammad_user_id, zammad_name, created_at FROM zammad_tokens WHERE user_id = ?")
+            .bind(u.id)
+            .fetch_one(&s.db)
+            .await?;
+    let body = json!({ "url": z.base, "token": z.token, "me": me, "name": name, "since": since });
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response())
 }
 
 pub async fn delete_token(State(s): State<AppState>, u: CurrentUser) -> AppResult<Json<Value>> {

@@ -1150,6 +1150,14 @@ async fn zammad_token_personale_importazione_e_sincronizzazione() {
     assert!(!v.to_string().contains(finto_zammad::TOKEN));
     let stored: Vec<u8> = sqlx::query_scalar("SELECT token FROM zammad_tokens").fetch_one(&db).await.unwrap();
     assert!(!String::from_utf8_lossy(&stored).contains("agente"), "il token è salvato cifrato");
+    // Il proprio token torna solo alla persona, per la copia dell'app desktop a server spento; niente alle chiavi API.
+    let v = a.ok("GET", "/api/zammad/token", None).await;
+    assert_eq!((v["token"].as_str(), v["name"].as_str()), (Some(finto_zammad::TOKEN), Some("Agente Uno")));
+    let (st, _) = call(&a.router, "GET", "/api/zammad/token", Some(&member), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "il membro non ha ancora un token");
+    let key = a.ok("POST", "/api/tokens", Some(json!({ "name": "prova" }))).await["token"].as_str().unwrap().to_string();
+    let (st, _) = call(&a.router, "GET", "/api/zammad/token", Some(&key), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
 
     // Ricerca e importazione: «Talenti S.r.l.» trova da solo il cliente «Talenti Srl».
     let talenti = a.ok("POST", "/api/customers", Some(json!({ "name": "Talenti Srl" }))).await["id"].as_i64().unwrap();

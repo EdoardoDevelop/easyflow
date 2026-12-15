@@ -5,8 +5,10 @@
 // dispositivo è stato attivato l'accesso diretto, la stessa richiesta si fa qui, direttamente all'API di Zammad, e
 // restituisce le stesse forme JSON del server: la pagina Ticket non se ne accorge.
 //
-// - Il token lo scrive l'utente su questo dispositivo (localStorage `ef_zammad_direct`): non viene mai scaricato dal
-//   server né mandato al server.
+// - Il token è uno solo, quello collegato sul server: l'app desktop ne tiene una copia (localStorage `ef_zammad_direct`),
+//   presa da `GET /zammad/token` e rinnovata a ogni risposta di `/zammad/status` (`followServer`). Cambiato o
+//   scollegato sul server, la copia cambia o sparisce; all'uscita dall'account viene cancellata. Nel browser nessuna
+//   copia: da lì Zammad non risponde comunque (vedi sotto).
 // - Zammad dal browser non si può chiamare: le sue risposte CORS non ammettono l'header Authorization. Nell'app
 //   desktop le chiamate partono quindi da Rust (tauri-plugin-http); nel browser si prova lo stesso (funziona solo se
 //   un proxy davanti a Zammad aggiunge i permessi CORS).
@@ -102,6 +104,39 @@ export async function enableDirect(rawUrl: string, rawToken: string): Promise<Di
   rememberZammadUrl(url);
   emit();
   return acc;
+}
+
+export interface DeviceToken {
+  url: string;
+  token: string;
+  me: number | null;
+  name: string;
+  since: string;
+}
+
+let following = false;
+
+/**
+ * Server raggiungibile: la copia del token su questo dispositivo segue quella del server. Solo nell'app desktop; nel
+ * browser eventuali copie vecchie vengono tolte.
+ */
+export async function followServer(st: ZammadStatus | null, fetchToken: () => Promise<DeviceToken>): Promise<void> {
+  const acc = directAccess();
+  if (!isDesktop || !st?.url || !st.connected) {
+    if (acc) disableDirect();
+    return;
+  }
+  if ((acc && acc.url === st.url && acc.since === st.since) || following) return;
+  following = true;
+  try {
+    const t = await fetchToken();
+    const copy: DirectAccess = { url: t.url, token: t.token, me: Number(t.me) || 0, name: t.name, since: t.since };
+    writeLs(ACCESS_KEY, JSON.stringify(copy));
+    rememberZammadUrl(t.url);
+    emit();
+  } finally {
+    following = false;
+  }
 }
 
 export function disableDirect() {

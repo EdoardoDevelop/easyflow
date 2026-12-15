@@ -10,6 +10,8 @@
 import { useSyncExternalStore } from "react";
 import { ApiError, type CategoryDef, type User } from "../api";
 import { apiUrl, getToken, serverUrl, setToken, uuid } from "../config";
+import type { ZammadStatus } from "../zammad";
+import type { DeviceToken } from "../zammadDirect";
 import { idbClear, idbGet, idbSet } from "./idb";
 import { apply, emptyReplica, mergeSync, query, type ApplyCtx, type Replica, type SyncResponse } from "./replica";
 
@@ -196,7 +198,12 @@ export async function net<T>(method: string, path: string, body?: unknown): Prom
   const data = (await res.json()) as T;
   const zd = await import("../zammadDirect");
   zd.setDirectMode(false);
-  if (path === "/zammad/status") zd.rememberZammadUrl((data as { url?: string | null } | null)?.url);
+  if (path === "/zammad/status" || (path === "/zammad/token" && method !== "GET")) {
+    const st = data as ZammadStatus | null;
+    zd.rememberZammadUrl(st?.url);
+    // Un solo token: l'app desktop ne tiene la copia del server per i ticket a server spento.
+    void zd.followServer(st, () => net<DeviceToken>("GET", "/zammad/token")).catch(() => {});
+  }
   return data;
 }
 
@@ -589,6 +596,7 @@ export async function logout() {
   }
   setToken(null);
   await wipeLocal();
+  (await import("../zammadDirect")).disableDirect();
   dataChanged();
   setStatus({ syncedAt: null, error: null, needsLogin: false });
   await checkServer();
@@ -598,6 +606,7 @@ export async function logout() {
 export async function resetForServerChange() {
   setToken(null);
   await wipeLocal();
+  (await import("../zammadDirect")).disableDirect();
   dataChanged();
 }
 
