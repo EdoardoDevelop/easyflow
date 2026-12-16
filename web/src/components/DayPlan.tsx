@@ -8,6 +8,7 @@ import { RefreshCw, MessageSquare, Sparkles } from "lucide-react";
 import { useMe, useSettings } from "../lib/hooks";
 import { todayISO } from "../lib/dates";
 import { aiReady, useAi } from "../lib/ai/prefs";
+import { useAiConfigured } from "../lib/ai/configured";
 import {
   PLAN_PROMPT,
   errorText,
@@ -167,8 +168,9 @@ export function DayPlanCard({
 export function DayPlanButton({ onContinue, className }: { onContinue: (c: Conversation) => void; className?: string }) {
   const me = useMe().data!;
   const state = useAi(me.id).data;
+  const configured = useAiConfigured(me.id);
   const [open, setOpen] = useState(false);
-  if (!aiReady(state, me.id) || !state?.prefs.plan) return null;
+  if (!configured || !aiReady(state, me.id) || !state?.prefs.plan) return null;
   return (
     <>
       <Button

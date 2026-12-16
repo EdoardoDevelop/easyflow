@@ -188,7 +188,8 @@ export function Display() {
   const vp = useViewport();
   const sync = useSyncStatus();
   const navigate = useNavigate();
-  const [exitBar, setExitBar] = useState(false);
+  // Nell'anteprima dalle impostazioni la barra per tornare indietro si vede subito.
+  const [exitBar, setExitBar] = useState(() => previewConfig() !== null);
   // La barra per uscire sparisce da sola: lo schermo torna pulito.
   useEffect(() => {
     if (!exitBar) return;
@@ -374,11 +375,11 @@ export function Display() {
             </button>
           ) : (
             <button
-              onClick={() => navigate("/")}
+              onClick={() => (preview ? navigate(-1) : navigate("/"))}
               className="rounded-[0.3em] font-semibold"
               style={{ padding: "0.4em 1em", background: "#2563eb", color: "#fff", cursor: "pointer" }}
             >
-              Torna a EasyFlow
+              {preview ? "Torna alle impostazioni" : "Torna a EasyFlow"}
             </button>
           )}
           <button onClick={() => setExitBar(false)} style={{ padding: "0.4em 1em", color: C.muted, cursor: "pointer" }}>

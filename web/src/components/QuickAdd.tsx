@@ -253,6 +253,12 @@ export function QuickAdd({
           </ul>
         </div>
       )}
+      {/* Promemoria del formato, finché il campo è vuoto. */}
+      {!compact && !text.trim() && (
+        <p className="mt-1 px-2 text-body-sm text-muted">
+          {customerId ? "Cosa fare, categoria, priorità" : "Cliente: cosa fare, categoria, priorità"}
+        </p>
+      )}
       {blocked && (
         <p className="mt-1 flex flex-wrap items-center gap-1.5 px-2 text-body-sm text-danger" role="alert">
           <AlertTriangle size={13} /> {opts.errors.join(" · ")}

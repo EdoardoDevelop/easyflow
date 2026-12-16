@@ -52,6 +52,8 @@ pub fn run() {
             ai::ai_engines,
             ai::ai_agy_models,
             ai::ai_agy_link,
+            ai::ai_claude_status,
+            ai::ai_claude_link,
             ai::ai_cli_turn,
             ai::ai_cli_stop
         ])

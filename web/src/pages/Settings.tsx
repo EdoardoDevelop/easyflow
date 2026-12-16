@@ -898,6 +898,7 @@ function ClaudeCard() {
           claude.ai dal menu «+» del connettore.
         </p>
       </details>
+      {isDesktop && <ClaudeOneClick />}
       <div>
         <span className="label">Indirizzo MCP</span>
         <CopyBox text={mcpUrl} />
@@ -1385,6 +1386,91 @@ function CategoriesManager({ canManage }: { canManage: boolean }) {
         categorie non usate. Le modifiche richiedono la connessione al server.
       </p>
       <ErrorBox error={add.error ?? upd.error ?? del.error} />
+    </div>
+  );
+}
+
+interface ClaudeLinkState {
+  code: boolean | null;
+  desktop: boolean | null;
+}
+
+/**
+ * App desktop: collega EasyFlow a Claude Code e a Claude per desktop di questo PC con un clic, senza chiavi né
+ * indirizzi. Usano il ponte dell'app (come l'assistente), quindi i dati arrivano finché EasyFlow è aperto.
+ */
+function ClaudeOneClick() {
+  const [st, setSt] = useState<ClaudeLinkState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = async () => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    setSt(await invoke<ClaudeLinkState>("ai_claude_status"));
+  };
+  useEffect(() => {
+    void load();
+  }, []);
+  if (!st) return <p className="text-body-sm text-muted">Cerco Claude su questo PC…</p>;
+  const found = [st.code !== null && "Claude Code", st.desktop !== null && "Claude per desktop"].filter(Boolean) as string[];
+  const linked = (st.code ?? true) && (st.desktop ?? true) && found.length > 0;
+  const link = async (install: boolean) => {
+    if (
+      install &&
+      !(await ask({
+        title: "Collegare EasyFlow a Claude su questo PC?",
+        message: `EasyFlow si aggiunge ai server MCP di ${found.join(" e ")} (prima si fa una copia datata dei file di configurazione). Claude userà EasyFlow a nome tuo, con le regole e le conferme dell'assistente, finché l'app EasyFlow è aperta.`,
+        confirmLabel: "Collega",
+      }))
+    )
+      return;
+    setBusy(true);
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const copies = await invoke<string[]>("ai_claude_link", { install });
+      toast(
+        install
+          ? `EasyFlow collegato a ${found.join(" e ")}${st.desktop !== null ? ": riavvia Claude per desktop" : ""}${copies.length ? ` (copie: ${copies.length})` : ""}`
+          : "EasyFlow tolto da Claude su questo PC",
+      );
+    } catch (err) {
+      toast(String(err), { tone: "error" });
+    } finally {
+      setBusy(false);
+      void load();
+    }
+  };
+  return (
+    <div className="rounded-md border border-primary/30 bg-primary/5 p-3">
+      <div className="mb-1 font-medium">Su questo PC, con un clic</div>
+      {found.length === 0 ? (
+        <p className="text-body-sm text-muted">
+          Non trovo Claude Code né Claude per desktop su questo PC. Installane uno (la guida per Claude Code è in Impostazioni →
+          Assistente), poi{" "}
+          <button type="button" className="link" onClick={() => void load()}>
+            ricontrolla
+          </button>
+          .
+        </p>
+      ) : (
+        <>
+          <p className="text-body-sm text-muted">
+            Trovati: {found.join(" e ")}. {linked ? "EasyFlow è già collegato." : "Collegali a EasyFlow senza chiavi né configurazione."}{" "}
+            Funziona finché l'app EasyFlow è aperta (anche ridotta a icona).
+            {st.desktop !== null && " Dopo il collegamento riavvia Claude per desktop."}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {!linked && (
+              <Button variant="primary" disabled={busy} onClick={() => void link(true)}>
+                Collega a Claude
+              </Button>
+            )}
+            {(st.code || st.desktop) && (
+              <Button variant="ghost" disabled={busy} onClick={() => void link(false)}>
+                Scollega
+              </Button>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

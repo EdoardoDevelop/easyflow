@@ -45,7 +45,8 @@ import {
   cx,
 } from "../components/ui";
 import { ContextLine, DueDate, RepeatMark } from "../components/WorkRefs";
-import { CategoryCell, CustomerCell, DueCell, OwnerCell, PriorityCell, StatusCell, TitleCell } from "../components/InlineEdit";
+import { CategoryCell, CustomerCell, DueCell, OwnerCell, PriorityCell, ProjectCell, StatusCell, TitleCell } from "../components/InlineEdit";
+import { createProjectFor } from "../lib/newProject";
 import { toast } from "../components/toast";
 import { askText } from "../components/confirm";
 import { useDialogs } from "../components/dialogs";
@@ -632,6 +633,30 @@ export function AllWork() {
                       </option>
                     ))}
                   </select>
+                  <select
+                    className="input-sm"
+                    value=""
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (!v) return;
+                      const chosen = (itemsQ.data ?? []).filter((w) => selected.has(w.id));
+                      if (v === "__new") return void createProjectFor(chosen, me?.id ?? null).then(() => setSelected(new Set()));
+                      const id = v === "none" ? null : Number(v);
+                      applyBulk({ project_id: id }, id ? `progetto ${L.project(id)?.name}` : "senza progetto");
+                    }}
+                    aria-label="Sposta i selezionati in un progetto"
+                  >
+                    <option value="">Progetto…</option>
+                    <option value="none">Nessun progetto</option>
+                    {L.projects
+                      .filter((p) => p.status !== "done")
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    <option value="__new">+ Nuovo progetto…</option>
+                  </select>
                   <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>
                     Deseleziona
                   </Button>
@@ -705,7 +730,7 @@ export function AllWork() {
                                 </span>
                                 {i.host && <span className="font-mono text-label-sm text-subtle-fg">{i.host}</span>}
                                 <CustomerCell item={i} />
-                                <ContextLine item={i} hideCustomer className="min-w-0 md:truncate" />
+                                <ProjectCell item={i} />
                               </div>
                               {/* Telefono: responsabile e scadenza qui, al posto delle colonne. */}
                               <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm md:hidden">

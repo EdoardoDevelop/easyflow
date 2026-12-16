@@ -5,9 +5,10 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Building2, CalendarPlus, ChevronDown, Pencil, Plus, X } from "lucide-react";
+import { Building2, CalendarPlus, FolderKanban, ChevronDown, Pencil, Plus, X } from "lucide-react";
 import { api, type Priority, type Status, type WorkItem } from "../lib/api";
-import { useCategories, useLookups } from "../lib/hooks";
+import { useCategories, useLookups, useMe } from "../lib/hooks";
+import { createProjectFor } from "../lib/newProject";
 import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, itemCode } from "../lib/labels";
 import { changeItems } from "../lib/undo";
 import { fmtDate } from "../lib/dates";
@@ -327,6 +328,36 @@ export function CustomerCell({ item }: { item: WorkItem }) {
       <span className={cx("inline-flex min-w-0 items-center gap-1 text-body-sm", c ? "text-subtle-fg" : "text-muted")}>
         <Building2 size={12} className="shrink-0" aria-hidden />
         <span className="truncate">{c?.name ?? "Interno"}</span>
+      </span>
+    </Overlay>
+  );
+}
+
+/** Progetto: nome (o «Nessun progetto») con il menu dei progetti aperti e «Nuovo progetto…». */
+export function ProjectCell({ item }: { item: WorkItem }) {
+  const L = useLookups();
+  const me = useMe().data?.id ?? null;
+  const p = L.project(item.project_id);
+  const options = L.projects.filter((x) => x.status !== "done" || x.id === item.project_id);
+  return (
+    <Overlay
+      label={`Progetto di ${itemCode(item.id)}`}
+      value={item.project_id ? String(item.project_id) : ""}
+      options={[
+        { value: "", label: "Nessun progetto" },
+        ...options.map((x) => ({ value: String(x.id), label: x.name })),
+        { value: "__new", label: "+ Nuovo progetto…" },
+      ]}
+      onChange={(v) => {
+        if (v === "__new") return void createProjectFor([item], me);
+        const id = v ? Number(v) : null;
+        void changeItems([item], { project_id: id }, id ? `progetto ${L.project(id)?.name}` : "senza progetto");
+      }}
+    >
+      <span className={cx("inline-flex min-w-0 items-center gap-1 text-body-sm", p ? "text-subtle-fg" : "text-muted")}>
+        <FolderKanban size={12} className="shrink-0" aria-hidden />
+        {/* Senza progetto basta l'icona: una scritta su ogni riga sarebbe solo rumore. */}
+        {p ? <span className="truncate">{p.name}</span> : <span className="sr-only">Nessun progetto</span>}
       </span>
     </Overlay>
   );

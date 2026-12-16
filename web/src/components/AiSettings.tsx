@@ -23,6 +23,7 @@ import {
 } from "../lib/ai/prefs";
 import { toast } from "./toast";
 import { net } from "../lib/local/sync";
+import { useRecheckAi } from "../lib/ai/configured";
 import { Button, Card, ChoiceChips, ErrorBox, Field, Loading, Modal, cx } from "./ui";
 import { Link } from "react-router";
 
@@ -218,6 +219,7 @@ function ServerAccount({ engine }: { engine: AiEngine }) {
     const t = setInterval(() => void load(), 2500);
     return () => clearInterval(t);
   }, [st?.agy_login?.waiting]);
+  const recheck = useRecheckAi();
   const run = async (f: () => Promise<unknown>, ok?: string) => {
     setBusy(true);
     try {
@@ -228,6 +230,7 @@ function ServerAccount({ engine }: { engine: AiEngine }) {
     } finally {
       setBusy(false);
       void load();
+      recheck();
     }
   };
   const where = isDesktop ? "Sul server (browser, telefono, e PC senza il programma)" : "Sul server";
@@ -269,6 +272,7 @@ function ServerAccount({ engine }: { engine: AiEngine }) {
             Sul tuo PC apri un terminale e scrivi <span className="font-mono">claude setup-token</span>: accedi con il tuo account Claude e
             incolla qui il codice che stampa. Resta cifrato sul server e vale solo per te.
           </p>
+          <ClaudeInstallHelp />
           <div className="flex flex-wrap gap-2">
             <input
               className="input min-w-0 flex-1 font-mono"
@@ -359,9 +363,11 @@ interface Engines {
 function EngineStatus({ engine }: { engine: AiEngine }) {
   const [e, setE] = useState<Engines | null>(null);
   const [busy, setBusy] = useState(false);
+  const recheck = useRecheckAi();
   const load = async () => {
     const { invoke } = await import("@tauri-apps/api/core");
     setE(await invoke<Engines>("ai_engines"));
+    recheck();
   };
   useEffect(() => {
     void load();
@@ -370,10 +376,16 @@ function EngineStatus({ engine }: { engine: AiEngine }) {
   const path = engine === "claude_code" ? e.claude : e.agy;
   if (!path) {
     return (
-      <p className="rounded-md border border-line p-3 text-body-sm text-muted">
-        Sul PC: {engine === "claude_code" ? "Claude Code" : "Antigravity (agy)"} non è installato, quindi l'assistente usa quello sul
-        server. Installandolo funziona anche a server spento.
-      </p>
+      <div className="space-y-2 rounded-md border border-line p-3 text-body-sm text-muted">
+        <p>
+          Sul PC: {engine === "claude_code" ? "Claude Code" : "Antigravity (agy)"} non è installato, quindi l'assistente usa quello sul
+          server. Installandolo funziona anche a server spento.
+        </p>
+        {engine === "claude_code" && <ClaudeInstallHelp open />}
+        <Button size="sm" onClick={() => void load()}>
+          Ricontrolla
+        </Button>
+      </div>
     );
   }
   const link = async (install: boolean) => {
@@ -640,5 +652,39 @@ export function AiQuickPrefs({ onClose }: { onClose: () => void }) {
         <p className="text-body-sm text-muted">Le scelte si salvano subito e valgono dal prossimo messaggio.</p>
       </div>
     </Modal>
+  );
+}
+
+/** Come installare Claude Code (il programma «claude») e fare l'accesso: serve sul PC e per «claude setup-token». */
+function ClaudeInstallHelp({ open }: { open?: boolean }) {
+  const cmd = (t: string) => (
+    <code className="block rounded bg-subtle px-2 py-1 font-mono text-body-sm break-all text-fg select-all">{t}</code>
+  );
+  return (
+    <details className="rounded-md bg-bg p-3 text-body-sm text-muted" open={open}>
+      <summary className="cursor-pointer font-medium text-fg">Come installare Claude Code</summary>
+      <ol className="mt-2 list-decimal space-y-2 pl-5">
+        <li>Serve un abbonamento Claude (Pro o Max) oppure un account della Console di Anthropic: è con quello che l'assistente lavora.</li>
+        <li>
+          Su Windows conviene installare prima, se non c'è già, <span className="text-fg">Git per Windows</span> (git-scm.com): Claude Code
+          lo usa per i comandi.
+        </li>
+        <li>
+          Apri <span className="text-fg">PowerShell</span> (non serve come amministratore) e incolla:
+          {cmd("irm https://claude.ai/install.ps1 | iex")}
+          Su Mac o Linux, nel Terminale: {cmd("curl -fsSL https://claude.ai/install.sh | bash")}
+        </li>
+        <li>
+          Chiudi e riapri il terminale, poi scrivi {cmd("claude")}
+          La prima volta si apre il browser per accedere con il tuo account Claude. Finito l'accesso puoi chiudere con{" "}
+          <span className="font-mono">/exit</span>.
+        </li>
+        <li>
+          Controlla con {cmd("claude --version")}
+          Poi torna qui: nell'app desktop premi «Ricontrolla» (se l'app era già aperta durante l'installazione, chiudila e riaprila); per
+          usarlo dal server scrivi <span className="font-mono">claude setup-token</span> e incolla il codice qui sopra.
+        </li>
+      </ol>
+    </details>
   );
 }

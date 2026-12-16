@@ -15,7 +15,7 @@ import {
   type DisplayConfig,
   type TodayColumn,
 } from "../lib/displayConfig";
-import { serverUrl } from "../lib/config";
+import { useNavigate } from "react-router";
 import { useAction, useLookups, useSettings } from "../lib/hooks";
 import { ask } from "./confirm";
 import { toast } from "./toast";
@@ -111,8 +111,10 @@ export function DisplayConfigEditor({
     set("today", { columns: TODAY_ORDER.filter((c) => (c === col ? !on : cfg.today.columns.includes(c))) });
   };
 
-  const preview = () =>
-    window.open(`${serverUrl() || location.origin}/schermo?config=${encodeURIComponent(JSON.stringify(cfg))}`, "_blank", "noopener");
+  // L'anteprima si apre in questa finestra, con l'accesso già fatto: una finestra nuova del browser (e dall'app
+  // desktop il browser di sistema) non ha la sessione e mostrava «Questo schermo non è collegato».
+  const navigate = useNavigate();
+  const preview = () => navigate(`/schermo?config=${encodeURIComponent(JSON.stringify(cfg))}`);
   const noPages = !cfg.pages.some((p) => p.on);
 
   return (

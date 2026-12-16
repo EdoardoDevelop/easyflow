@@ -33,6 +33,7 @@ import { api, type WorkItemDetail } from "../lib/api";
 import { fmtAgo, fmtDate, fmtDateTime, fmtHours, todayISO } from "../lib/dates";
 import { changeItems } from "../lib/undo";
 import { useAction, useActivity, useCategories, useItem, useItems, useLookups, useMe, useResolvedId } from "../lib/hooks";
+import { createProjectFor } from "../lib/newProject";
 import { draftFromRecurrence, RecurrenceField, recurrenceFromDraft } from "../components/RecurrenceField";
 import {
   PRIORITIES,
@@ -372,6 +373,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
                 aria-label="Progetto"
                 value={item.project_id ?? ""}
                 onChange={(e) => {
+                  if (e.target.value === "__new") return void createProjectFor([item], me.id);
                   const p = L.project(e.target.value ? Number(e.target.value) : null);
                   patch.mutate(p && !item.customer_id ? { project_id: p.id, customer_id: p.customer_id } : { project_id: p?.id ?? null });
                 }}
@@ -384,6 +386,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
                       {p.name}
                     </option>
                   ))}
+                <option value="__new">+ Nuovo progetto…</option>
               </select>
             </Prop>
             <Prop label="Host" icon={Server}>

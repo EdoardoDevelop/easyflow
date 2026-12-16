@@ -32,6 +32,7 @@ import { useItems, useLookups, useMe, useSettings } from "../lib/hooks";
 import { myDayOpenCount, useMyDayToday } from "../lib/myDay";
 import { todayISO } from "../lib/dates";
 import { useAi } from "../lib/ai/prefs";
+import { useAiConfigured } from "../lib/ai/configured";
 import { isDesktop } from "../lib/config";
 import { ROLE_LABEL } from "../lib/labels";
 import { useDialogs } from "./dialogs";
@@ -115,8 +116,8 @@ function Breadcrumb() {
   const { pathname, search } = useLocation();
   const L = useLookups();
   const me = useMe().data;
-  const ai = useAi(me?.id ?? 0).data?.prefs;
-  const aiHome = !!ai?.enabled && !!ai.home;
+  const aiState = useAi(me?.id ?? 0).data;
+  const aiHome = useAiConfigured(me?.id ?? 0) === true && !!aiState?.prefs.home;
   if (pathname === "/assistente" || (pathname === "/" && aiHome)) return <Crumb a="Assistente" b="Chat" />;
   if (pathname === "/" || pathname === "/dashboard" || pathname === "/oggi") return <Crumb a="Oggi" b="La tua giornata e il team" />;
   if (pathname === "/lavori/nuovo") return <Crumb a="Lavori" to="/lavori" b="Nuovo lavoro" />;
@@ -262,7 +263,18 @@ function UserMenu() {
  * Telefono: barra in basso a portata di pollice con le pagine più usate e, in mezzo, il pulsante per aggiungere un
  * lavoro. L'ultimo è l'assistente; il resto del menu si apre dal pulsante in alto a sinistra.
  */
-function BottomBar({ myDayOpen, backlog, onAdd, assistant }: { myDayOpen: number; backlog: number; onAdd: () => void; assistant: string }) {
+function BottomBar({
+  myDayOpen,
+  backlog,
+  onAdd,
+  assistant,
+}: {
+  myDayOpen: number;
+  backlog: number;
+  onAdd: () => void;
+  /** Indirizzo dell'assistente; null se non è configurato (al suo posto il Timesheet). */
+  assistant: string | null;
+}) {
   const tab = (to: string, label: string, Icon: typeof Sun, badge?: number, end?: boolean) => (
     <NavLink
       to={to}
@@ -300,7 +312,7 @@ function BottomBar({ myDayOpen, backlog, onAdd, assistant }: { myDayOpen: number
         </button>
       </div>
       {tab("/da-fare", "Da fare", Inbox, backlog)}
-      {tab(assistant, "Assistente", Bot, undefined, assistant === "/")}
+      {assistant ? tab(assistant, "Assistente", Bot, undefined, assistant === "/") : tab("/timesheet", "Ore", Clock)}
     </nav>
   );
 }
@@ -317,16 +329,17 @@ export function Layout() {
   const zammad = !!settings?.zammad_url?.trim();
   // Con l'assistente come pagina iniziale, «/» è l'assistente e «Oggi» si sposta su /oggi.
   const meId = useMe().data?.id ?? 0;
-  const aiPrefs = useAi(meId).data?.prefs;
-  const aiHome = !!aiPrefs?.enabled && !!aiPrefs.home;
   const aiState = useAi(meId).data;
+  // Assistente non configurato (spento, o senza motore utilizzabile qui): niente voce nel menu né scheda in basso.
+  const aiOn = useAiConfigured(meId) === true;
+  const aiHome = aiOn && !!aiState?.prefs.home;
   const meUser = useMe().data;
   // App desktop: il ponte per Claude Code e Antigravity segue persona, modalità e fonti.
   useEffect(() => {
     if (!isDesktop) return;
     void import("../lib/ai/bridge").then((b) => b.updateBridge(meUser ?? null, aiState ?? null));
   }, [meUser, aiState]);
-  const navItems = NAV.filter((n) => zammad || n.to !== "/ticket").map((n) =>
+  const navItems = NAV.filter((n) => (zammad || n.to !== "/ticket") && (aiOn || n.to !== "/assistente")).map((n) =>
     !aiHome ? n : n.to === "/" ? { ...n, to: "/oggi", end: false } : n.to === "/assistente" ? { ...n, to: "/", end: true } : n,
   );
   const { openWorkItem } = useDialogs();
@@ -466,7 +479,12 @@ export function Layout() {
           </div>
         </main>
       </div>
-      <BottomBar myDayOpen={myDayOpen} backlog={backlog} onAdd={() => openWorkItem()} assistant={aiHome ? "/" : "/assistente"} />
+      <BottomBar
+        myDayOpen={myDayOpen}
+        backlog={backlog}
+        onAdd={() => openWorkItem()}
+        assistant={aiOn ? (aiHome ? "/" : "/assistente") : null}
+      />
       <Shortcuts onSearch={openSearch} />
       {search && <SearchPalette onClose={() => setSearch(false)} />}
       {help && <ShortcutHelp onClose={() => setHelp(false)} />}

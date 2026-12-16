@@ -368,6 +368,135 @@ pub async fn ai_agy_link(install: bool) -> Result<String, String> {
     Ok(backup)
 }
 
+// ---------------------------------------------------------------- Claude Code e Claude per desktop
+
+/// Copia datata accanto al file (se c'è e non è vuoto). Restituisce il percorso della copia, "" se non serviva.
+fn backup_file(p: &Path) -> Result<String, String> {
+    if !std::fs::metadata(p).is_ok_and(|m| m.len() > 0) {
+        return Ok(String::new());
+    }
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let copy = p.with_file_name(format!("{name}.bak-easyflow-{stamp}"));
+    std::fs::copy(p, &copy).map_err(|e| format!("Copia di sicurezza di {name} non riuscita: {e}"))?;
+    Ok(copy.to_string_lossy().into_owned())
+}
+
+/// `~/.claude.json`: lì Claude Code tiene i server MCP «per l'utente» (validi in ogni cartella).
+fn claude_code_config() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".claude.json"))
+}
+
+/// Le cartelle di Claude per desktop presenti su questo PC: quella normale (%APPDATA%\Claude) e, per l'installazione
+/// dallo Store, quella del pacchetto. Vuoto se l'app non è installata.
+fn claude_desktop_dirs() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(a) = std::env::var_os("APPDATA").map(PathBuf::from) {
+        let d = a.join("Claude");
+        if d.is_dir() {
+            out.push(d);
+        }
+    }
+    if let Some(l) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        if let Ok(rd) = std::fs::read_dir(l.join("Packages")) {
+            for e in rd.flatten() {
+                if e.file_name().to_string_lossy().to_lowercase().starts_with("claude_") {
+                    let d = e.path().join("LocalCache").join("Roaming").join("Claude");
+                    if d.is_dir() {
+                        out.push(d);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Il file di configurazione nomina EasyFlow con il ponte di questa installazione?
+fn config_links_here(p: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(p) else { return false };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else { return false };
+    let norm = |s: &str| s.replace('/', "\\").to_lowercase();
+    v["mcpServers"][NAME]["command"].as_str().is_some_and(|c| norm(c) == norm(&this_exe()))
+}
+
+#[derive(Serialize)]
+pub struct ClaudeLink {
+    /// Claude Code: null se non è installato, altrimenti se EasyFlow è tra i suoi server MCP.
+    code: Option<bool>,
+    /// Claude per desktop: null se non è installato, altrimenti se EasyFlow è nella sua configurazione.
+    desktop: Option<bool>,
+}
+
+#[tauri::command]
+pub async fn ai_claude_status() -> ClaudeLink {
+    let code = find_claude().map(|_| claude_code_config().is_some_and(|p| config_links_here(&p)));
+    let dirs = claude_desktop_dirs();
+    let desktop = (!dirs.is_empty()).then(|| dirs.iter().all(|d| config_links_here(&d.join("claude_desktop_config.json"))));
+    ClaudeLink { code, desktop }
+}
+
+/// Aggiunge (o toglie) EasyFlow a Claude Code (`claude mcp add --scope user`) e a Claude per desktop
+/// (`claude_desktop_config.json`), dopo una copia datata di ogni file che cambia. Restituisce le copie fatte.
+#[tauri::command]
+pub async fn ai_claude_link(install: bool) -> Result<Vec<String>, String> {
+    let mut copies = Vec::new();
+    let me = this_exe();
+    if let Some(exe) = find_claude() {
+        if let Some(cfg) = claude_code_config() {
+            let copy = backup_file(&cfg)?;
+            if !copy.is_empty() {
+                copies.push(copy);
+            }
+        }
+        // Prima si toglie quello che c'era (anche di un'altra installazione), poi si aggiunge quello giusto.
+        let _ = claude_run(&exe, &["mcp", "remove", "--scope", "user", NAME]).await;
+        if install {
+            claude_run(&exe, &["mcp", "add", "--scope", "user", NAME, "--", &me, "--mcp-bridge"]).await?;
+        }
+    }
+    for dir in claude_desktop_dirs() {
+        let p = dir.join("claude_desktop_config.json");
+        let mut v: Value = match std::fs::read_to_string(&p) {
+            Ok(t) if !t.trim().is_empty() => {
+                serde_json::from_str(&t).map_err(|e| format!("{} non è un JSON valido ({e}): non lo tocco", p.display()))?
+            }
+            _ => json!({}),
+        };
+        if !v.is_object() {
+            return Err(format!("{} non ha la forma attesa: non lo tocco", p.display()));
+        }
+        let copy = backup_file(&p)?;
+        if !copy.is_empty() {
+            copies.push(copy);
+        }
+        if !v["mcpServers"].is_object() {
+            v["mcpServers"] = json!({});
+        }
+        let servers = v["mcpServers"].as_object_mut().expect("oggetto");
+        servers.remove(NAME);
+        if install {
+            servers.insert(NAME.into(), json!({ "command": me, "args": ["--mcp-bridge"] }));
+        }
+        let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+        std::fs::write(&p, text).map_err(|e| format!("Scrittura di {} non riuscita: {e}", p.display()))?;
+    }
+    Ok(copies)
+}
+
+async fn claude_run(exe: &Path, args: &[&str]) -> Result<String, String> {
+    let out = tokio::time::timeout(Duration::from_secs(60), command(exe).args(args).output())
+        .await
+        .map_err(|_| "Claude Code non ha risposto in tempo".to_string())?
+        .map_err(|e| e.to_string())?;
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    if out.status.success() {
+        Ok(text)
+    } else {
+        Err(format!("Claude Code: {}", text.trim().chars().take(300).collect::<String>()))
+    }
+}
+
 // ---------------------------------------------------------------- un turno
 
 #[derive(Serialize)]

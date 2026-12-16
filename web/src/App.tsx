@@ -6,6 +6,7 @@ import { DialogsProvider } from "./components/dialogs";
 import { Button, Loading } from "./components/ui";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { useAi } from "./lib/ai/prefs";
+import { useAiConfigured } from "./lib/ai/configured";
 import { useMe } from "./lib/hooks";
 import type { ReactNode } from "react";
 import { ConnectServer, Login, Setup, Unreachable } from "./pages/Auth";
@@ -33,7 +34,7 @@ const AssistantPage = lazy(() => import("./pages/Assistant").then((m) => ({ defa
 function Home() {
   const me = useMe().data!;
   const ai = useAi(me.id).data;
-  if (ai?.prefs.enabled && ai.prefs.home) {
+  if (useAiConfigured(me.id) === true && ai?.prefs.home) {
     return (
       <Suspense fallback={<Loading />}>
         <AssistantPage />
@@ -41,6 +42,19 @@ function Home() {
     );
   }
   return <MyDay />;
+}
+
+/** «/assistente» solo con l'assistente configurato: altrimenti si va a configurarlo nelle impostazioni. */
+function AssistantGate() {
+  const me = useMe().data!;
+  const ok = useAiConfigured(me.id);
+  if (ok === undefined) return <Loading />;
+  if (!ok) return <Navigate to="/impostazioni?sezione=assistente" replace />;
+  return (
+    <Suspense fallback={<Loading />}>
+      <AssistantPage />
+    </Suspense>
+  );
 }
 
 export function App() {
@@ -84,14 +98,7 @@ export function App() {
           <Route element={<Layout />}>
             <Route index element={<Home />} />
             <Route path="dashboard" element={<Navigate to="/oggi" replace />} />
-            <Route
-              path="assistente"
-              element={
-                <Suspense fallback={<Loading />}>
-                  <AssistantPage />
-                </Suspense>
-              }
-            />
+            <Route path="assistente" element={<AssistantGate />} />
             <Route path="oggi" element={<MyDay />} />
             <Route path="da-fare" element={<Backlog />} />
             <Route path="backlog" element={<Navigate to="/da-fare" replace />} />
