@@ -1,7 +1,8 @@
 // Ponte MCP dell'app desktop: Claude Code e Antigravity chiamano gli strumenti dell'assistente attraverso l'app
 // (desktop/src-tauri/src/ai.rs → evento `ai-tool-call`), che li esegue qui sulla copia locale e risponde con
-// `ai_tool_result`. Valgono la modalità e le fonti scelte dalla persona; le modifiche, in «Chiede conferma», aspettano
-// il sì (nella chat durante un turno, altrimenti con una finestra di conferma).
+// `ai_tool_result`. Valgono la modalità e le fonti scelte dalla persona. Durante un turno della chat di EasyFlow le
+// modifiche, in «Chiede conferma», aspettano il sì nella chat; chiamate da Claude fuori dalla chat non chiedono conferma
+// (la chiede Claude), tranne email al cliente ed eliminazioni (`mustConfirm`), con una finestra di conferma.
 
 import type { User } from "../api";
 import { isDesktop } from "../config";
@@ -52,7 +53,10 @@ export async function updateBridge(me: User | null, state: AiState | null) {
     if (current) {
       const confirm =
         turn?.confirm ?? ((label: string) => ask({ title: "Modifica proposta dall'assistente", message: label, confirmLabel: "Conferma" }));
-      const r = await execTool(tools(), name, args ?? {}, current.me, current.state.prefs.mode, confirm);
+      // Claude per desktop e Claude Code fuori dalla chat di EasyFlow chiedono già il permesso da sé: qui niente seconda
+      // conferma per inserire e modificare. Restano «Solo consigli» e il sì per email al cliente ed eliminazioni.
+      const mode = !turn && current.state.prefs.mode === "confirm" ? "auto" : current.state.prefs.mode;
+      const r = await execTool(tools(), name, args ?? {}, current.me, mode, confirm);
       text = r.text;
       isError = r.isError;
       if (r.outcome && turn?.actions)

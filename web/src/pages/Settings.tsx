@@ -1417,7 +1417,7 @@ function ClaudeOneClick() {
       install &&
       !(await ask({
         title: "Collegare EasyFlow a Claude su questo PC?",
-        message: `EasyFlow si aggiunge ai server MCP di ${found.join(" e ")} (prima si fa una copia datata dei file di configurazione). Claude userà EasyFlow a nome tuo, con le regole e le conferme dell'assistente, finché l'app EasyFlow è aperta.`,
+        message: `EasyFlow si aggiunge ai server MCP di ${found.join(" e ")} (prima si fa una copia datata dei file di configurazione). Claude userà EasyFlow a nome tuo finché l'app EasyFlow è aperta: inserisce e modifica senza conferme in EasyFlow (le chiede Claude), mentre email al cliente ed eliminazioni aspettano sempre il tuo sì.`,
         confirmLabel: "Collega",
       }))
     )
