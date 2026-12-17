@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Link, useSearchParams } from "react-router";
 import { CustomerTodos } from "../components/CustomerTodos";
 import { ZammadImportButton } from "../components/Zammad";
@@ -12,6 +13,7 @@ import { changeItems } from "../lib/undo";
 import { CategoryCell, CollaboratorsCell, CustomerCell, OwnerCell, PriorityCell, TitleCell } from "../components/InlineEdit";
 import { PRIORITIES, PRIORITY_LABEL, itemCode } from "../lib/labels";
 import { useSticky } from "../lib/sticky";
+import { ExpandAllButton, ExpandButton, ItemPreview, useExpanded } from "../components/ItemPreview";
 
 export function Backlog() {
   const cats = useCategories();
@@ -205,6 +207,7 @@ function ProjectGroup({
 function TodoList({ items, onAssign, hideProject }: { items: WorkItem[]; onAssign: Assign; hideProject?: boolean }) {
   const L = useLookups();
   const { openWorkItem } = useDialogs();
+  const exp = useExpanded("dafare");
   const where = (i: WorkItem) => (!hideProject && L.project(i.project_id) ? L.project(i.project_id)?.name : <CustomerCell item={i} />);
   return (
     <>
@@ -212,9 +215,12 @@ function TodoList({ items, onAssign, hideProject }: { items: WorkItem[]; onAssig
       <ul className="divide-y divide-line md:hidden">
         {items.map((i) => (
           <li key={i.id} className="space-y-2 px-4 py-3">
-            <div>
-              <span className="mono mr-1.5 whitespace-nowrap">{itemCode(i.id)}</span>
-              <TitleCell item={i} />
+            <div className="flex items-start gap-1">
+              <ExpandButton item={i} exp={exp} />
+              <div className="min-w-0 flex-1">
+                <span className="mono mr-1.5 whitespace-nowrap">{itemCode(i.id)}</span>
+                <TitleCell item={i} />
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-body-sm text-muted">
               <CategoryCell item={i} />
@@ -232,6 +238,11 @@ function TodoList({ items, onAssign, hideProject }: { items: WorkItem[]; onAssig
                 Pianifica
               </Button>
             </div>
+            {exp.has(i.id) && (
+              <div className="-mx-4">
+                <ItemPreview id={i.id} />
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -239,6 +250,9 @@ function TodoList({ items, onAssign, hideProject }: { items: WorkItem[]; onAssig
         <table className="w-full text-body-md">
           <thead className="border-b border-line bg-bg">
             <tr>
+              <th className="th w-0 pr-0">
+                <ExpandAllButton ids={items.map((i) => i.id)} exp={exp} />
+              </th>
               <th className="th w-0" title="Priorità">
                 <span className="sr-only">Priorità</span>
               </th>
@@ -253,38 +267,50 @@ function TodoList({ items, onAssign, hideProject }: { items: WorkItem[]; onAssig
           </thead>
           <tbody className="divide-y divide-line">
             {items.map((i) => (
-              <tr key={i.id} className="group hover:bg-bg">
-                <td className="td pr-0">
-                  <PriorityCell item={i} iconOnly />
-                </td>
-                <td className="td">
-                  <span className="mono mr-2">{itemCode(i.id)}</span>
-                  <TitleCell item={i} />
-                </td>
-                <td className="td text-body-sm text-muted">{where(i)}</td>
-                <td className="td">
-                  <CategoryCell item={i} />
-                </td>
-                <td className="td">
-                  <OwnerCell item={i} hideOthers />
-                </td>
-                <td className="td">
-                  {/* Il «+» per aggiungere compare passando sulla riga: una colonna di «+» era solo rumore. */}
-                  <span className={cx(!i.collaborators?.length && "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}>
-                    <CollaboratorsCell item={i} />
-                  </span>
-                </td>
-                <td className="td whitespace-nowrap text-body-sm text-muted">{fmtDate(i.created_at)}</td>
-                <td className="td text-right">
-                  <Button
-                    size="sm"
-                    onClick={() => openWorkItem({ ...i, status: "planned" })}
-                    title="Trasforma in un lavoro con date, stima e attività"
-                  >
-                    Pianifica
-                  </Button>
-                </td>
-              </tr>
+              <Fragment key={i.id}>
+                <tr className="group hover:bg-bg">
+                  <td className="td w-0 pr-0">
+                    <ExpandButton item={i} exp={exp} />
+                  </td>
+                  <td className="td pr-0">
+                    <PriorityCell item={i} iconOnly />
+                  </td>
+                  <td className="td">
+                    <span className="mono mr-2">{itemCode(i.id)}</span>
+                    <TitleCell item={i} />
+                  </td>
+                  <td className="td text-body-sm text-muted">{where(i)}</td>
+                  <td className="td">
+                    <CategoryCell item={i} />
+                  </td>
+                  <td className="td">
+                    <OwnerCell item={i} hideOthers />
+                  </td>
+                  <td className="td">
+                    {/* Il «+» per aggiungere compare passando sulla riga: una colonna di «+» era solo rumore. */}
+                    <span className={cx(!i.collaborators?.length && "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}>
+                      <CollaboratorsCell item={i} />
+                    </span>
+                  </td>
+                  <td className="td whitespace-nowrap text-body-sm text-muted">{fmtDate(i.created_at)}</td>
+                  <td className="td text-right">
+                    <Button
+                      size="sm"
+                      onClick={() => openWorkItem({ ...i, status: "planned" })}
+                      title="Trasforma in un lavoro con date, stima e attività"
+                    >
+                      Pianifica
+                    </Button>
+                  </td>
+                </tr>
+                {exp.has(i.id) && (
+                  <tr>
+                    <td colSpan={9} className="p-0">
+                      <ItemPreview id={i.id} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>

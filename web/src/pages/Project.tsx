@@ -1,5 +1,5 @@
 import { DueCell, OwnerCell, StatusCell, TitleCell } from "../components/InlineEdit";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { ask } from "../components/confirm";
 import { Link, useNavigate, useParams } from "react-router";
 import {
@@ -42,6 +42,7 @@ function KpiLabel({ icon, tone, children }: { icon: LucideIcon; tone: Tone; chil
   );
 }
 import { ProjectCharts } from "../components/ProjectCharts";
+import { ExpandAllButton, ExpandButton, ItemPreview, useExpanded } from "../components/ItemPreview";
 import { dueKey } from "../lib/workload";
 import { ActivityText } from "./Dashboard";
 import { MilestoneModal } from "./Gantt";
@@ -65,6 +66,7 @@ export function ProjectPage() {
   const { openWorkItem } = useDialogs();
   const [edit, setEdit] = useState(false);
   const [ms, setMs] = useState(false);
+  const exp = useExpanded(`progetto-${id}`);
   const link = useAction((itemId: number) => api.patch(`/work-items/${itemId}`, { project_id: id }));
   const toggleMs = useAction(({ mid, done }: { mid: number; done: boolean }) => api.patch(`/milestones/${mid}`, { done }));
   const delMs = useAction((mid: number) => api.del(`/milestones/${mid}`));
@@ -183,6 +185,9 @@ export function ProjectPage() {
               <table className="w-full text-body-md">
                 <thead className="border-b border-line bg-bg">
                   <tr>
+                    <th className="th w-0 pr-0">
+                      <ExpandAllButton ids={list.map((i) => i.id)} exp={exp} />
+                    </th>
                     <th className="th">Titolo</th>
                     <th className="th">Responsabile</th>
                     <th className="th">Stato</th>
@@ -192,28 +197,40 @@ export function ProjectPage() {
                 </thead>
                 <tbody className="divide-y divide-line">
                   {list.map((i) => (
-                    <tr key={i.id} className={cx("hover:bg-bg", (i.status === "done" || i.status === "cancelled") && "opacity-60")}>
-                      <td className="td min-w-[220px]">
-                        <div className="flex items-baseline gap-2">
-                          <span className="mono shrink-0 whitespace-nowrap">{itemCode(i.id)}</span>
-                          <span className="line-clamp-2">
-                            <TitleCell item={i} />
-                          </span>
-                        </div>
-                      </td>
-                      <td className="td">
-                        <OwnerCell item={i} />
-                      </td>
-                      <td className="td">
-                        <StatusCell item={i} />
-                      </td>
-                      <td className="td">
-                        <ItemProgressCell item={i} />
-                      </td>
-                      <td className="td text-right text-body-sm">
-                        <DueCell item={i} />
-                      </td>
-                    </tr>
+                    <Fragment key={i.id}>
+                      <tr className={cx("hover:bg-bg", (i.status === "done" || i.status === "cancelled") && "opacity-60")}>
+                        <td className="td w-0 pr-0">
+                          <ExpandButton item={i} exp={exp} />
+                        </td>
+                        <td className="td min-w-[220px]">
+                          <div className="flex items-baseline gap-2">
+                            <span className="mono shrink-0 whitespace-nowrap">{itemCode(i.id)}</span>
+                            <span className="line-clamp-2">
+                              <TitleCell item={i} />
+                            </span>
+                          </div>
+                        </td>
+                        <td className="td">
+                          <OwnerCell item={i} />
+                        </td>
+                        <td className="td">
+                          <StatusCell item={i} />
+                        </td>
+                        <td className="td">
+                          <ItemProgressCell item={i} />
+                        </td>
+                        <td className="td text-right text-body-sm">
+                          <DueCell item={i} />
+                        </td>
+                      </tr>
+                      {exp.has(i.id) && (
+                        <tr>
+                          <td colSpan={6} className="p-0">
+                            <ItemPreview id={i.id} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
   AlertCircle,
@@ -70,6 +70,7 @@ import {
 } from "../lib/kanban";
 import { dueKey, isOverdue } from "../lib/workload";
 import { useSticky } from "../lib/sticky";
+import { ExpandAllButton, ExpandButton, ItemPreview, useExpanded } from "../components/ItemPreview";
 
 /** Pulsante di vista rapida: simbolo, colore e (per le viste predefinite) quanti lavori attivi trova. */
 type QuickView = { label: string; qs: string; icon: LucideIcon; tone: keyof typeof QUICK_TONE; n?: number; saved?: boolean };
@@ -155,6 +156,7 @@ export function AllWork() {
   const overdueOnly = sp.get("scaduti") === "1";
   const stuckOnly = sp.get("fermi") === "1";
   const urgentOnly = sp.get("priorita") === "urgent";
+  const exp = useExpanded("lavori");
   const [sort, setSort] = useSticky<"due" | "priority" | "id">("lavori-ordine", "due");
 
   const needAll = view === "kanban" || !["active", ...ACTIVE_STATUSES].includes(status);
@@ -667,6 +669,9 @@ export function AllWork() {
                 <table className="w-full text-body-md">
                   <thead className="border-b border-line bg-bg">
                     <tr>
+                      <th className="th w-0 pr-0">
+                        <ExpandAllButton ids={filtered.map((i) => i.id)} exp={exp} />
+                      </th>
                       <th className="th hidden w-8 pr-0 md:table-cell">
                         <input
                           type="checkbox"
@@ -688,7 +693,7 @@ export function AllWork() {
                     <tbody key={sec.key} className="divide-y divide-line border-b border-line last:border-b-0">
                       {sec.title && (
                         <tr className="bg-bg/70">
-                          <td colSpan={7} className="px-4 py-2">
+                          <td colSpan={8} className="px-4 py-2">
                             <button
                               type="button"
                               onClick={() => toggleSection(sec.key)}
@@ -707,63 +712,75 @@ export function AllWork() {
                       )}
                       {!collapsed.has(sec.key) &&
                         sec.items.map((i) => (
-                          <tr key={i.id} className={cx("hover:bg-bg", selected.has(i.id) && "bg-primary-container/30")}>
-                            <td className="td hidden w-8 pr-0 align-top md:table-cell">
-                              <input
-                                type="checkbox"
-                                className="mt-0.5 h-4 w-4 accent-primary"
-                                checked={selected.has(i.id)}
-                                onChange={() => toggle(i.id)}
-                                aria-label={`Seleziona ${itemCode(i.id)}`}
-                              />
-                            </td>
-                            <td className="td md:min-w-[240px]">
-                              <div className="flex items-baseline gap-2">
-                                <span className="mono shrink-0">{itemCode(i.id)}</span>
-                                <span className="line-clamp-2">
-                                  <TitleCell item={i} />
-                                </span>
-                              </div>
-                              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-body-sm md:pl-16">
-                                <CategoryCell item={i} />
-                                <span className="md:hidden">
+                          <Fragment key={i.id}>
+                            <tr className={cx("hover:bg-bg", selected.has(i.id) && "bg-primary-container/30")}>
+                              <td className="td w-0 pr-0 align-top">
+                                <ExpandButton item={i} exp={exp} />
+                              </td>
+                              <td className="td hidden w-8 pr-0 align-top md:table-cell">
+                                <input
+                                  type="checkbox"
+                                  className="mt-0.5 h-4 w-4 accent-primary"
+                                  checked={selected.has(i.id)}
+                                  onChange={() => toggle(i.id)}
+                                  aria-label={`Seleziona ${itemCode(i.id)}`}
+                                />
+                              </td>
+                              <td className="td md:min-w-[240px]">
+                                <div className="flex items-baseline gap-2">
+                                  <span className="mono shrink-0">{itemCode(i.id)}</span>
+                                  <span className="line-clamp-2">
+                                    <TitleCell item={i} />
+                                  </span>
+                                </div>
+                                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-body-sm md:pl-16">
+                                  <CategoryCell item={i} />
+                                  <span className="md:hidden">
+                                    <StatusCell item={i} />
+                                  </span>
+                                  {i.host && <span className="font-mono text-label-sm text-subtle-fg">{i.host}</span>}
+                                  <CustomerCell item={i} />
+                                  <ProjectCell item={i} />
+                                </div>
+                                {/* Telefono: responsabile e scadenza qui, al posto delle colonne. */}
+                                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm md:hidden">
+                                  <OwnerCell item={i} />
+                                  <DueCell item={i} />
+                                </div>
+                              </td>
+                              {listGroup !== "stato" && (
+                                <td className="td hidden md:table-cell">
                                   <StatusCell item={i} />
-                                </span>
-                                {i.host && <span className="font-mono text-label-sm text-subtle-fg">{i.host}</span>}
-                                <CustomerCell item={i} />
-                                <ProjectCell item={i} />
-                              </div>
-                              {/* Telefono: responsabile e scadenza qui, al posto delle colonne. */}
-                              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm md:hidden">
-                                <OwnerCell item={i} />
-                                <DueCell item={i} />
-                              </div>
-                            </td>
-                            {listGroup !== "stato" && (
-                              <td className="td hidden md:table-cell">
-                                <StatusCell item={i} />
-                              </td>
-                            )}
-                            {listGroup !== "priorita" && (
-                              <td className="td hidden lg:table-cell">
-                                <PriorityCell item={i} />
-                              </td>
-                            )}
-                            <td className="td hidden md:table-cell">
-                              <OwnerCell item={i} />
-                            </td>
-                            <td className="td hidden text-body-sm whitespace-nowrap md:table-cell">
-                              <DueCell item={i} />
-                            </td>
-                            <td
-                              className={cx(
-                                "td hidden text-right text-body-sm whitespace-nowrap tabular-nums 2xl:table-cell",
-                                i.estimate_hours !== null && i.actual_hours > i.estimate_hours && "text-danger",
+                                </td>
                               )}
-                            >
-                              {fmtHours(i.estimate_hours)} / {fmtHours(i.actual_hours)}
-                            </td>
-                          </tr>
+                              {listGroup !== "priorita" && (
+                                <td className="td hidden lg:table-cell">
+                                  <PriorityCell item={i} />
+                                </td>
+                              )}
+                              <td className="td hidden md:table-cell">
+                                <OwnerCell item={i} />
+                              </td>
+                              <td className="td hidden text-body-sm whitespace-nowrap md:table-cell">
+                                <DueCell item={i} />
+                              </td>
+                              <td
+                                className={cx(
+                                  "td hidden text-right text-body-sm whitespace-nowrap tabular-nums 2xl:table-cell",
+                                  i.estimate_hours !== null && i.actual_hours > i.estimate_hours && "text-danger",
+                                )}
+                              >
+                                {fmtHours(i.estimate_hours)} / {fmtHours(i.actual_hours)}
+                              </td>
+                            </tr>
+                            {exp.has(i.id) && (
+                              <tr>
+                                <td colSpan={8} className="p-0">
+                                  <ItemPreview id={i.id} />
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
                         ))}
                     </tbody>
                   ))}

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Link } from "react-router";
 import { Archive as ArchiveIcon } from "lucide-react";
 import { Button, Card, CategoryBadge, Empty, FilterSelect, Loading, PageHeader, Person, StatusBadge } from "../components/ui";
@@ -6,6 +7,7 @@ import { fmtDate, fmtHours } from "../lib/dates";
 import { useItems, useLookups, useCategories } from "../lib/hooks";
 import { itemCode, involves } from "../lib/labels";
 import { useSticky } from "../lib/sticky";
+import { ExpandAllButton, ExpandButton, ItemPreview, useExpanded } from "../components/ItemPreview";
 
 export function ArchivePage() {
   const cats = useCategories();
@@ -16,6 +18,7 @@ export function ArchivePage() {
   const [owner, setOwner] = useSticky("archivio-persona", "all");
   const [text, setText] = useSticky("archivio-testo", "");
   const needle = text.trim().toLowerCase();
+  const exp = useExpanded("archivio");
 
   const items = (q.data ?? [])
     .filter((i) => cat === "all" || i.category === cat)
@@ -90,6 +93,9 @@ export function ArchivePage() {
             <table className="w-full text-body-md">
               <thead className="border-b border-line bg-bg">
                 <tr>
+                  <th className="th w-0 pr-0">
+                    <ExpandAllButton ids={items.map((i) => i.id)} exp={exp} />
+                  </th>
                   <th className="th">Titolo</th>
                   <th className="th">Categoria</th>
                   <th className="th">Esito</th>
@@ -101,31 +107,43 @@ export function ArchivePage() {
               </thead>
               <tbody className="divide-y divide-line">
                 {items.map((i) => (
-                  <tr key={i.id} className="hover:bg-bg">
-                    <td className="td max-w-[380px]">
-                      <div className="flex items-baseline gap-2">
-                        <span className="mono">{itemCode(i.id)}</span>
-                        <Link to={`/lavori/${i.id}`} className="truncate font-medium hover:text-primary">
-                          {i.title}
-                          <RepeatMark item={i} />
-                        </Link>
-                      </div>
-                    </td>
-                    <td className="td">
-                      <CategoryBadge c={i.category} />
-                    </td>
-                    <td className="td">
-                      <StatusBadge s={i.status} />
-                    </td>
-                    <td className="td">
-                      <Person user={L.user(i.owner_id)} />
-                    </td>
-                    <td className="td max-w-[240px]">
-                      <ContextLine item={i} className="block truncate" />
-                    </td>
-                    <td className="td text-body-sm whitespace-nowrap">{fmtDate(i.completed_at)}</td>
-                    <td className="td text-right tabular-nums">{fmtHours(i.actual_hours)}</td>
-                  </tr>
+                  <Fragment key={i.id}>
+                    <tr className="hover:bg-bg">
+                      <td className="td w-0 pr-0">
+                        <ExpandButton item={i} exp={exp} />
+                      </td>
+                      <td className="td max-w-[380px]">
+                        <div className="flex items-baseline gap-2">
+                          <span className="mono">{itemCode(i.id)}</span>
+                          <Link to={`/lavori/${i.id}`} className="truncate font-medium hover:text-primary">
+                            {i.title}
+                            <RepeatMark item={i} />
+                          </Link>
+                        </div>
+                      </td>
+                      <td className="td">
+                        <CategoryBadge c={i.category} />
+                      </td>
+                      <td className="td">
+                        <StatusBadge s={i.status} />
+                      </td>
+                      <td className="td">
+                        <Person user={L.user(i.owner_id)} />
+                      </td>
+                      <td className="td max-w-[240px]">
+                        <ContextLine item={i} className="block truncate" />
+                      </td>
+                      <td className="td text-body-sm whitespace-nowrap">{fmtDate(i.completed_at)}</td>
+                      <td className="td text-right tabular-nums">{fmtHours(i.actual_hours)}</td>
+                    </tr>
+                    {exp.has(i.id) && (
+                      <tr>
+                        <td colSpan={8} className="p-0">
+                          <ItemPreview id={i.id} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
