@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link } from "react-router";
 import { Avatar, Card, FilterSelect, Loading, PageHeader, Pill, TabLinks } from "../components/ui";
 import { addDays, fmtHours, startOfWeek, todayISO } from "../lib/dates";
 import { useItems, useLookups, useTime } from "../lib/hooks";
 import { ROLE_LABEL, involves } from "../lib/labels";
 import { computeWorkload, isOverdue, loadOf } from "../lib/workload";
+import { useSticky } from "../lib/sticky";
 
 export function TeamTabs({ active }: { active: "overview" | "load" }) {
   return (
@@ -23,7 +24,7 @@ export function Team() {
   const today = todayISO();
   const week = startOfWeek(today);
   const time = useTime({ from: week, to: addDays(week, 6) });
-  const [person, setPerson] = useState("all");
+  const [person, setPerson] = useSticky("team-persona", "all");
   const items = itemsQ.data ?? [];
   const load = useMemo(() => computeWorkload(items, [week]), [items, week]);
 

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Link } from "react-router";
 import { Archive as ArchiveIcon } from "lucide-react";
 import { Button, Card, CategoryBadge, Empty, FilterSelect, Loading, PageHeader, Person, StatusBadge } from "../components/ui";
@@ -6,15 +5,16 @@ import { ContextLine, RepeatMark } from "../components/WorkRefs";
 import { fmtDate, fmtHours } from "../lib/dates";
 import { useItems, useLookups, useCategories } from "../lib/hooks";
 import { itemCode, involves } from "../lib/labels";
+import { useSticky } from "../lib/sticky";
 
 export function ArchivePage() {
   const cats = useCategories();
   const L = useLookups();
   const q = useItems("archive");
-  const [cat, setCat] = useState("all");
-  const [customer, setCustomer] = useState("all");
-  const [owner, setOwner] = useState("all");
-  const [text, setText] = useState("");
+  const [cat, setCat] = useSticky("archivio-categoria", "all");
+  const [customer, setCustomer] = useSticky("archivio-cliente", "all");
+  const [owner, setOwner] = useSticky("archivio-persona", "all");
+  const [text, setText] = useSticky("archivio-testo", "");
   const needle = text.trim().toLowerCase();
 
   const items = (q.data ?? [])

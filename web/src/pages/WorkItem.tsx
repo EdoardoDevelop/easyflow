@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { MyDayButton } from "../components/MyDayButton";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { RepeatMark } from "../components/WorkRefs";
-import { CheckCircle2, ExternalLink, Pencil, Play, Plus, RotateCcw, Square, Trash2, X } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ExternalLink, Pencil, Play, Plus, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { MentionInput, useMentionHighlight } from "../components/MentionInput";
 import { useDialogs } from "../components/dialogs";
 import {
@@ -155,6 +155,7 @@ function Detail({ item }: { item: WorkItemDetail }) {
   return (
     <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 space-y-6">
+        <BackButton />
         {/* Intestazione: di cosa si tratta, a che punto è, cosa si può fare. */}
         <div className="card p-5">
           <div className="flex flex-wrap items-center gap-2">
@@ -1127,5 +1128,21 @@ function RecurrenceEdit({ item, onSave }: { item: WorkItemDetail; onSave: (recur
         </Button>
       </div>
     </div>
+  );
+}
+
+/** Torna alla pagina di prima (tabella con i suoi filtri e la stessa posizione); aperto da un link diretto, ai lavori. */
+function BackButton() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const first = location.key === "default";
+  return (
+    <button
+      type="button"
+      className="-mb-3 inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-body-sm text-subtle-fg hover:bg-subtle hover:text-fg"
+      onClick={() => (first ? navigate("/lavori") : navigate(-1))}
+    >
+      <ArrowLeft size={16} /> {first ? "Tutti i lavori" : "Indietro"}
+    </button>
   );
 }

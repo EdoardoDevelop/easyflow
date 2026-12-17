@@ -25,7 +25,7 @@ export function TeamOverview() {
 
   const items = active.data ?? [];
   const working = items.filter((i) => i.status !== "inbox");
-  const backlog = items.filter((i) => i.status === "inbox");
+  const backlog = items.filter((i) => i.status === "inbox" && !i.project_id);
   const overdue = working.filter((i) => isOverdue(i, today));
   const blocked = working.filter((i) => i.status === "blocked");
   const monthStart = today.slice(0, 8) + "01";

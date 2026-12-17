@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { getStatus, logout, onRejected } from "../lib/local/sync";
 import { pushUnsubscribe } from "../lib/notify";
@@ -320,7 +320,8 @@ function BottomBar({
 export function Layout() {
   const { pathname } = useLocation();
   const active = useItems("active").data ?? [];
-  const backlog = active.filter((i) => i.status === "inbox").length;
+  // Come la pagina «Da fare»: le cose dentro un progetto si contano nel progetto.
+  const backlog = active.filter((i) => i.status === "inbox" && !i.project_id).length;
   const myDay = useMyDayToday();
   const myDayOpen = myDayOpenCount(active, myDay, useMe().data?.id ?? 0, todayISO());
   const settings = useSettings().data;
@@ -472,12 +473,12 @@ export function Layout() {
           </div>
         </header>
         <UpdateBanner />
-        <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
+        <MainScroll>
           <div className="mx-auto max-w-[1440px] p-4 pb-24 md:p-6">
             <SectionTabs />
             <Outlet />
           </div>
-        </main>
+        </MainScroll>
       </div>
       <BottomBar
         myDayOpen={myDayOpen}
@@ -491,5 +492,50 @@ export function Layout() {
       <ConfirmHost />
       <Toaster />
     </div>
+  );
+}
+
+/**
+ * L'area che scorre: tornando indietro (anche dopo aver aperto un lavoro) riprende da dove si era, aprendo una pagina
+ * nuova riparte dall'alto. La posizione resta per ogni voce della cronologia di questa scheda.
+ */
+function MainScroll({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const location = useLocation();
+  const nav = useNavigationType();
+  const lastPath = useRef(location.pathname);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const key = `ef-scroll:${location.key}`;
+    let frame = 0;
+    if (nav === "POP") {
+      const y = Number(sessionStorage.getItem(key) ?? 0);
+      // I dati arrivano subito dalla copia locale, ma la tabella può comparire qualche istante dopo: si riprova finché ci sta.
+      let tries = 0;
+      const go = () => {
+        el.scrollTop = y;
+        if (Math.abs(el.scrollTop - y) > 2 && tries++ < 60) frame = requestAnimationFrame(go);
+      };
+      go();
+    } else if (nav === "PUSH" && lastPath.current !== location.pathname) el.scrollTop = 0;
+    lastPath.current = location.pathname;
+    const save = () => {
+      try {
+        sessionStorage.setItem(key, String(Math.round(el.scrollTop)));
+      } catch {
+        /* pieno */
+      }
+    };
+    el.addEventListener("scroll", save, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      el.removeEventListener("scroll", save);
+    };
+  }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <main ref={ref} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
+      {children}
+    </main>
   );
 }

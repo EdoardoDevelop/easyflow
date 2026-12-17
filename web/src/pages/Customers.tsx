@@ -8,6 +8,7 @@ import { api, type Customer } from "../lib/api";
 import { fmtHours } from "../lib/dates";
 import { useAction, useItems, useLookups, useMe } from "../lib/hooks";
 import { itemCode } from "../lib/labels";
+import { useSticky } from "../lib/sticky";
 
 type Draft = Partial<Customer>;
 
@@ -17,8 +18,8 @@ const CLOSED = new Set(["done", "cancelled"]);
 export function CustomersPage() {
   const L = useLookups();
   const items = useItems("all").data ?? [];
-  const [view, setView] = useState<"active" | "archived" | "all">("active");
-  const [text, setText] = useState("");
+  const [view, setView] = useSticky<"active" | "archived" | "all">("clienti-vista", "active");
+  const [text, setText] = useSticky("clienti-testo", "");
   const [edit, setEdit] = useState<Draft | null>(null);
   // Arrivando dalla ricerca (/clienti?cliente=ID) si apre la scheda del cliente.
   const [sp, setSp] = useSearchParams();

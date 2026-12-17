@@ -69,6 +69,7 @@ import {
   type ListSection,
 } from "../lib/kanban";
 import { dueKey, isOverdue } from "../lib/workload";
+import { useSticky } from "../lib/sticky";
 
 /** Pulsante di vista rapida: simbolo, colore e (per le viste predefinite) quanti lavori attivi trova. */
 type QuickView = { label: string; qs: string; icon: LucideIcon; tone: keyof typeof QUICK_TONE; n?: number; saved?: boolean };
@@ -154,7 +155,7 @@ export function AllWork() {
   const overdueOnly = sp.get("scaduti") === "1";
   const stuckOnly = sp.get("fermi") === "1";
   const urgentOnly = sp.get("priorita") === "urgent";
-  const [sort, setSort] = useState<"due" | "priority" | "id">("due");
+  const [sort, setSort] = useSticky<"due" | "priority" | "id">("lavori-ordine", "due");
 
   const needAll = view === "kanban" || !["active", ...ACTIVE_STATUSES].includes(status);
   const itemsQ = useItems(needAll ? "all" : "active");
