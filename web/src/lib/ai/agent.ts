@@ -264,7 +264,16 @@ export async function execTool(
   } catch {
     /* descrizione non disponibile */
   }
-  if (t.write && mode === "confirm" && !(await confirm(label, t.name))) {
+  const mustAsk = t.write && (mode === "confirm" || t.mustConfirm?.(input) === true);
+  let question = label;
+  if (mustAsk && t.confirmText) {
+    try {
+      question = await t.confirmText(input, { me });
+    } catch (e) {
+      return { text: e instanceof Error ? e.message : String(e), isError: true, label, outcome: "error" };
+    }
+  }
+  if (mustAsk && !(await confirm(question, t.name))) {
     return {
       text: "La persona ha rifiutato questa modifica: non rifarla, chiedi se vuole qualcosa di diverso.",
       isError: false,

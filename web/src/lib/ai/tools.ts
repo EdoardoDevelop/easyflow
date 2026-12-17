@@ -14,6 +14,7 @@ import {
   type WorkItemDetail,
 } from "../api";
 import { localGet } from "../local/sync";
+import { emailsIn, replyAllCc, type DeskTicket } from "../zammad";
 import type { MyDayEntry } from "../local/replica";
 import { addDays, todayISO } from "../dates";
 import { scheduledToday } from "../myDay";
@@ -32,8 +33,12 @@ export interface ToolDef {
   write?: boolean;
   /** Fonte da cui dipende (se spenta nelle preferenze lo strumento non c'è). */
   source?: AiSource;
+  /** Modifiche che chiedono sempre il sì, in ogni modalità (email al cliente, eliminazioni). */
+  mustConfirm?: (input: Json) => boolean;
   /** Testo breve per la conferma e per l'elenco delle azioni. */
   describe: (input: Json, ctx: ToolCtx) => string;
+  /** Testo della conferma quando servono dati dal server (per esempio i destinatari di un'email). */
+  confirmText?: (input: Json, ctx: ToolCtx) => Promise<string>;
   run: (input: Json, ctx: ToolCtx) => Promise<unknown>;
 }
 
@@ -271,6 +276,54 @@ async function tickets(me: User, view?: string) {
   return out;
 }
 
+async function ticket(id: unknown): Promise<DeskTicket> {
+  const n = Number(id);
+  if (!Number.isInteger(n) || n <= 0) throw new ToolError("Id del ticket non valido");
+  return api.get<DeskTicket>(`/zammad/desk/tickets/${n}`);
+}
+
+/** Destinatari dell'email: chi ha aperto il ticket e, con «rispondi a tutti», chi era nell'ultima email del cliente. */
+function recipients(d: DeskTicket, all: boolean) {
+  return { to: emailsIn(d.reply_to)[0] ?? d.reply_to.trim(), cc: all ? replyAllCc(d) : [] };
+}
+
+function ticketView(d: DeskTicket, messages = 15) {
+  const name = (list: { id: number; name: string }[], id: number) => list.find((o) => o.id === id)?.name;
+  return {
+    id: d.id,
+    numero: d.number,
+    titolo: d.title,
+    cliente: d.customer?.name,
+    email_cliente: d.customer?.email || undefined,
+    organizzazione: d.org || undefined,
+    gruppo: d.group,
+    stato: name(d.states, d.state_id),
+    priorita: name(d.priorities, d.priority_id),
+    responsabile: name(d.owners, d.owner_id),
+    in_attesa_fino: d.pending_time || undefined,
+    in_ritardo: d.escalated || undefined,
+    lavoro_collegato: d.work_item_id ?? undefined,
+    ...(messages
+      ? {
+          rispondi_a: d.reply_to,
+          in_copia_con_rispondi_a_tutti: replyAllCc(d),
+          stati_possibili: d.states.map((o) => o.name),
+          priorita_possibili: d.priorities.map((o) => o.name),
+          messaggi: d.articles.slice(-messages).map((a) => ({
+            data: a.created_at?.slice(0, 16),
+            da: a.from,
+            a: a.to || undefined,
+            cc: a.cc || undefined,
+            tipo: a.kind,
+            mittente: a.sender,
+            interno: a.internal || undefined,
+            testo: a.text.length > 3000 ? `${a.text.slice(0, 3000)}…` : a.text,
+          })),
+        }
+      : {}),
+  };
+}
+
 // ---------------------------------------------------------------- elenco degli strumenti
 
 const obj = (properties: Json, required: string[] = []): Schema =>
@@ -411,6 +464,105 @@ export const TOOLS: ToolDef[] = [
     run: async (input, { me }) => withCache(`ef_ai_tickets_${me.id}`, () => tickets(me, input.vista as string | undefined)),
   },
   {
+    name: "dettaglio_ticket",
+    source: "ticket",
+    description:
+      "Un ticket di Zammad per intero: cliente, stato, priorità, responsabile, gli ultimi messaggi e gli stati e le priorità possibili.",
+    input_schema: obj({ id: { type: "integer", description: "Id del ticket (da ticket_zammad)" } }, ["id"]),
+    describe: (i) => `Lettura del ticket ${i.id}`,
+    run: async (input) => ticketView(await ticket(input.id)),
+  },
+  {
+    name: "rispondi_ticket",
+    write: true,
+    source: "ticket",
+    description:
+      "Scrive in un ticket di Zammad: una nota interna (tipo note), un'email al cliente (tipo email, chiede sempre conferma) o una telefonata (tipo phone). Per l'email il destinatario è chi ha aperto il ticket; con rispondi_a_tutti anche chi era in copia.",
+    input_schema: obj(
+      {
+        id: { type: "integer" },
+        tipo: { type: "string", enum: ["note", "email", "phone"] },
+        testo: { type: "string" },
+        rispondi_a_tutti: { type: "boolean", description: "Solo email: in copia anche chi era nell'ultima email del cliente" },
+        pubblica: { type: "boolean", description: "Solo note: visibile anche al cliente" },
+        minuti: { type: "number", description: "Tempo da contabilizzare (e, se il ticket ha un lavoro, da registrare come ore)" },
+      },
+      ["id", "tipo", "testo"],
+    ),
+    mustConfirm: (i) => i.tipo === "email" || i.pubblica === true,
+    describe: (i) =>
+      `${i.tipo === "email" ? "Email al cliente" : i.tipo === "phone" ? "Telefonata" : "Nota"} nel ticket ${i.id}: ${String(i.testo).slice(0, 160)}`,
+    confirmText: async (i) => {
+      const d = await ticket(i.id);
+      const head = `Ticket #${d.number} «${d.title}»`;
+      if (i.tipo !== "email")
+        return `${head}: ${i.tipo === "phone" ? "telefonata" : i.pubblica ? "nota visibile al cliente" : "nota interna"}\n\n${i.testo}`;
+      const { to, cc } = recipients(d, i.rispondi_a_tutti === true);
+      return `${head}: Zammad invia subito l'email a ${to}${cc.length ? `, in copia a ${cc.join(", ")}` : ""}.\n\n${i.testo}`;
+    },
+    run: async (input) => {
+      const d = await ticket(input.id);
+      const kind = str(input.tipo, "tipo");
+      if (!["note", "email", "phone"].includes(kind)) throw new ToolError("Tipo non valido: note, email o phone");
+      const { to, cc } = recipients(d, input.rispondi_a_tutti === true);
+      if (kind === "email" && !to) throw new ToolError("Il ticket non ha l'indirizzo del cliente");
+      const min = typeof input.minuti === "number" && input.minuti > 0 ? input.minuti : null;
+      const n = await api.post<DeskTicket>(`/zammad/desk/tickets/${d.id}/articles`, {
+        kind,
+        text: str(input.testo, "testo"),
+        to: kind === "email" ? to : "",
+        cc: kind === "email" ? cc.join(", ") : "",
+        subject: d.title,
+        public: input.pubblica === true,
+        time_unit: min,
+        log_hours: d.work_item_id && min ? Math.round((min / 60) * 100) / 100 : null,
+        files: [],
+      });
+      return { inviato: true, ticket: n.number, a: kind === "email" ? to : undefined, cc: kind === "email" && cc.length ? cc : undefined };
+    },
+  },
+  {
+    name: "aggiorna_ticket",
+    write: true,
+    source: "ticket",
+    description:
+      "Cambia stato, priorità o responsabile di un ticket di Zammad (nomi come in dettaglio_ticket). Per gli stati «in attesa» serve in_attesa_fino (AAAA-MM-GG o data e ora).",
+    input_schema: obj(
+      {
+        id: { type: "integer" },
+        stato: { type: "string" },
+        priorita: { type: "string" },
+        responsabile: { type: "string" },
+        in_attesa_fino: { type: "string" },
+      },
+      ["id"],
+    ),
+    describe: (i) =>
+      `Ticket ${i.id}: ${["stato", "priorita", "responsabile", "in_attesa_fino"]
+        .filter((k) => i[k] !== undefined)
+        .map((k) => `${k} → ${String(i[k])}`)
+        .join(", ")}`,
+    run: async (input) => {
+      const d = await ticket(input.id);
+      const pick = (list: { id: number; name: string }[], q: unknown, what: string) =>
+        q === undefined || q === null ? undefined : findOne(list, String(q), what).id;
+      const body: Json = {
+        state_id: pick(d.states, input.stato, "stato"),
+        priority_id: pick(d.priorities, input.priorita, "priorità"),
+        owner_id: pick(d.owners, input.responsabile, "responsabile"),
+      };
+      if (typeof input.in_attesa_fino === "string" && input.in_attesa_fino.trim()) {
+        const v = input.in_attesa_fino.trim();
+        const t = new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T09:00:00` : v);
+        if (Number.isNaN(t.getTime())) throw new ToolError("Data dell'attesa non valida");
+        body.pending_time = t.toISOString();
+      }
+      for (const k of Object.keys(body)) if (body[k] === undefined) delete body[k];
+      if (!Object.keys(body).length) throw new ToolError("Nessun campo da modificare");
+      return { aggiornato: ticketView(await api.put<DeskTicket>(`/zammad/desk/tickets/${d.id}`, body), 0) };
+    },
+  },
+  {
     name: "calendario_email_todo",
     description:
       "Da Microsoft 365 di chi ti parla: appuntamenti del calendario (da oggi per N giorni), attività aperte di To Do e, solo se l'amministratore ha attivato la lettura della posta, email non lette recenti. Gli eventi con da_easyflow=true sono lavori di EasyFlow già in calendario.",
@@ -499,9 +651,14 @@ export const TOOLS: ToolDef[] = [
   },
 ];
 
+/** Strumenti del server che fanno quello che fa già uno di questi (si tiene il nostro, che lavora sulla copia locale). */
+const SAME_AS_MINE = new Set(["aggiungi_commento"]);
+
 /** Strumenti per queste preferenze: senza quelli che modificano in «Solo consigli», senza le fonti spente. */
-export function toolsFor(mode: string, sources: Record<AiSource, boolean>, readOnly = false): ToolDef[] {
-  return TOOLS.filter((t) => !(t.write && (mode === "advise" || readOnly)))
+export function toolsFor(mode: string, sources: Record<AiSource, boolean>, readOnly = false, extra: ToolDef[] = []): ToolDef[] {
+  const mine = new Set(TOOLS.map((t) => t.name));
+  return [...TOOLS, ...extra.filter((t) => !mine.has(t.name) && !SAME_AS_MINE.has(t.name))]
+    .filter((t) => !(t.write && (mode === "advise" || readOnly)))
     .filter((t) => !t.source || sources[t.source])
     .filter((t) => t.name !== "calendario_email_todo" || sources.calendario || sources.email || sources.todo);
 }

@@ -138,7 +138,7 @@ async fn handle(req: Value) -> Option<Value> {
             "protocolVersion": req.pointer("/params/protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
             "capabilities": { "tools": {} },
             "serverInfo": { "name": NAME, "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "Strumenti di EasyFlow: lavori, cose da fare, la giornata, ticket di Zammad, calendario, email e To Do della persona che usa l'app.",
+            "instructions": "Strumenti di EasyFlow della persona che usa l'app: lavori e cose da fare, la giornata, progetti e traguardi, attività, ore, clienti, panoramiche e carico del team, ticket di Zammad (lettura, risposte e stato), calendario, email (solo lettura) e To Do. Prima di modifiche a più elementi o di eliminazioni riassumi cosa farai e chiedi conferma.",
         })),
         "ping" => Ok(json!({})),
         "tools/list" => {

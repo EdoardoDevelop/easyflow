@@ -7,7 +7,8 @@ import type { User } from "../api";
 import { isDesktop } from "../config";
 import { ask } from "../../components/confirm";
 import { execTool } from "./agent";
-import { toolsFor } from "./tools";
+import { toolsFor, type ToolDef } from "./tools";
+import { loadServerTools } from "./serverTools";
 import type { AiState } from "./prefs";
 
 let current: { me: User; state: AiState } | null = null;
@@ -18,20 +19,23 @@ let turn: {
   actions?: Record<string, { label: string; outcome: "done" | "refused" | "error"; detail?: string }>;
 } | null = null;
 let listening = false;
+/** Gli strumenti del server MCP (progetti, ore, clienti, ...): con questi Claude ha tutto EasyFlow. */
+let serverTools: ToolDef[] = [];
 
 export function setBridgeTurn(t: typeof turn) {
   turn = t;
 }
 
-const tools = () => (current ? toolsFor(current.state.prefs.mode, current.state.prefs.sources, turn?.readOnly) : []);
+const tools = () => (current ? toolsFor(current.state.prefs.mode, current.state.prefs.sources, turn?.readOnly, serverTools) : []);
 
 /** Aggiorna persona e preferenze; al primo uso si mette in ascolto. Solo nell'app desktop. */
 export async function updateBridge(me: User | null, state: AiState | null) {
   if (!isDesktop) return;
   current = me && state && state.prefs.enabled ? { me, state } : null;
   const { invoke } = await import("@tauri-apps/api/core");
+  if (current) serverTools = await loadServerTools();
   const list = current
-    ? toolsFor(current.state.prefs.mode, current.state.prefs.sources).map((t) => ({
+    ? toolsFor(current.state.prefs.mode, current.state.prefs.sources, false, serverTools).map((t) => ({
         name: t.name,
         description: t.description,
         inputSchema: t.input_schema,

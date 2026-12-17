@@ -69,7 +69,7 @@ function AskModal({ a }: { a: Ask }) {
         </>
       }
     >
-      {a.message && <p className="text-body-md text-subtle-fg">{a.message}</p>}
+      {a.message && <p className="whitespace-pre-line text-body-md text-subtle-fg">{a.message}</p>}
       {a.input && (
         <form
           onSubmit={(e) => {

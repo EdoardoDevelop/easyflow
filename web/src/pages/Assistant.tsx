@@ -393,7 +393,7 @@ export function AssistantPage() {
               {pending && (
                 <div className="rounded-lg border border-primary/40 bg-primary-container/40 p-3">
                   <p className="text-label-sm font-medium text-muted">L'assistente vuole fare questa modifica:</p>
-                  <p className="mt-1 text-body-md font-medium text-fg">{pending.label}</p>
+                  <p className="mt-1 whitespace-pre-line text-body-md font-medium text-fg">{pending.label}</p>
                   <div className="mt-3 flex gap-2">
                     <Button variant="primary" size="sm" onClick={() => answer(true)} autoFocus>
                       <Check size={14} /> Conferma
