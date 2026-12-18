@@ -400,7 +400,9 @@ fn claude_desktop_dirs() -> Vec<PathBuf> {
     if let Some(l) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
         if let Ok(rd) = std::fs::read_dir(l.join("Packages")) {
             for e in rd.flatten() {
-                if e.file_name().to_string_lossy().to_lowercase().starts_with("claude_") {
+                // Il nome del pacchetto cambia a seconda dell'installazione: basta che contenga «claude» e che
+                // dentro ci sia la cartella di Claude per desktop.
+                if e.file_name().to_string_lossy().to_lowercase().contains("claude") {
                     let d = e.path().join("LocalCache").join("Roaming").join("Claude");
                     if d.is_dir() {
                         out.push(d);
