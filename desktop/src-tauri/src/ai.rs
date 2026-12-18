@@ -410,6 +410,14 @@ fn claude_desktop_dirs() -> Vec<PathBuf> {
                 }
             }
         }
+        // Le versioni recenti dello Store tengono i dati (configurazione compresa) in %LOCALAPPDATA%\Claude-Data\<pacchetto>.
+        if let Ok(rd) = std::fs::read_dir(l.join("Claude-Data")) {
+            for e in rd.flatten() {
+                if e.file_name().to_string_lossy().to_lowercase().contains("claude") && e.path().is_dir() {
+                    out.push(e.path());
+                }
+            }
+        }
     }
     out
 }
@@ -484,6 +492,199 @@ pub async fn ai_claude_link(install: bool) -> Result<Vec<String>, String> {
         std::fs::write(&p, text).map_err(|e| format!("Scrittura di {} non riuscita: {e}", p.display()))?;
     }
     Ok(copies)
+}
+
+#[derive(Serialize)]
+pub struct DiagLine {
+    /// true = a posto, false = problema, null = informazione.
+    ok: Option<bool>,
+    text: String,
+}
+
+#[derive(Serialize)]
+pub struct ClaudeDiag {
+    lines: Vec<DiagLine>,
+    /// Cosa fare, in ordine.
+    advice: Vec<String>,
+}
+
+/// Da quanto tempo è stato modificato il file, a parole («3 min fa»). None se non c'è.
+fn modified_ago(p: &Path) -> Option<(std::time::SystemTime, String)> {
+    let t = std::fs::metadata(p).and_then(|m| m.modified()).ok()?;
+    let s = std::time::SystemTime::now().duration_since(t).map(|d| d.as_secs()).unwrap_or(0);
+    let txt = match s {
+        0..=59 => "pochi secondi fa".to_string(),
+        60..=3599 => format!("{} min fa", s / 60),
+        3600..=86_399 => format!("{} ore fa", s / 3600),
+        _ => format!("{} giorni fa", s / 86_400),
+    };
+    Some((t, txt))
+}
+
+/// Le ultime `n` righe di un file di testo (accorciate), vuoto se non si legge.
+fn tail(p: &Path, n: usize, filter: Option<&str>) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(p) else { return Vec::new() };
+    let rows: Vec<&str> = text.lines().filter(|l| filter.is_none_or(|f| l.to_lowercase().contains(f))).collect();
+    rows[rows.len().saturating_sub(n)..].iter().map(|l| l.chars().take(300).collect()).collect()
+}
+
+/// Processi di Claude e pacchetti dello Store, chiesti a PowerShell (solo lettura, senza finestra).
+async fn claude_processes_and_packages() -> (Vec<String>, Vec<(String, String)>) {
+    let ps = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\Windows"))
+        .join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    let script = "$ErrorActionPreference='SilentlyContinue'; \
+        $p=@(Get-Process -Name claude | % { $_.Path } | ? { $_ } | Sort-Object -Unique); \
+        $k=@(Get-AppxPackage -Name *claude* | % { @{name=$_.Name; family=$_.PackageFamilyName} }); \
+        @{procs=$p; pkgs=$k} | ConvertTo-Json -Compress -Depth 4";
+    let run = command(&ps).args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]).output();
+    let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(20), run).await else { return (Vec::new(), Vec::new()) };
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    let list = |x: &Value| match x {
+        Value::Array(a) => a.clone(),
+        Value::Null => Vec::new(),
+        other => vec![other.clone()],
+    };
+    let procs = list(&v["procs"]).iter().filter_map(|p| p.as_str().map(String::from)).collect();
+    let pkgs = list(&v["pkgs"])
+        .iter()
+        .filter_map(|p| Some((p["name"].as_str()?.to_string(), p["family"].as_str()?.to_string())))
+        .collect();
+    (procs, pkgs)
+}
+
+/// Controllo del collegamento con Claude per desktop su questo PC: quale Claude è installato e se è aperto, quali file
+/// di configurazione legge e se nominano EasyFlow, se Claude ha provato ad avviare il ponte e cosa ha scritto nel suo
+/// registro. Solo lettura: non cambia nulla.
+#[tauri::command]
+pub async fn ai_claude_diagnose() -> ClaudeDiag {
+    let mut lines = Vec::new();
+    let mut advice: Vec<String> = Vec::new();
+    let mut push = |ok: Option<bool>, text: String| lines.push(DiagLine { ok, text });
+    let me = this_exe();
+    let norm = |s: &str| s.replace('/', "\\").to_lowercase();
+
+    push(None, format!("EasyFlow: {me}"));
+    let tools = bridge().lock().unwrap().tools.len();
+    if tools == 0 {
+        push(Some(false), "L'assistente di EasyFlow è spento o manca l'accesso: Claude non riceverebbe strumenti".into());
+        advice.push("Accendi l'assistente in Impostazioni → Assistente e lascia EasyFlow aperto.".into());
+    } else {
+        push(Some(true), format!("EasyFlow offre {tools} strumenti a Claude"));
+    }
+
+    let (procs, pkgs) = claude_processes_and_packages().await;
+    let code_exe = find_claude().map(|p| norm(&p.to_string_lossy()));
+    // Claude per desktop lancia anche delle copie di Claude Code (in Claude-Data\…\claude-code): non contano.
+    let desktop_procs: Vec<&String> = procs
+        .iter()
+        .filter(|p| {
+            let n = norm(p);
+            Some(&n) != code_exe.as_ref() && !["\\.local\\bin\\", "\\claude-code\\", "\\npm\\"].iter().any(|x| n.contains(x))
+        })
+        .collect();
+    for (name, family) in &pkgs {
+        push(None, format!("Claude installato dallo Store: {name} ({family})"));
+    }
+    if desktop_procs.is_empty() {
+        push(None, "Claude per desktop non è aperto".into());
+    } else {
+        for p in &desktop_procs {
+            push(None, format!("Claude per desktop è aperto: {p}"));
+        }
+    }
+
+    let mut dirs = claude_desktop_dirs();
+    if let Some(l) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        for (_, family) in &pkgs {
+            let d = l.join("Packages").join(family).join("LocalCache").join("Roaming").join("Claude");
+            if d.is_dir() && !dirs.contains(&d) {
+                dirs.push(d);
+                push(Some(false), format!("La cartella dello Store {family} sfugge al collegamento automatico"));
+            }
+        }
+    }
+    if dirs.is_empty() && pkgs.is_empty() && desktop_procs.is_empty() {
+        push(Some(false), "Claude per desktop non risulta installato su questo PC".into());
+        advice.push("Installa Claude per desktop da claude.ai/download, aprilo una volta e poi premi «Collega a Claude».".into());
+        return ClaudeDiag { lines, advice };
+    }
+
+    let mut not_linked = false;
+    let mut stale = false;
+    let mut tried = false;
+    for d in &dirs {
+        let cfg = d.join("claude_desktop_config.json");
+        let cfg_time = modified_ago(&cfg);
+        let when = cfg_time.as_ref().map(|(_, t)| format!(", modificato {t}")).unwrap_or_default();
+        match std::fs::read_to_string(&cfg).map(|t| serde_json::from_str::<Value>(&t)) {
+            Err(_) => {
+                not_linked = true;
+                push(Some(false), format!("{} non c'è", cfg.display()));
+            }
+            Ok(Err(e)) => {
+                push(Some(false), format!("{} non è un JSON valido ({e})", cfg.display()));
+                advice.push(format!("Correggi o svuota {}: Claude non riesce a leggerlo.", cfg.display()));
+            }
+            Ok(Ok(v)) => match v["mcpServers"][NAME]["command"].as_str() {
+                Some(c) if norm(c) == norm(&me) => push(Some(true), format!("{} nomina EasyFlow{when}", cfg.display())),
+                Some(c) => {
+                    not_linked = true;
+                    push(Some(false), format!("{} nomina un'altra copia di EasyFlow ({c}){when}", cfg.display()));
+                }
+                None => {
+                    not_linked = true;
+                    push(Some(false), format!("{} non nomina EasyFlow{when}", cfg.display()));
+                }
+            },
+        }
+        let logs = d.join("logs");
+        let server_log = logs.join(format!("mcp-server-{NAME}.log"));
+        match modified_ago(&server_log) {
+            Some((t, ago)) => {
+                tried = true;
+                if cfg_time.as_ref().is_some_and(|(c, _)| *c > t) {
+                    stale = true;
+                }
+                push(None, format!("Claude ha provato ad avviare EasyFlow {ago}. Ultime righe del registro:"));
+                for l in tail(&server_log, 8, None) {
+                    push(None, format!("    {l}"));
+                }
+            }
+            None => {
+                let mentions = tail(&logs.join("mcp.log"), 6, Some(NAME));
+                if mentions.is_empty() {
+                    push(None, format!("Nessuna traccia di EasyFlow nei registri di Claude in {}", logs.display()));
+                } else {
+                    tried = true;
+                    push(None, "Nel registro mcp.log di Claude:".into());
+                    for l in mentions {
+                        push(None, format!("    {l}"));
+                    }
+                }
+            }
+        }
+    }
+
+    let running = !desktop_procs.is_empty();
+    if not_linked {
+        if running {
+            advice.push("Chiudi Claude del tutto: tasto destro sull'icona vicino all'orologio → Esci (la X lo lascia aperto).".into());
+        }
+        advice.push("Premi «Collega a Claude», poi riapri Claude.".into());
+    } else if !tried || stale {
+        advice.push(if running {
+            "La configurazione è a posto ma Claude non l'ha ancora riletta: chiudilo del tutto (tasto destro sull'icona vicino all'orologio → Esci) e riaprilo.".into()
+        } else {
+            "La configurazione è a posto: apri Claude per desktop.".into()
+        });
+    } else {
+        advice.push(
+            "Claude legge la configurazione e prova ad avviare EasyFlow: se il connettore non compare, il motivo è nelle righe del registro qui sopra.".into(),
+        );
+    }
+    ClaudeDiag { lines, advice }
 }
 
 async fn claude_run(exe: &Path, args: &[&str]) -> Result<String, String> {

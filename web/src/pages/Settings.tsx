@@ -1395,6 +1395,49 @@ interface ClaudeLinkState {
   desktop: boolean | null;
 }
 
+interface ClaudeDiag {
+  lines: { ok: boolean | null; text: string }[];
+  advice: string[];
+}
+
+/** Il risultato di «Verifica»: cosa EasyFlow ha trovato su questo PC e cosa fare. */
+function ClaudeDiagPanel({ diag, onClose }: { diag: ClaudeDiag; onClose: () => void }) {
+  const copy = () => {
+    const text = [...diag.lines.map((l) => `${l.ok === true ? "✓" : l.ok === false ? "✗" : "·"} ${l.text}`), "", ...diag.advice].join("\n");
+    void navigator.clipboard.writeText(text).then(() => toast("Risultato copiato"));
+  };
+  return (
+    <div className="mt-3 rounded-md border border-line bg-surface p-3">
+      <div className="mb-1 font-medium">Cosa fare</div>
+      <ol className="mb-3 list-decimal space-y-1 pl-5 text-body-sm">
+        {diag.advice.map((a) => (
+          <li key={a}>{a}</li>
+        ))}
+      </ol>
+      <div className="mb-1 font-medium">Cosa ho trovato</div>
+      <ul className="max-h-72 space-y-0.5 overflow-auto font-mono text-xs">
+        {diag.lines.map((l, i) => (
+          <li
+            key={i}
+            className={`whitespace-pre-wrap break-all ${l.ok === true ? "text-success-text" : l.ok === false ? "text-danger-text" : "text-muted"}`}
+          >
+            {l.ok === true ? "✓ " : l.ok === false ? "✗ " : "· "}
+            {l.text}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button variant="ghost" onClick={copy}>
+          Copia il risultato
+        </Button>
+        <Button variant="ghost" onClick={onClose}>
+          Chiudi
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * App desktop: collega EasyFlow a Claude Code e a Claude per desktop di questo PC con un clic, senza chiavi né
  * indirizzi. Usano il ponte dell'app (come l'assistente), quindi i dati arrivano finché EasyFlow è aperto.
@@ -1402,9 +1445,22 @@ interface ClaudeLinkState {
 function ClaudeOneClick() {
   const [st, setSt] = useState<ClaudeLinkState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [diag, setDiag] = useState<ClaudeDiag | null>(null);
   const load = async () => {
     const { invoke } = await import("@tauri-apps/api/core");
     setSt(await invoke<ClaudeLinkState>("ai_claude_status"));
+  };
+  const check = async () => {
+    setBusy(true);
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      setDiag(await invoke<ClaudeDiag>("ai_claude_diagnose"));
+    } catch (err) {
+      toast(String(err), { tone: "error" });
+    } finally {
+      setBusy(false);
+      void load();
+    }
   };
   useEffect(() => {
     void load();
@@ -1428,7 +1484,7 @@ function ClaudeOneClick() {
       const copies = await invoke<string[]>("ai_claude_link", { install });
       toast(
         install
-          ? `EasyFlow collegato a ${found.join(" e ")}${st.desktop !== null ? ": riavvia Claude per desktop" : ""}${copies.length ? ` (copie: ${copies.length})` : ""}`
+          ? `EasyFlow collegato a ${found.join(" e ")}${st.desktop !== null ? ": chiudi Claude per desktop del tutto (icona vicino all'orologio → Esci) e riaprilo" : ""}${copies.length ? ` (copie: ${copies.length})` : ""}`
           : "EasyFlow tolto da Claude su questo PC",
       );
     } catch (err) {
@@ -1455,7 +1511,8 @@ function ClaudeOneClick() {
           <p className="text-body-sm text-muted">
             Trovati: {found.join(" e ")}. {linked ? "EasyFlow è già collegato." : "Collegali a EasyFlow senza chiavi né configurazione."}{" "}
             Funziona finché l'app EasyFlow è aperta (anche ridotta a icona).
-            {st.desktop !== null && " Dopo il collegamento riavvia Claude per desktop."}
+            {st.desktop !== null &&
+              " Dopo il collegamento chiudi Claude per desktop del tutto (icona vicino all'orologio → Esci) e riaprilo."}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {!linked && (
@@ -1468,9 +1525,13 @@ function ClaudeOneClick() {
                 Scollega
               </Button>
             )}
+            <Button variant="ghost" disabled={busy} onClick={() => void check()}>
+              {busy ? "Controllo…" : "Non compare in Claude? Verifica"}
+            </Button>
           </div>
         </>
       )}
+      {diag && <ClaudeDiagPanel diag={diag} onClose={() => setDiag(null)} />}
     </div>
   );
 }

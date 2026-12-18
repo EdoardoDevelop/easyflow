@@ -54,6 +54,7 @@ pub fn run() {
             ai::ai_agy_link,
             ai::ai_claude_status,
             ai::ai_claude_link,
+            ai::ai_claude_diagnose,
             ai::ai_cli_turn,
             ai::ai_cli_stop
         ])
