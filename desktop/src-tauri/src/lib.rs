@@ -11,6 +11,7 @@
 //! all'orologio) e si chiude davvero da lì, con «Esci da EasyFlow».
 
 pub mod ai;
+mod autostart;
 mod vpn;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,7 +38,11 @@ fn show(app: &AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         // Per primo: un secondo avvio mostra la finestra già aperta invece di aprirne un'altra.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !args.iter().any(|a| a == autostart::HIDDEN_ARG) {
+                show(app);
+            }
+        }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
@@ -56,7 +61,9 @@ pub fn run() {
             ai::ai_claude_link,
             ai::ai_claude_diagnose,
             ai::ai_cli_turn,
-            ai::ai_cli_stop
+            ai::ai_cli_stop,
+            autostart::autostart_status,
+            autostart::autostart_set
         ])
         .setup(|app| {
             // Ponte MCP per i motori dell'assistente che girano sul PC (Claude Code, Antigravity).
@@ -82,6 +89,11 @@ pub fn run() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(app)?;
+            // La finestra nasce nascosta (tauri.conf.json): si mostra subito, tranne quando l'avvio automatico chiede di
+            // restare accanto all'orologio.
+            if !std::env::args().any(|a| a == autostart::HIDDEN_ARG) {
+                show(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|w, e| {

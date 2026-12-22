@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { ZammadCard, ZammadTeamCard } from "../components/Zammad";
 import { M365Card, M365TeamCard } from "../components/Microsoft365";
 import { VpnCard } from "../components/Vpn";
+import { AutostartCard } from "../components/Autostart";
+import { SignatureCard } from "../components/Signature";
 import { AiSettingsSection } from "../components/AiSettings";
 import { ServerUpdateSection } from "../components/ServerUpdate";
 import { ask } from "../components/confirm";
@@ -153,6 +155,7 @@ export function SettingsPage() {
             <>
               <M365Card />
               <ZammadCard />
+              <SignatureCard />
               <ClaudeCard />
             </>
           )}
@@ -161,6 +164,7 @@ export function SettingsPage() {
               <ConnectionCard />
               {/* La VPN la può avviare solo l'app desktop: nel browser la scheda non serve. */}
               {isDesktop && <VpnCard />}
+              {isDesktop && <AutostartCard />}
               <AppCard admin={me.role === "admin"} goServer={() => go("server")} />
             </>
           )}
