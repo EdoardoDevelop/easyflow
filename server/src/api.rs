@@ -63,6 +63,13 @@ pub fn routes() -> Router<AppState> {
         .route("/zammad/desk/search", get(crate::zammad_desk::find))
         .route("/zammad/desk/form", get(crate::zammad_desk::form))
         .route("/zammad/desk/text-modules", get(crate::zammad_desk::text_modules))
+        .route("/zammad/desk/signature", get(crate::zammad_desk::group_signature))
+        .route(
+            "/signature",
+            get(crate::zammad_desk::get_signature)
+                .put(crate::zammad_desk::put_signature)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::zammad_desk::MAX_SIGNATURE * 4 / 3 + 65536)),
+        )
         .route("/zammad/desk/customers", post(crate::zammad_desk::create_customer))
         .route(
             "/zammad/desk/tickets",

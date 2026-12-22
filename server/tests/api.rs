@@ -1894,3 +1894,27 @@ async fn verifica_in_due_passaggi() {
     assert_eq!(v["otp"], "setup");
     assert_ne!(v["secret"].as_str().unwrap(), secret);
 }
+
+#[tokio::test]
+async fn firma_delle_email_per_persona() {
+    let a = app().await;
+    let t = Some(a.admin.as_str());
+    // Di partenza: la firma del gruppo in Zammad.
+    let (st, v) = call(&a.router, "GET", "/api/signature", t, None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v, json!({ "mode": "group", "html": "" }));
+
+    let mine = json!({ "mode": "mine", "html": "<p><b>Admin</b> · <img src=\"data:image/png;base64,iVBORw0KGgo=\"></p>" });
+    let (st, v) = call(&a.router, "PUT", "/api/signature", t, Some(mine.clone())).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v, mine);
+    assert_eq!(call(&a.router, "GET", "/api/signature", t, None).await.1, mine);
+
+    let (st, _) = call(&a.router, "PUT", "/api/signature", t, Some(json!({ "mode": "altro", "html": "" }))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let big = "x".repeat(2 * 1024 * 1024 + 1);
+    let (st, _) = call(&a.router, "PUT", "/api/signature", t, Some(json!({ "mode": "mine", "html": big }))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    // Senza accesso niente firma.
+    assert_eq!(call(&a.router, "GET", "/api/signature", None, None).await.0, StatusCode::UNAUTHORIZED);
+}

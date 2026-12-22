@@ -61,6 +61,17 @@ import {
 import { NotConnected, ZammadImportModal, useZammadStatus, useZammadUrl } from "../components/Zammad";
 import { directAccess, directAttachment, useZammadDirectMode } from "../lib/zammadDirect";
 import { ask, askText } from "../components/confirm";
+import { RichEditor, type RichEditorHandle } from "../components/RichEditor";
+import { cleanHtml, htmlToText, isEmptyHtml, textToHtml } from "../lib/richtext";
+import {
+  SIGNATURE_LABEL,
+  SIGNATURE_PHRASE,
+  signatureHtml,
+  useGroupSignature,
+  useMySignature,
+  withSignature,
+  type SignatureMode,
+} from "../lib/signature";
 import { toast } from "../components/toast";
 import { Button, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, PriorityIcon, cx } from "../components/ui";
 
@@ -759,7 +770,12 @@ type Kind = "note" | "email" | "phone";
 
 function Composer({ d, onSent }: { d: DeskTicket; onSent: (d: DeskTicket) => void }) {
   const [kind, setKind] = useState<Kind>("note");
+  // Il messaggio in html (editor formattato); le bozze di prima erano testo semplice.
   const [text, setText] = useState("");
+  const editor = useRef<RichEditorHandle>(null);
+  const sig = useEmailSignature(d.group_id, kind === "email", d);
+  const signature = sig.html;
+  const sigLoading = sig.loading;
   const [to, setTo] = useState(() => mainAddress(d.reply_to));
   const [cc, setCc] = useState("");
   // «Rispondi a tutti»: chi era in A e Cc nell'ultima email del cliente.
@@ -774,12 +790,19 @@ function Composer({ d, onSent }: { d: DeskTicket; onSent: (d: DeskTicket) => voi
   const [error, setError] = useState<unknown>(null);
   const [modules, setModules] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const draftKey = `ticket-draft-${d.id}`;
-  useEffect(() => setText(localStorage.getItem(draftKey) ?? ""), [draftKey]);
+  // Bozza in html; quelle di prima (testo semplice) stavano in ticket-draft-<id> e si convertono una volta.
+  const draftKey = `ticket-draft-html-${d.id}`;
   useEffect(() => {
-    if (text.trim()) localStorage.setItem(draftKey, text);
+    const old = `ticket-draft-${d.id}`;
+    const plain = localStorage.getItem(old);
+    localStorage.removeItem(old);
+    setText(localStorage.getItem(draftKey) ?? (plain ? textToHtml(plain) : ""));
+  }, [draftKey, d.id]);
+  const empty = isEmptyHtml(text);
+  useEffect(() => {
+    if (!empty) localStorage.setItem(draftKey, text);
     else localStorage.removeItem(draftKey);
-  }, [text, draftKey]);
+  }, [text, empty, draftKey]);
   useEffect(() => {
     setTo(mainAddress(d.reply_to));
     setSubject(d.title);
@@ -787,12 +810,12 @@ function Composer({ d, onSent }: { d: DeskTicket; onSent: (d: DeskTicket) => voi
 
   const time = Number(minutes.replace(",", "."));
   const send = async () => {
-    if (busy || (!text.trim() && files.length === 0)) return;
+    if (busy || sigLoading || (empty && files.length === 0)) return;
     if (
       kind === "email" &&
       !(await ask({
         title: "Inviare l'email al cliente?",
-        message: `Zammad la invia subito a ${to}${ccList.length > 0 ? `, in copia a ${ccList.join(", ")}` : ""}.`,
+        message: `Zammad la invia subito a ${to}${ccList.length > 0 ? `, in copia a ${ccList.join(", ")}` : ""}. ${signature ? `In fondo: ${SIGNATURE_PHRASE[sig.mode]}.` : "Senza firma."}`,
         confirmLabel: "Invia",
       }))
     )
@@ -800,9 +823,11 @@ function Composer({ d, onSent }: { d: DeskTicket; onSent: (d: DeskTicket) => voi
     setBusy(true);
     setError(null);
     try {
+      const clean = cleanHtml(text).html;
       const body = {
         kind,
-        text,
+        text: htmlToText(clean),
+        html: withSignature(clean, kind === "email" ? signature : ""),
         to,
         cc,
         subject,
@@ -905,18 +930,19 @@ function Composer({ d, onSent }: { d: DeskTicket; onSent: (d: DeskTicket) => voi
           <input className="input-sm" aria-label="Oggetto" value={subject} onChange={(e) => setSubject(e.target.value)} />
         </div>
       )}
-      <textarea
-        className={cx("input min-h-32", kind === "note" && "bg-warning-bg/30")}
-        aria-label="Messaggio"
+      <RichEditor
+        ref={editor}
+        note={kind === "note"}
+        ariaLabel="Messaggio"
         placeholder={
           kind === "note"
             ? "Nota visibile solo ai colleghi…"
             : kind === "email"
-              ? "Risposta al cliente (Zammad aggiunge la firma)…"
+              ? "Risposta al cliente…"
               : "Cosa vi siete detti al telefono…"
         }
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={setText}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
@@ -924,6 +950,7 @@ function Composer({ d, onSent }: { d: DeskTicket; onSent: (d: DeskTicket) => voi
           }
         }}
       />
+      {kind === "email" && <SignatureBox sig={sig} group={d.group} />}
       {files.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {files.map((f, i) => (
@@ -978,7 +1005,7 @@ function Composer({ d, onSent }: { d: DeskTicket; onSent: (d: DeskTicket) => voi
         <span className="ml-auto text-label-sm text-muted">Ctrl+Invio</span>
         <Button
           variant="primary"
-          disabled={busy || (!text.trim() && !files.length) || total > 20 * 1024 * 1024}
+          disabled={busy || sigLoading || (empty && !files.length) || total > 20 * 1024 * 1024}
           onClick={() => void send()}
         >
           <Send size={15} /> {busy ? "Invio…" : kind === "email" ? "Invia email" : kind === "phone" ? "Registra" : "Aggiungi nota"}
@@ -994,12 +1021,67 @@ function Composer({ d, onSent }: { d: DeskTicket; onSent: (d: DeskTicket) => voi
               .replace(/#\{ticket\.customer\.firstname\}/g, name)
               .replace(/#\{ticket\.number\}/g, d.number)
               .replace(/#\{ticket\.title\}/g, d.title);
-            setText(text.trim() ? `${text.trimEnd()}\n\n${filled}` : filled);
+            editor.current?.append(textToHtml(filled));
             setModules(false);
           }}
         />
       )}
     </Card>
+  );
+}
+
+type SigTicket = Pick<DeskTicket, "number" | "title" | "group" | "customer">;
+
+/** La firma in fondo a un'email al cliente: quella scelta in Impostazioni, cambiabile per questa email. */
+function useEmailSignature(group: number | undefined, on: boolean, t?: SigTicket) {
+  const mine = useMySignature().data;
+  const [choice, setChoice] = useState<SignatureMode | null>(null);
+  const mode = choice ?? mine.mode;
+  const groupSig = useGroupSignature(group, on && mode !== "none");
+  const html = useMemo(() => signatureHtml(mode, mine.html, groupSig.data, t), [mode, mine.html, groupSig.data, t]);
+  return { mode, setMode: setChoice, html, loading: on && mode !== "none" && groupSig.isLoading, failed: groupSig.isError };
+}
+
+function SignatureBox({ sig, group }: { sig: ReturnType<typeof useEmailSignature>; group: string }) {
+  return (
+    <div className="rounded-md border border-dashed border-line p-3">
+      <label className="mb-2 flex flex-wrap items-center gap-2 text-body-sm text-muted">
+        Firma
+        <select
+          className="input-sm w-auto"
+          aria-label="Firma di questa email"
+          value={sig.mode}
+          onChange={(e) => sig.setMode(e.target.value as SignatureMode)}
+        >
+          {(["group", "mine", "none"] as const).map((m) => (
+            <option key={m} value={m}>
+              {SIGNATURE_LABEL[m]}
+            </option>
+          ))}
+        </select>
+        <Link to="/impostazioni?sezione=collegamenti" className="text-primary hover:underline">
+          imposta la tua firma
+        </Link>
+      </label>
+      {sig.loading ? (
+        <p className="text-body-sm text-muted">Carico la firma del gruppo…</p>
+      ) : sig.html ? (
+        <div
+          className="rich-html max-h-48 overflow-auto rounded border border-line p-2 text-body-sm"
+          dangerouslySetInnerHTML={{ __html: sig.html }}
+        />
+      ) : (
+        <p className="text-body-sm text-muted">
+          {sig.mode === "none"
+            ? "L'email parte senza firma."
+            : sig.mode === "mine"
+              ? "Non hai ancora una firma tua: scrivila o incollala da Outlook in Impostazioni → Collegamenti."
+              : sig.failed
+                ? "Non riesco a leggere la firma del gruppo da Zammad: l'email partirebbe senza firma."
+                : `Il gruppo ${group || "scelto"} non ha una firma in Zammad: l'email parte senza firma.`}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -1419,6 +1501,7 @@ function NewTicketModal({ onClose, onCreated }: { onClose: () => void; onCreated
   const [kind, setKind] = useState<Kind>("phone");
   const [text, setText] = useState("");
   const [assignMe, setAssignMe] = useState(true);
+  const groupName = form.data?.groups.find((g) => g.id === group)?.name ?? "";
   const [q, setQ] = useState("");
   const query = useDebounced(q.trim());
   const [contact, setContact] = useState<ZammadContact | null>(null);
@@ -1433,6 +1516,12 @@ function NewTicketModal({ onClose, onCreated }: { onClose: () => void; onCreated
     enabled: query.length >= 2 && !contact,
     ...net,
   });
+  const sigTicket = useMemo<SigTicket>(
+    () => ({ number: "", title, group: groupName, customer: { id: 0, name: contact?.name ?? "", email: contact?.email ?? "", phone: "" } }),
+    [title, groupName, contact],
+  );
+  const sig = useEmailSignature(group || undefined, kind === "email", sigTicket);
+  const empty = isEmptyHtml(text);
   useEffect(() => {
     const f = form.data;
     if (!f) return;
@@ -1454,12 +1543,14 @@ function NewTicketModal({ onClose, onCreated }: { onClose: () => void; onCreated
       }
       if (!customer) throw new Error("Scegli il cliente");
       const files64 = await Promise.all(files.map(async (f) => ({ name: f.name, mime: f.type, data: await fileBase64(f) })));
+      const clean = cleanHtml(text).html;
       const r = await api.post<{ id: number; number: string }>("/zammad/desk/tickets", {
         title,
         group_id: group,
         customer_id: customer,
         kind,
-        text,
+        text: htmlToText(clean),
+        html: withSignature(clean, kind === "email" ? sig.html : ""),
         priority_id: prio || null,
         assign_me: assignMe,
         files: files64,
@@ -1487,7 +1578,7 @@ function NewTicketModal({ onClose, onCreated }: { onClose: () => void; onCreated
           <Button
             variant="primary"
             data-submit
-            disabled={busy || !title.trim() || !text.trim() || (!contact && !newCustomer) || !group}
+            disabled={busy || sig.loading || !title.trim() || empty || (!contact && !newCustomer) || !group}
             onClick={() => void submit()}
           >
             {busy ? "Creo…" : "Crea il ticket"}
@@ -1608,12 +1699,12 @@ function NewTicketModal({ onClose, onCreated }: { onClose: () => void; onCreated
               </label>
             ))}
           </div>
-          <textarea
-            className="input min-h-28"
-            aria-label="Testo del primo messaggio"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
+          <RichEditor ariaLabel="Testo del primo messaggio" value={text} onChange={setText} />
+          {kind === "email" && (
+            <div className="mt-2">
+              <SignatureBox sig={sig} group={groupName} />
+            </div>
+          )}
         </Field>
         <div className="flex flex-wrap items-center gap-3">
           <label className="inline-flex cursor-pointer items-center gap-1.5 text-body-sm text-muted hover:text-fg">

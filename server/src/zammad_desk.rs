@@ -721,6 +721,11 @@ pub struct NewArticle {
     log_hours: Option<f64>,
     #[serde(default)]
     files: Vec<NewFile>,
+    /// Il messaggio formattato (editor della risposta, firma compresa). Vuoto: si usa `text`, che resta comunque la
+    /// versione in testo semplice (controlli e copia nel lavoro collegato). Zammad ripulisce l'html e trasforma le
+    /// immagini incorporate (data:image/png|jpeg) in immagini nel corpo dell'email.
+    #[serde(default)]
+    html: String,
 }
 
 /// Massimo per gli allegati di un messaggio (somma, prima della codifica base64).
@@ -766,15 +771,19 @@ pub async fn add_article(
 ) -> AppResult<Json<Detail>> {
     let z = client(&st, &u).await?;
     let text = b.text.trim();
-    if text.is_empty() && b.files.is_empty() {
+    let html = b.html.trim();
+    if text.is_empty() && !html.contains("<img") && b.files.is_empty() {
         return Err(bad("Scrivi il messaggio"));
     }
     if text.chars().count() > 50_000 {
         return Err(bad("Messaggio troppo lungo"));
     }
+    if html.len() > MAX_UPLOAD {
+        return Err(bad("Messaggio troppo grande: troppe immagini incollate"));
+    }
     let mut article = json!({
         "ticket_id": id,
-        "body": text_html(text),
+        "body": if html.is_empty() { text_html(text) } else { html.to_string() },
         "content_type": "text/html",
         "type": "note",
         "internal": !b.public,
@@ -1001,6 +1010,76 @@ pub async fn text_modules(State(st): State<AppState>, u: CurrentUser) -> AppResu
     Ok(Json(list))
 }
 
+#[derive(Deserialize)]
+pub struct GroupQuery {
+    group: i64,
+}
+
+/// La firma del gruppo in Zammad (html con i segnaposto `#{…}` ancora da riempire, null se il gruppo non ne ha) e i
+/// dati di chi scrive, con cui l'interfaccia riempie i segnaposto (`web/src/lib/signature.ts`).
+pub async fn group_signature(State(st): State<AppState>, u: CurrentUser, Query(q): Query<GroupQuery>) -> AppResult<Json<Value>> {
+    let z = client(&st, &u).await?;
+    let sid = z.get(&format!("/api/v1/groups/{}", q.group), &[]).await.ok().and_then(|g| g["signature_id"].as_i64());
+    let html = match sid {
+        Some(sid) => z
+            .get(&format!("/api/v1/signatures/{sid}"), &[])
+            .await
+            .ok()
+            .filter(|v| v["active"].as_bool() != Some(false))
+            .map(|v| s(&v["body"]))
+            .filter(|b| !b.trim().is_empty()),
+        None => None,
+    };
+    let me = z.get("/api/v1/users/me", &[]).await.unwrap_or(Value::Null);
+    let user: Map<String, Value> = ["firstname", "lastname", "email", "phone", "mobile", "fax", "department"]
+        .iter()
+        .map(|k| (k.to_string(), s(&me[*k]).into()))
+        .collect();
+    Ok(Json(json!({ "html": html, "user": user })))
+}
+
+// ---------------------------------------------------------------- la firma di ognuno
+
+/// Firma personale, immagini incorporate comprese.
+pub const MAX_SIGNATURE: usize = 2 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+pub struct Signature {
+    /// group (quella del gruppo in Zammad), mine (`html`) o none.
+    mode: String,
+    #[serde(default)]
+    html: String,
+}
+
+pub async fn get_signature(State(st): State<AppState>, u: CurrentUser) -> AppResult<Json<Signature>> {
+    let row: Option<(String, String)> =
+        sqlx::query_as("SELECT mode, html FROM user_signature WHERE user_id = ?").bind(u.id).fetch_optional(&st.db).await?;
+    Ok(Json(row.map(|(mode, html)| Signature { mode, html }).unwrap_or(Signature { mode: "group".into(), html: String::new() })))
+}
+
+pub async fn put_signature(State(st): State<AppState>, u: CurrentUser, Json(b): Json<Signature>) -> AppResult<Json<Signature>> {
+    if u.api_key || u.display {
+        return Err(bad("La firma si imposta dall'app, con il proprio accesso"));
+    }
+    if !matches!(b.mode.as_str(), "group" | "mine" | "none") {
+        return Err(bad("Tipo di firma non valido"));
+    }
+    if b.html.len() > MAX_SIGNATURE {
+        return Err(bad("Firma troppo grande: al massimo 2 MB, immagini comprese"));
+    }
+    sqlx::query(
+        "INSERT INTO user_signature (user_id, mode, html, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET mode = excluded.mode, html = excluded.html, updated_at = excluded.updated_at",
+    )
+    .bind(u.id)
+    .bind(&b.mode)
+    .bind(b.html.trim())
+    .bind(crate::api::now())
+    .execute(&st.db)
+    .await?;
+    get_signature(State(st), u).await
+}
+
 /// Gruppi, stati e priorità per un ticket nuovo.
 pub async fn form(State(st): State<AppState>, u: CurrentUser) -> AppResult<Json<Value>> {
     let z = client(&st, &u).await?;
@@ -1029,6 +1108,9 @@ pub struct NewTicket {
     assign_me: bool,
     #[serde(default)]
     files: Vec<NewFile>,
+    /// Il primo messaggio formattato, firma compresa (come in `NewArticle`). Vuoto: si usa `text`.
+    #[serde(default)]
+    html: String,
 }
 
 pub async fn create(State(st): State<AppState>, u: CurrentUser, Json(b): Json<NewTicket>) -> AppResult<Json<Value>> {
@@ -1041,10 +1123,15 @@ pub async fn create(State(st): State<AppState>, u: CurrentUser, Json(b): Json<Ne
         return Err(bad("Scegli il gruppo e il cliente"));
     }
     let text = b.text.trim();
-    if text.is_empty() {
+    let html = b.html.trim();
+    if text.is_empty() && !html.contains("<img") {
         return Err(bad("Scrivi il primo messaggio"));
     }
-    let mut article = json!({ "subject": title, "body": text_html(text), "content_type": "text/html" });
+    if html.len() > MAX_UPLOAD {
+        return Err(bad("Messaggio troppo grande: troppe immagini incollate"));
+    }
+    let body = if html.is_empty() { text_html(text) } else { html.to_string() };
+    let mut article = json!({ "subject": title, "body": body, "content_type": "text/html" });
     match b.kind.as_str() {
         "phone" => {
             article["type"] = "phone".into();

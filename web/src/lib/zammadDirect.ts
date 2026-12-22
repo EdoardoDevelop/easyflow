@@ -991,6 +991,8 @@ interface NewFile {
 }
 
 const MAX_UPLOAD = 20 * 1024 * 1024;
+/** Messaggio formattato con le immagini incollate (come il server). */
+const MAX_HTML = MAX_UPLOAD;
 
 export function filesJson(files: NewFile[] | undefined): { filename: string; data: string; "mime-type": string }[] {
   let total = 0;
@@ -1137,6 +1139,18 @@ async function route(method: string, path: string, payload: unknown): Promise<un
       priorities: mt.priorities,
     };
   }
+  if (GET && p === "/zammad/desk/signature") {
+    const group = Number(q.get("group"));
+    const g = await z.get(`/api/v1/groups/${group}`).catch(() => null);
+    const sid = i(at(g, "signature_id"));
+    const sv = sid ? await z.get(`/api/v1/signatures/${sid}`).catch(() => null) : null;
+    const html = sv && at(sv, "active") !== false ? s(at(sv, "body")) : "";
+    const me = await z.get("/api/v1/users/me").catch(() => null);
+    const user = Object.fromEntries(
+      ["firstname", "lastname", "email", "phone", "mobile", "fax", "department"].map((k) => [k, s(at(me, k))]),
+    );
+    return { html: html.trim() ? html : null, user };
+  }
   if (GET && p === "/zammad/desk/text-modules") {
     const v = await z.get("/api/v1/text_modules").catch(() => null);
     const list: TextModule[] = [];
@@ -1255,14 +1269,17 @@ async function addArticle(
     time_unit: number | null;
     log_hours: number | null;
     files: NewFile[];
+    html: string;
   }>,
 ) {
   const text = String(b.text ?? "").trim();
-  if (!text && !(b.files ?? []).length) throw bad("Scrivi il messaggio");
+  const html = String(b.html ?? "").trim();
+  if (!text && !html.includes("<img") && !(b.files ?? []).length) throw bad("Scrivi il messaggio");
   if (Array.from(text).length > 50_000) throw bad("Messaggio troppo lungo");
+  if (html.length > MAX_HTML) throw bad("Messaggio troppo grande: troppe immagini incollate");
   const article: Record<string, unknown> = {
     ticket_id: id,
-    body: textHtml(text),
+    body: html || textHtml(text),
     content_type: "text/html",
     type: "note",
     internal: !b.public,
@@ -1326,14 +1343,17 @@ async function createTicket(
     state_id: number | null;
     assign_me: boolean;
     files: NewFile[];
+    html: string;
   }>,
 ) {
   const title = String(b.title ?? "").trim();
   if (!title || Array.from(title).length > 250) throw bad("Scrivi il titolo del ticket");
   if (!(Number(b.group_id) > 0) || !(Number(b.customer_id) > 0)) throw bad("Scegli il gruppo e il cliente");
   const text = String(b.text ?? "").trim();
-  if (!text) throw bad("Scrivi il primo messaggio");
-  const article: Record<string, unknown> = { subject: title, body: textHtml(text), content_type: "text/html" };
+  const html = String(b.html ?? "").trim();
+  if (!text && !html.includes("<img")) throw bad("Scrivi il primo messaggio");
+  if (html.length > MAX_HTML) throw bad("Messaggio troppo grande: troppe immagini incollate");
+  const article: Record<string, unknown> = { subject: title, body: html || textHtml(text), content_type: "text/html" };
   if (b.kind === "phone") Object.assign(article, { type: "phone", sender: "Customer", internal: false });
   else if (b.kind === "email") {
     const c = await z.get(`/api/v1/users/${b.customer_id}`);

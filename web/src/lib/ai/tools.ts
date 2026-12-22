@@ -15,6 +15,8 @@ import {
 } from "../api";
 import { localGet } from "../local/sync";
 import { emailsIn, replyAllCc, type DeskTicket } from "../zammad";
+import { defaultSignature, withSignature } from "../signature";
+import { textToHtml } from "../richtext";
 import type { MyDayEntry } from "../local/replica";
 import { addDays, todayISO } from "../dates";
 import { scheduledToday } from "../myDay";
@@ -498,7 +500,8 @@ export const TOOLS: ToolDef[] = [
       if (i.tipo !== "email")
         return `${head}: ${i.tipo === "phone" ? "telefonata" : i.pubblica ? "nota visibile al cliente" : "nota interna"}\n\n${i.testo}`;
       const { to, cc } = recipients(d, i.rispondi_a_tutti === true);
-      return `${head}: Zammad invia subito l'email a ${to}${cc.length ? `, in copia a ${cc.join(", ")}` : ""}.\n\n${i.testo}`;
+      const sig = await defaultSignature(d);
+      return `${head}: Zammad invia subito l'email a ${to}${cc.length ? `, in copia a ${cc.join(", ")}` : ""} (in fondo: ${sig.label}).\n\n${i.testo}`;
     },
     run: async (input) => {
       const d = await ticket(input.id);
@@ -507,9 +510,13 @@ export const TOOLS: ToolDef[] = [
       const { to, cc } = recipients(d, input.rispondi_a_tutti === true);
       if (kind === "email" && !to) throw new ToolError("Il ticket non ha l'indirizzo del cliente");
       const min = typeof input.minuti === "number" && input.minuti > 0 ? input.minuti : null;
+      const text = str(input.testo, "testo");
+      // Le email partono con la firma scelta in Impostazioni, come quelle scritte a mano.
+      const sig = kind === "email" ? (await defaultSignature(d)).html : "";
       const n = await api.post<DeskTicket>(`/zammad/desk/tickets/${d.id}/articles`, {
         kind,
-        text: str(input.testo, "testo"),
+        text,
+        html: sig ? withSignature(textToHtml(text), sig) : "",
         to: kind === "email" ? to : "",
         cc: kind === "email" ? cc.join(", ") : "",
         subject: d.title,

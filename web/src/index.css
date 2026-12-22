@@ -230,3 +230,46 @@ button,
   border-radius: 10px;
   border: 2px solid var(--color-bg);
 }
+
+/* Editor delle risposte ai ticket e della firma (components/RichEditor.tsx) e anteprima della firma: chiari o scuri
+   come il resto dell'app. Le note interne con un fondo giallo. */
+.rich-editor,
+.rich-html {
+  background: var(--color-surface);
+  color: var(--color-fg);
+}
+.rich-editor[data-tone="note"] {
+  background: color-mix(in srgb, var(--color-warning-bg) 30%, var(--color-surface));
+}
+.rich-editor:empty::before {
+  content: attr(data-placeholder);
+  color: var(--color-muted);
+  pointer-events: none;
+}
+.rich-editor ul,
+.rich-html ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+}
+.rich-editor ol,
+.rich-html ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+}
+.rich-editor a,
+.rich-html a {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+.rich-editor img,
+.rich-html img {
+  display: inline;
+  max-width: 100%;
+  height: auto;
+}
+/* Sul telefono almeno 16px, altrimenti iOS ingrandisce la pagina quando si tocca l'editor. */
+@media (pointer: coarse) {
+  .rich-editor {
+    font-size: 16px;
+  }
+}
